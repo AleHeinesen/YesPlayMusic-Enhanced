@@ -651,7 +651,7 @@
   "audioQualitySearchingSources": "Andere bronnen zoeken…",
   "audioQualityCurrentSource": "Huidige",
   "audioQualityAutoBest": "Automatisch hoogste kwaliteit",
-  "audioQualityAutoBestDesc": "Speel de hoogste kwaliteit over bronnen (grootste bestand, daarna huidige bron)",
+  "audioQualityAutoBestDesc": "Speel de hoogste kwaliteit over bronnen",
   "audioQualitySwitchFailed": "Kan audiokwaliteit niet wijzigen",
   "qualityStandard": "Standaard",
   "qualityStandardShort": "SD",

@@ -651,7 +651,7 @@
   "audioQualitySearchingSources": "Szukanie innych źródeł…",
   "audioQualityCurrentSource": "Bieżące",
   "audioQualityAutoBest": "Automatyczna najwyższa jakość",
-  "audioQualityAutoBestDesc": "Odtwarzaj najwyższą jakość ze źródeł (większy plik, potem bieżące źródło)",
+  "audioQualityAutoBestDesc": "Odtwarzaj najwyższą jakość ze źródeł",
   "audioQualitySwitchFailed": "Nie udało się zmienić jakości dźwięku",
   "qualityStandard": "Standardowa",
   "qualityStandardShort": "SD",

@@ -650,7 +650,7 @@
   "audioQualitySearchingSources": "正在尋找其他音源…",
   "audioQualityCurrentSource": "目前來源",
   "audioQualityAutoBest": "自動最高音質",
-  "audioQualityAutoBestDesc": "跨平台自動播放最高音質（同級優先最大檔案，其次目前平台）",
+  "audioQualityAutoBestDesc": "跨平台自動播放最高音質",
   "audioQualitySwitchFailed": "無法切換音質",
   "qualityStandard": "標準",
   "qualityStandardShort": "標準",
