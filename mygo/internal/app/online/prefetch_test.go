@@ -107,14 +107,14 @@ func newRig(t *testing.T) *rig {
 		// A download given up still ends a little later, in the folder the
 		// test removes.
 		for i := range 30 {
-			waitUntil(t, func() bool { return !g.streams.Audio.Downloading("src@guest/" + strconv.Itoa(i)) })
+			waitUntil(t, func() bool { return !g.streams.Audio.Downloading("src@guest/high/" + strconv.Itoa(i)) })
 		}
 	})
 	return g
 }
 
 func (g *rig) cached(id string) bool {
-	_, ok := g.streams.Audio.Get("src@guest/" + id)
+	_, ok := g.streams.Audio.Get("src@guest/high/" + id)
 	return ok
 }
 
@@ -169,9 +169,9 @@ func TestRemovingASongStopsItsDownload(t *testing.T) {
 	g.r.hold = make(chan struct{})
 	q := songs("a", "b", "c")
 	g.pf.Follow(q[0], q[1:], true)
-	until(t, "b downloading", func() bool { return g.streams.Audio.Downloading("src@guest/b") })
+	until(t, "b downloading", func() bool { return g.streams.Audio.Downloading("src@guest/high/b") })
 	g.pf.Follow(q[0], q[2:], true) // b is gone
-	until(t, "b stopped", func() bool { return !g.streams.Audio.Downloading("src@guest/b") })
+	until(t, "b stopped", func() bool { return !g.streams.Audio.Downloading("src@guest/high/b") })
 	if g.cached("b") {
 		t.Error("b was kept")
 	}
@@ -257,17 +257,17 @@ func TestASongNoLongerPlayingStopsDownloading(t *testing.T) {
 	list := songs("1", "2", "3")
 	defer func() {
 		close(g.r.hold)
-		waitUntil(t, func() bool { return !g.streams.Audio.Downloading("src@guest/3") })
+		waitUntil(t, func() bool { return !g.streams.Audio.Downloading("src@guest/high/3") })
 	}()
 	for _, s := range list {
 		if _, err := g.streams.Resolve(s); err != nil {
 			t.Fatal(err)
 		}
 	}
-	waitUntil(t, func() bool { return g.streams.Audio.Downloading("src@guest/3") })
+	waitUntil(t, func() bool { return g.streams.Audio.Downloading("src@guest/high/3") })
 	time.Sleep(50 * time.Millisecond)
 	for _, id := range []string{"1", "2"} {
-		if g.streams.Audio.Downloading("src@guest/" + id) {
+		if g.streams.Audio.Downloading("src@guest/high/" + id) {
 			t.Errorf("song %s is still downloading after skipping it", id)
 		}
 	}
@@ -279,7 +279,7 @@ func TestLookingAheadDoesNotCountAsPlaying(t *testing.T) {
 	g := newRig(t)
 	q := songs("a", "b", "c")
 	b, _ := g.r.stream("src", "b", "")
-	if err := g.streams.Audio.Cache("src@guest/b", b); err != nil {
+	if err := g.streams.Audio.Cache("src@guest/high/b", b); err != nil {
 		t.Fatal(err)
 	}
 	var file string // b's, the one song kept so far
@@ -292,8 +292,38 @@ func TestLookingAheadDoesNotCountAsPlaying(t *testing.T) {
 	old := time.Now().Add(-48 * time.Hour)
 	_ = os.Chtimes(file, old, old)
 	g.pf.Follow(q[0], q[1:], true)
-	until(t, "c cached", func() bool { return g.streams.Audio.Has("src@guest/c") })
+	until(t, "c cached", func() bool { return g.streams.Audio.Has("src@guest/high/c") })
 	if st, err := os.Stat(file); err != nil || st.ModTime().After(old.Add(time.Minute)) {
 		t.Error("looking ahead touched b as played")
+	}
+}
+
+func TestPrefetchFollowsQualityChange(t *testing.T) {
+	g := newRig(t)
+	var mu sync.Mutex
+	curQ := "high"
+	var asked []string
+	g.streams.Quality = func(string) string { mu.Lock(); defer mu.Unlock(); return curQ }
+	g.streams.Stream = func(source, id, q string) (*model.AudioStream, error) {
+		mu.Lock()
+		asked = append(asked, id+":"+q)
+		mu.Unlock()
+		return g.r.stream(source, id, q)
+	}
+	q := songs("a", "b")
+	g.pf.Follow(q[0], q[1:], true)
+	until(t, "b high cached", func() bool { return g.streams.Audio.Has(g.streams.KeyFor(q[1], "high")) })
+
+	mu.Lock()
+	curQ = "lossless"
+	mu.Unlock()
+	g.pf.Follow(q[0], q[1:], true)
+	until(t, "b lossless cached", func() bool { return g.streams.Audio.Has(g.streams.KeyFor(q[1], "lossless")) })
+
+	mu.Lock()
+	got := slices.Clone(asked)
+	mu.Unlock()
+	if !slices.Contains(got, "b:high") || !slices.Contains(got, "b:lossless") {
+		t.Fatalf("asked = %v, want b:high and b:lossless", got)
 	}
 }

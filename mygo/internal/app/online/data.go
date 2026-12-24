@@ -28,16 +28,17 @@ type Policy struct {
 
 // The policies of the Flutter app.
 var (
-	PolicyHome     = Policy{Fresh: 5 * time.Minute, MaxAge: 7 * 24 * time.Hour}
-	PolicyBrowse   = Policy{Fresh: 10 * time.Minute, MaxAge: 3 * 24 * time.Hour}
-	PolicyAlbum    = Policy{Fresh: 24 * time.Hour, MaxAge: 30 * 24 * time.Hour}
-	PolicyArtist   = Policy{Fresh: time.Hour, MaxAge: 14 * 24 * time.Hour}
-	PolicyPlaylist = Policy{Fresh: 10 * time.Minute, MaxAge: 7 * 24 * time.Hour}
-	PolicyMine     = Policy{MaxAge: 30 * 24 * time.Hour}
-	PolicyLyrics   = Policy{Fresh: 3650 * 24 * time.Hour, MaxAge: 90 * 24 * time.Hour}
-	PolicySimilar  = Policy{Fresh: 24 * time.Hour, MaxAge: 7 * 24 * time.Hour}
-	PolicyHot      = Policy{Fresh: time.Hour, MaxAge: 24 * time.Hour}
-	PolicySearch   = Policy{Fresh: 5 * time.Minute, MaxAge: 30 * time.Minute, Memory: true}
+	PolicyHome      = Policy{Fresh: 5 * time.Minute, MaxAge: 7 * 24 * time.Hour}
+	PolicyBrowse    = Policy{Fresh: 10 * time.Minute, MaxAge: 3 * 24 * time.Hour}
+	PolicyAlbum     = Policy{Fresh: 24 * time.Hour, MaxAge: 30 * 24 * time.Hour}
+	PolicyArtist    = Policy{Fresh: time.Hour, MaxAge: 14 * 24 * time.Hour}
+	PolicyPlaylist  = Policy{Fresh: 10 * time.Minute, MaxAge: 7 * 24 * time.Hour}
+	PolicyMine      = Policy{MaxAge: 30 * 24 * time.Hour}
+	PolicyLyrics    = Policy{Fresh: 3650 * 24 * time.Hour, MaxAge: 90 * 24 * time.Hour}
+	PolicySimilar   = Policy{Fresh: 24 * time.Hour, MaxAge: 7 * 24 * time.Hour}
+	PolicyHot       = Policy{Fresh: time.Hour, MaxAge: 24 * time.Hour}
+	PolicySearch    = Policy{Fresh: 5 * time.Minute, MaxAge: 30 * time.Minute, Memory: true}
+	PolicyQualities = Policy{Fresh: 10 * time.Minute, MaxAge: time.Hour, Memory: true}
 )
 
 // Data keeps what sources answered, in memory and on disk: what is fresh is

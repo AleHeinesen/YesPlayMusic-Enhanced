@@ -24,7 +24,10 @@ type Streams struct {
 	Stream Streamer
 	// Space is the cache namespace of a source, "source@account".
 	Space func(source string) string
-	Now   func() time.Time
+	// Quality returns the preferred quality ID for a source; empty or nil uses
+	// defaultQuality.
+	Quality func(source string) string
+	Now     func() time.Time
 
 	mu        sync.Mutex
 	preloaded map[string]preloaded // by cache key
@@ -41,8 +44,8 @@ type preloaded struct {
 // addresses expire.
 const preloadTTL = 10 * time.Minute
 
-// quality is the quality asked of sources, as the Flutter app does.
-const quality = "high"
+// defaultQuality is the quality asked of sources when no preference is set.
+const defaultQuality = "high"
 
 func (s *Streams) now() time.Time {
 	if s.Now != nil {
@@ -51,13 +54,31 @@ func (s *Streams) now() time.Time {
 	return time.Now()
 }
 
-// Key is the cache key of a song.
-func (s *Streams) Key(t *model.Track) string {
+// QualityOf returns the validated quality ID requested for source.
+func (s *Streams) QualityOf(source string) string {
+	if s.Quality != nil {
+		if q := s.Quality(source); model.ValidQualityID(q) {
+			return q
+		}
+	}
+	return defaultQuality
+}
+
+// KeyFor is the cache key of a song at a specific quality.
+func (s *Streams) KeyFor(t *model.Track, quality string) string {
 	space := t.Source + "@guest"
 	if s.Space != nil {
 		space = s.Space(t.Source)
 	}
-	return space + "/" + t.ID
+	if !model.ValidQualityID(quality) {
+		quality = defaultQuality
+	}
+	return space + "/" + quality + "/" + t.ID
+}
+
+// Key is the cache key of a song at its source's active quality.
+func (s *Streams) Key(t *model.Track) string {
+	return s.KeyFor(t, s.QualityOf(t.Source))
 }
 
 // cached returns only completed local audio. It has neither a ticket deadline
@@ -71,8 +92,17 @@ func (s *Streams) cached(key string) (*model.AudioStream, bool) {
 	return st, ok
 }
 
-// fresh asks the plugin once; it must not return an already expired URL.
+// fresh asks the plugin once at the source's active quality.
 func (s *Streams) fresh(t *model.Track) (*model.AudioStream, error) {
+	return s.freshFor(t, s.QualityOf(t.Source))
+}
+
+// freshFor asks the plugin once at quality; it must not return an already
+// expired URL.
+func (s *Streams) freshFor(t *model.Track, quality string) (*model.AudioStream, error) {
+	if !model.ValidQualityID(quality) {
+		quality = defaultQuality
+	}
 	st, err := s.Stream(t.Source, t.ID, quality)
 	if err != nil {
 		return nil, err
@@ -115,10 +145,21 @@ func (s *Streams) Reopen(t *model.Track) (*model.AudioStream, error) {
 	return s.fresh(t)
 }
 
-// Resolve finds where a song plays from, asking its source when need be,
-// and keeps it in the cache as it plays. Off the main thread only.
+// Resolve finds where a song plays from at its source's active quality, asking
+// its source when need be, and keeps it in the cache as it plays. Off the main
+// thread only.
 func (s *Streams) Resolve(t *model.Track) (*model.AudioStream, error) {
-	key := s.Key(t)
+	return s.ResolveQuality(t, s.QualityOf(t.Source))
+}
+
+// ResolveQuality finds where a song plays from at a specific quality and keeps
+// it in the cache under that quality's key as it plays. Off the main thread
+// only.
+func (s *Streams) ResolveQuality(t *model.Track, quality string) (*model.AudioStream, error) {
+	if !model.ValidQualityID(quality) {
+		quality = defaultQuality
+	}
+	key := s.KeyFor(t, quality)
 	s.stopPlaying(key)
 	if st, ok := s.cached(key); ok {
 		return st, nil
@@ -126,7 +167,7 @@ func (s *Streams) Resolve(t *model.Track) (*model.AudioStream, error) {
 	st := s.take(key)
 	if st == nil {
 		var err error
-		if st, err = s.fresh(t); err != nil {
+		if st, err = s.freshFor(t, quality); err != nil {
 			return nil, err
 		}
 	}
