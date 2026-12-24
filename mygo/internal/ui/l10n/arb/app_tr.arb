@@ -646,7 +646,7 @@
   "audioQualitySearchingSources": "Diğer kaynaklar aranıyor…",
   "audioQualityCurrentSource": "Mevcut",
   "audioQualityAutoBest": "Otomatik en yüksek kalite",
-  "audioQualityAutoBestDesc": "Kaynaklar arasında en yüksek kaliteyi seç (eşitlikte en büyük dosya, sonra mevcut kaynak)",
+  "audioQualityAutoBestDesc": "Kaynaklar arasında en yüksek kaliteyi seç",
   "audioQualitySwitchFailed": "Ses kalitesi değiştirilemedi",
   "qualityStandard": "Standart",
   "qualityStandardShort": "SD",

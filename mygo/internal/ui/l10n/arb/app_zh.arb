@@ -2066,7 +2066,7 @@
   "@audioQualityAutoBest": {
     "description": "Option label for automatically playing the highest audio quality across enabled sources"
   },
-  "audioQualityAutoBestDesc": "跨平台自动播放最高音质（同级优先最大文件，其次当前平台）",
+  "audioQualityAutoBestDesc": "跨平台自动播放最高音质",
   "@audioQualityAutoBestDesc": {
     "description": "Subtitle explaining how automatic cross-source highest quality ranks tiers, file size, and current source"
   },
