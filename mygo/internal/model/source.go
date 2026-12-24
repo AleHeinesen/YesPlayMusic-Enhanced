@@ -1,5 +1,7 @@
 package model
 
+import "strings"
+
 // Playback says how a source's songs are played.
 type Playback string
 
@@ -21,6 +23,41 @@ const (
 
 // SearchKinds are all the categories, in the order the search page shows them.
 var SearchKinds = []SearchKind{SearchTracks, SearchAlbums, SearchArtists, SearchPlaylists, SearchShows}
+
+// QualityOption describes an audio quality tier declared by a source or
+// returned for a specific track.
+type QualityOption struct {
+	ID          string
+	Label       string
+	ShortLabel  string
+	Description string
+	Group       string
+	Default     bool
+
+	BitRate     int
+	Size        int64
+	SampleRate  int
+	BitDepth    int
+	Format      string
+	Unavailable bool
+	Reason      string
+}
+
+// ValidQualityID reports whether id can be used as a quality identifier and
+// cache-key segment: non-empty, at most 64 bytes, no '/', whitespace or ASCII
+// control characters.
+func ValidQualityID(id string) bool {
+	if id == "" || len(id) > 64 || strings.Contains(id, "/") {
+		return false
+	}
+	for i := range len(id) {
+		b := id[i]
+		if b <= 0x20 || b == 0x7f {
+			return false
+		}
+	}
+	return true
+}
 
 // SettingOption is one choice of a select setting.
 type SettingOption struct {
@@ -45,6 +82,9 @@ type SourceInfo struct {
 	ID, Name, Version string
 	Playback          Playback
 	Settings          []Setting
+	// Qualities lists the audio quality tiers declared by the source in
+	// plugin.json; empty for sources that use the built-in standard tiers.
+	Qualities []QualityOption
 	// SearchKinds the source supports; when empty they follow from its ops.
 	SearchKinds []SearchKind
 }

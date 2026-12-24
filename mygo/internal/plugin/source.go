@@ -56,6 +56,7 @@ const (
 	OpMovePlaylistTrack  Op = "movePlaylistTrack"
 	OpLookupLyrics       Op = "lookupLyrics"
 	OpLyrics             Op = "lyrics"
+	OpQualities          Op = "qualities"
 	OpStream             Op = "stream"
 	OpSimilar            Op = "similar"
 	OpStation            Op = "station"
@@ -77,7 +78,7 @@ var KnownOps = []Op{OpSignIn, OpSignOut, OpAccount, OpTestConnection, OpProfile,
 	OpSearch, OpHotSearches, OpSuggest, OpLibrary, OpRecent, OpPlayed, OpLiked, OpIsLiked, OpLike,
 	OpAlbum, OpArtist, OpSaveAlbum, OpFollowedArtists, OpFollowArtist, OpSavedAlbums, OpPlaylists, OpPlaylist,
 	OpSavePlaylist, OpCreatePlaylist, OpRenamePlaylist, OpDeletePlaylist, OpAddToPlaylist,
-	OpRemoveFromPlaylist, OpMovePlaylistTrack, OpLyrics, OpLookupLyrics, OpStream, OpSimilar, OpStation, OpDislike,
+	OpRemoveFromPlaylist, OpMovePlaylistTrack, OpLyrics, OpLookupLyrics, OpQualities, OpStream, OpSimilar, OpStation, OpDislike,
 	OpTrackMenu, OpMenuAction, OpComments, OpPostComment, OpLikeComment, OpNowPlaying, OpScrobble,
 	OpPlayEnded, OpPlayback, OpLyricsChanged}
 
@@ -912,6 +913,21 @@ func (s *Source) Playback(t *model.Track, playing bool, position time.Duration) 
 func (s *Source) LyricsChanged(answer map[string]any) error {
 	_, err := s.call(OpLyricsChanged, answer)
 	return err
+}
+
+// Qualities returns the audio quality tiers available for a track.
+func (s *Source) Qualities(id string) ([]model.QualityOption, error) {
+	v, err := s.call(OpQualities, map[string]any{"id": id})
+	if err != nil || v == nil {
+		return nil, err
+	}
+	switch v := v.(type) {
+	case []any:
+		return parseQualityOptions(v, true), nil
+	case map[string]any:
+		return parseQualityOptions(v["qualities"], true), nil
+	}
+	return nil, s.fault(model.SourceFailed, OpQualities, NoArray, "")
 }
 
 // Stream is where to play a song from: a web address, or a file of the

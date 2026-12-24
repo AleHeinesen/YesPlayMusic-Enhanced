@@ -10,7 +10,7 @@ import (
 
 // CacheRoots are the logical cache paths a plugin may invalidate.
 var CacheRoots = []string{"home", "browse", "profile", "hotSearches", "library",
-	"album", "artist", "playlist", "lyrics", "similar", "stream"}
+	"album", "artist", "playlist", "lyrics", "similar", "qualities", "stream"}
 
 // cacheKeyPath is the logical path of a request cache key
 // "<source>@<account>/<language>/<path>" or "<source>@<account>/library/…".
@@ -50,8 +50,9 @@ func CacheAPIMatches(source, path string, all bool, key string) bool {
 }
 
 // CacheAudioMatches reports whether an audio cache key
-// "<source>@<account>/<track>" is covered by path: "stream" is all of the
-// source's audio and "stream/<id>" one track.
+// "<source>@<account>/<track>" or "<source>@<account>/<quality>/<track>" is
+// covered by path: "stream" is all of the source's audio and "stream/<id>"
+// one track across every quality.
 func CacheAudioMatches(source, path string, all bool, key string) bool {
 	if !strings.HasPrefix(key, source+"@") {
 		return false
@@ -64,7 +65,15 @@ func CacheAudioMatches(source, path string, all bool, key string) bool {
 		return false
 	}
 	first := strings.IndexByte(key, '/')
-	return first >= 0 && key[first+1:] == id
+	if first < 0 {
+		return false
+	}
+	rest := key[first+1:]
+	if rest == id {
+		return true
+	}
+	_, afterQ, hasQ := strings.Cut(rest, "/")
+	return hasQ && afterQ == id
 }
 
 func cachePathError(msg string) error { return errors.New("cache.invalidate: " + msg) }

@@ -164,6 +164,7 @@ export async function stream({ id }) {
 | `permissions.ipc` | | `host.ipc` 能连的本机通道名字，见 [host.ipc](#hostipcconnectname)。 |
 | `permissions.player` | | 可分别声明 `"state"`（当前播放状态）、`"lyrics"`（当前歌词及 `lyricsChanged`）和 `"control"`（请求播放或暂停当前歌曲）。`"control"` 还需用户单独授权，安装不等于授权。未知值会让清单校验失败。 |
 | `settings` | | 插件卡片上点「设置」打开的弹窗里显示的设置项。值始终是字符串（`boolean` 是 `"true"` / `""`）。`type` 可以是 `text`（默认）、`password`、`boolean`、`select`。`help` 是说明，`link` 是一个「去获取」链接。 |
+| `qualities` | | 可选的音质档位列表（`QualityOption[]`），显示在播放界面音质切换菜单和通用设置里。每项需要不含 `/`、空白或控制字符且不超过 64 字节的 `id` 与 `label`；可选 `shortLabel`（按钮短标）、`description`、`group`（菜单分组标题）与 `default: true`。不写时默认提供 `standard`、`high`、`lossless` 三档。 |
 | `searchKinds` | | 搜索支持的分类列表，可选值 `tracks`、`albums`、`artists`、`playlists`。不写时按插件导出的函数推断（始终包含 `tracks`，导出 `album` / `artist` / `playlist` 则包含对应分类）；不支持的分类在搜索页会直接隐藏对应标签页。 |
 
 `permissions.network` 的写法：
@@ -465,7 +466,8 @@ export async function playback() {
 
 | 函数 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
-| `stream` | `{ id, quality }` | `AudioStream` | 播放地址。`quality` 是 `standard`、`high`、`lossless` 之一，按你有的返回最接近的。最长等 60 秒。 |
+| `stream` | `{ id, quality }` | `AudioStream` | 播放地址。`quality` 为用户选中的音质 ID（来自 `qualities`，未声明时为 `standard`、`high`、`lossless` 之一），按你有的返回最接近的，并在 `AudioStream.quality` 回传实际命中的档位 ID。最长等 60 秒。 |
+| `qualities` | `{ id }` | `QualityOption[]` 或 `{ qualities: QualityOption[] }` | 可选的单曲可用音质列表（包含文件大小、码率、是否可用及 VIP / 暂无等原因）。省略的标题或分组会自动继承清单里的 `qualities` 声明。 |
 | `lyrics` | `{ id }` | `Lyrics` | |
 | `similar` | `{ id }` | `Track[]` | 正在播放页的「相似歌曲」。 |
 | `station` | `{ id, seed }` | `TrackPage` | 电台的下一批歌。`id` 来自 `Mode.station` 或 `menuAction`；`seed` 是接着哪首歌放，可以为空。 |
@@ -619,6 +621,23 @@ type AudioStream = {
   albumGain?: number; albumPeak?: number; // 专辑
 };
 
+type QualityOption = {
+  id: string;                 // 传给 stream({ id, quality }) 的档位 ID
+  label?: string;             // 菜单显示名（清单中必填；qualities() 里若清单已声明可省略）
+  shortLabel?: string;        // 播放栏按钮短标（省略时使用 label）
+  description?: string;       // 菜单副标题说明
+  group?: string;             // 菜单分组标题
+  default?: boolean;          // 仅清单有效：用户未设置时的默认档位
+  // 以下为 qualities({ id }) 返回的单曲动态字段：
+  bitRate?: number;           // 码率（bps），例如 960000
+  size?: number;              // 文件大小（字节）
+  sampleRate?: number;        // 采样率（Hz），例如 96000
+  bitDepth?: number;          // 位深（bit），例如 24
+  format?: string;            // 格式，例如 "flac"、"mp3"、"m4a"
+  available?: boolean;        // 默认为 true；false 时菜单项灰显不可点
+  reason?: string;            // 不可用或受限原因短标，例如 "VIP"
+};
+
 type Lyrics = {
   lrc?: string;               // LRC 文本
   translation?: string;       // 翻译的 LRC 文本
@@ -759,8 +778,8 @@ host.cache.invalidate(["home", "browse"]); // 一次失效多条路径
 | `hotSearches` | 热搜（没有子路径） |
 | `library`、`library/tracks`、`library/albums`、`library/artists`、`library/playlists` | 音乐库（`library/artists` 指 `followedArtists` 列表）；同时丢弃内存里的音乐库快照，下次打开会重新加载 |
 | `album/<id>`、`artist/<id>`、`playlist/<id>` | 详情页；裸根可以当前缀用（`artist` 覆盖所有歌手） |
-| `lyrics/<id>`、`similar/<id>` | 歌词和相似歌曲；裸根可以当前缀用 |
-| `stream`、`stream/<trackId>` | 缓存的音频文件：`stream/<trackId>` 针对一首歌，`stream` 覆盖插件的所有音频缓存。同时丢弃匹配的预加载流并取消进行中的匹配下载 |
+| `lyrics/<id>`、`similar/<id>`、`qualities/<id>` | 歌词、相似歌曲和单曲音质列表；裸根可以当前缀用 |
+| `stream`、`stream/<trackId>` | 缓存的音频文件（覆盖全部音质）：`stream/<trackId>` 针对一首歌，`stream` 覆盖插件的所有音频缓存。同时丢弃匹配的预加载流并取消进行中的匹配下载 |
 
 - 非法路径、未知的根、`home`/`profile`/`hotSearches` 的子路径都会同步抛错，拼写错误在开发时就能发现。
 - 调用是即发即忘的：宿主接受失效请求后就返回，不会等重新拉取。页面会在下次显示时按原有的新鲜度规则重新拉取——失效不会为没人看的页面引发请求风暴。

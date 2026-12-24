@@ -147,7 +147,71 @@ func SourceInfoOf(j map[string]any) model.SourceInfo {
 			info.SearchKinds = append(info.SearchKinds, kind)
 		}
 	}
+	info.Qualities = parseQualityOptions(j["qualities"], false)
 	return info
+}
+
+// parseQualityOptions decodes a manifest or per-track qualities array,
+// skipping invalid or duplicate IDs. When dynamic is false (manifest), missing
+// labels default to ID and missing shortLabels default to Label; when dynamic
+// is true, empty strings are kept so callers can inherit manifest defaults.
+func parseQualityOptions(v any, dynamic bool) []model.QualityOption {
+	l, _ := v.([]any)
+	var out []model.QualityOption
+	seen := map[string]bool{}
+	for _, x := range l {
+		o, ok := x.(map[string]any)
+		if !ok {
+			continue
+		}
+		id := strings.TrimSpace(str(o["id"]))
+		if !model.ValidQualityID(id) || seen[id] {
+			continue
+		}
+		seen[id] = true
+		opt := model.QualityOption{
+			ID:          id,
+			Label:       strings.TrimSpace(str(o["label"])),
+			ShortLabel:  strings.TrimSpace(str(o["shortLabel"])),
+			Description: strings.TrimSpace(str(o["description"])),
+			Group:       strings.TrimSpace(str(o["group"])),
+			Default:     o["default"] == true,
+		}
+		if dynamic {
+			opt.BitRate = intOf(o["bitRate"])
+			opt.Size = int64Of(o["size"])
+			opt.SampleRate = intOf(o["sampleRate"])
+			opt.BitDepth = intOf(o["bitDepth"])
+			opt.Format = strings.TrimSpace(str(o["format"]))
+			opt.Unavailable = o["available"] == false
+			opt.Reason = strings.TrimSpace(str(o["reason"]))
+		} else {
+			if opt.Label == "" {
+				opt.Label = opt.ID
+			}
+			if opt.ShortLabel == "" {
+				opt.ShortLabel = opt.Label
+			}
+		}
+		out = append(out, opt)
+	}
+	return out
+}
+
+func int64Of(v any) int64 {
+	switch x := v.(type) {
+	case float64:
+		return int64(x)
+	case int:
+		return int64(x)
+	case int64:
+		return x
+	case json.Number:
+		if n, err := x.Int64(); err == nil {
+			return n
+		}
+	}
+	return int64(intOf(v))
 }
 
 // ParseManifest reads plugin.json.
