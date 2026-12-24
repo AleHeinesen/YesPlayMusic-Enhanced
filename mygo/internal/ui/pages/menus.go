@@ -30,14 +30,14 @@ type menu struct {
 type menuEntry struct {
 	id          string // of a built-in item, which a plugin may hide
 	icon, label string
+	heading     bool // non-interactive section heading
 	danger      bool
 	checked     bool // the one chosen of several
 	disabled    bool
 	do          func()
 	sub         []menuEntry
-	split       bool // a line after the first of the items loaded
-	// load brings the items of a submenu that are read as it opens.
-	load func(done func([]menuEntry, error))
+	// load brings the grouped items of a submenu that are read as it opens.
+	load func(done func([][]menuEntry, error))
 }
 
 // contextMenu opens a menu where target is clicked with the secondary button.
@@ -78,17 +78,23 @@ func (p *Pages) buttonMenu(button ui.Element, build func() menu) {
 
 // height is how high the menu is before more comes.
 func (spec menu) height() float32 {
-	rows, groups := 0, 0
+	rows, sections, groups := 0, 0, 0
 	for _, g := range spec.groups {
 		if len(g) > 0 {
-			rows += len(g)
+			for _, e := range g {
+				if e.heading {
+					sections++
+				} else {
+					rows++
+				}
+			}
 			groups++
 		}
 	}
 	if spec.title == "" {
 		groups--
 	}
-	return widget.MenuHeight(rows, max(groups, 0), spec.title != "")
+	return widget.MenuHeight(rows, max(groups, 0), spec.title != "") + float32(sections)*widget.MenuSectionHeight
 }
 
 func (p *Pages) fillMenu(m *ui.MenuParts, panel ui.Element, shift s.Attr, spec menu) {
@@ -146,6 +152,10 @@ func (p *Pages) menuGroups(m *ui.MenuParts, groups [][]menuEntry, header bool) {
 }
 
 func (p *Pages) menuEntry(m *ui.MenuParts, e menuEntry) {
+	if e.heading {
+		widget.MenuSection(e.label)
+		return
+	}
 	row := widget.MenuRow{Icon: e.icon, Label: e.label, Danger: e.danger, Checked: e.checked, Disabled: e.disabled}
 	if len(e.sub) == 0 && e.load == nil {
 		widget.MenuItem(m.Item(), row).OnClick(e.do)
@@ -159,11 +169,11 @@ func (p *Pages) menuEntry(m *ui.MenuParts, e menuEntry) {
 	}
 	widget.Submenu(m, row, 0, func(sub *ui.MenuParts, height func(float32)) {
 		type answer struct {
-			items []menuEntry
-			err   error
+			groups [][]menuEntry
+			err    error
 		}
 		got := ui.NewSignalFunc[*answer](nil, nil)
-		e.load(func(items []menuEntry, err error) { got.Set(&answer{items, err}) })
+		e.load(func(groups [][]menuEntry, err error) { got.Set(&answer{groups, err}) })
 		ui.Dynamic(func() {
 			a := got.Get()
 			groups := [][]menuEntry{{{label: l10n.StateLoading(), do: func() {}}}}
@@ -171,10 +181,8 @@ func (p *Pages) menuEntry(m *ui.MenuParts, e menuEntry) {
 			case a == nil:
 			case a.err != nil:
 				groups[0][0].label = l10n.StateCouldNotLoad()
-			case e.split && len(a.items) > 1:
-				groups = [][]menuEntry{a.items[:1], a.items[1:]}
 			default:
-				groups[0] = a.items
+				groups = a.groups
 			}
 			height(menu{groups: groups}.height())
 			p.menuGroups(sub, groups, false)
@@ -255,7 +263,7 @@ func (p *Pages) sourceEntries(t *model.Track, in string) []menuEntry {
 	extSources := p.Content.ExternalPlaylistSources(t.Source)
 	canOwnAdd := can("addToPlaylist") && (can("createPlaylist") || !p.noPlaylistFor(t, in))
 	if canOwnAdd || len(extSources) > 0 {
-		out = append(out, menuEntry{id: "addToPlaylist", icon: "plus", label: l10n.MenuAddToPlaylist(), split: canOwnAdd && can("createPlaylist"), load: func(done func([]menuEntry, error)) {
+		out = append(out, menuEntry{id: "addToPlaylist", icon: "plus", label: l10n.MenuAddToPlaylist(), load: func(done func([][]menuEntry, error)) {
 			type bucket struct {
 				source string
 				list   []model.Playlist
@@ -276,7 +284,11 @@ func (p *Pages) sourceEntries(t *model.Track, in string) []menuEntry {
 					if remaining > 0 {
 						return
 					}
-					var playlistsItems []menuEntry
+					type sourceSection struct {
+						source  string
+						entries []menuEntry
+					}
+					var sections []sourceSection
 					var ownErr, anyErr error
 					for _, b := range results {
 						if b.err != nil {
@@ -289,27 +301,34 @@ func (p *Pages) sourceEntries(t *model.Track, in string) []menuEntry {
 							continue
 						}
 						targetSrc := b.source
-						suffix := ""
-						if targetSrc != t.Source {
-							suffix = " · " + p.Content.SourceName(targetSrc)
-						}
+						var entries []menuEntry
 						for _, pl := range b.list {
 							if p.ownPlaylist(pl) && (targetSrc != t.Source || pl.ID != in) {
 								playlist := pl
-								playlistsItems = append(playlistsItems, menuEntry{
+								entries = append(entries, menuEntry{
 									icon:  "music",
-									label: playlist.Name + suffix,
+									label: playlist.Name,
 									do:    func() { p.addToSource(targetSrc, playlist, t) },
 								})
 							}
 						}
+						if len(entries) > 0 {
+							sections = append(sections, sourceSection{source: targetSrc, entries: entries})
+						}
 					}
-					var items []menuEntry
-					if canOwnAdd && can("createPlaylist") && (ownErr == nil || len(playlistsItems) > 0) {
-						items = append(items, menuEntry{icon: "plus", label: l10n.MenuCreatePlaylist(), do: func() { p.newList.ask(t) }})
+					var groups [][]menuEntry
+					if canOwnAdd && can("createPlaylist") && (ownErr == nil || len(sections) > 0) {
+						groups = append(groups, []menuEntry{{icon: "plus", label: l10n.MenuCreatePlaylist(), do: func() { p.newList.ask(t) }}})
 					}
-					items = append(items, playlistsItems...)
-					if len(items) == 0 {
+					showHeaders := len(sections) > 1 || (len(sections) == 1 && sections[0].source != t.Source)
+					for _, sec := range sections {
+						group := sec.entries
+						if showHeaders {
+							group = append([]menuEntry{{heading: true, label: p.Content.SourceName(sec.source)}}, group...)
+						}
+						groups = append(groups, group)
+					}
+					if len(groups) == 0 {
 						if ownErr != nil {
 							done(nil, ownErr)
 							return
@@ -319,7 +338,7 @@ func (p *Pages) sourceEntries(t *model.Track, in string) []menuEntry {
 							return
 						}
 					}
-					done(items, nil)
+					done(groups, nil)
 				})
 			}
 		}})

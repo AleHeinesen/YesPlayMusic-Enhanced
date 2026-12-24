@@ -10,13 +10,17 @@ import (
 )
 
 const (
-	menuWidth  = 248
-	menuRow    = 34
-	menuMargin = 8 // least room between a menu and the window's edges
-	menuPad    = 7 // the 1 of its border in it, as a Flutter decoration's
-	menuGap    = 10
-	rowMargin  = 6
+	menuWidth   = 248
+	menuRow     = 34
+	menuSection = 24
+	menuMargin  = 8 // least room between a menu and the window's edges
+	menuPad     = 7 // the 1 of its border in it, as a Flutter decoration's
+	menuGap     = 10
+	rowMargin   = 6
 )
+
+// MenuSectionHeight is the vertical space taken by a MenuSection heading.
+const MenuSectionHeight float32 = menuSection
 
 // MenuPanel fills the panel of a menu with items, which scroll where the
 // window has no room for all of them. The menu grows from what opened it.
@@ -224,6 +228,13 @@ func Submenu(menu *ui.MenuParts, r MenuRow, height float32, items func(sub *ui.M
 // MenuLine parts the items of a menu.
 func MenuLine(line ui.Element) {
 	line.Style(s.Height(1), s.NoShrink(true), s.Margin(4, 12), s.Background(s.RGBA(255, 255, 255, 0.08)))
+}
+
+// MenuSection draws a non-interactive section heading inside a menu.
+func MenuSection(label string) {
+	ui.Row().Style(s.Height(menuSection), s.NoShrink(true), s.Padding(4, rowMargin+10, 0), s.Align(s.Center)).Children(func() {
+		ui.Text(label).Style(s.MinWidth(0), theme.Text(11, 700, theme.Semi), s.TextColor(theme.Faint))
+	})
 }
 
 // MenuHeader is what a menu is about, over its items.
