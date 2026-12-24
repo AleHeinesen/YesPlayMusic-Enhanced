@@ -16,6 +16,9 @@ type LinkPart struct {
 // the whole line, and color that of its words.
 func Links(parts []LinkPart, color, hover s.Color, style ...s.Attr) ui.Element {
 	button, opens := 0, false
+	var down ui.Point
+	var dragged bool
+	var clicks int
 	line := ui.RichText(func() {
 		for _, p := range parts {
 			if p.Text == "" {
@@ -24,18 +27,34 @@ func Links(parts []LinkPart, color, hover s.Color, style ...s.Attr) ui.Element {
 			t := ui.Text(p.Text)
 			if p.Open != nil {
 				opens = true
+				open := p.Open
 				t.OnClick(func() {
-					if button == 0 {
-						p.Open()
+					ok := button == 0 && !dragged && clicks <= 1
+					dragged, clicks = false, 0
+					if ok {
+						open()
 					}
 				}).Style(s.TextColor(color), s.Hover(s.TextColor(hover), s.Underline(true)))
 			}
 		}
 	}).Style(append([]s.Attr{s.TextColor(color)}, style...)...)
 	if opens {
-		// mygo opens a link with any button of the mouse; only the first is
-		// to. This hears of a press before the link does.
-		line.OnPointer(func(ev ui.PointerEvent) { button = ev.Button })
+		// mygo opens a link with any button of the mouse; only a plain primary
+		// click (not a text-selection drag or double/triple click) is to.
+		line.OnPointer(func(ev ui.PointerEvent) {
+			button = ev.Button
+			switch ev.Kind {
+			case ui.PointerPress:
+				down = ev.Window
+				dragged = false
+				clicks = ev.Clicks
+			case ui.PointerMove, ui.PointerRelease:
+				dx, dy := ev.Window.X-down.X, ev.Window.Y-down.Y
+				if dx*dx+dy*dy > 16 {
+					dragged = true
+				}
+			}
+		})
 	}
 	return line
 }

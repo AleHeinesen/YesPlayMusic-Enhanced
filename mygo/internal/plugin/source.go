@@ -66,6 +66,7 @@ const (
 	OpComments           Op = "comments"
 	OpPostComment        Op = "postComment"
 	OpLikeComment        Op = "likeComment"
+	OpTrackStats         Op = "trackStats"
 	OpNowPlaying         Op = "nowPlaying"
 	OpScrobble           Op = "scrobble"
 	OpPlayEnded          Op = "playEnded"
@@ -79,7 +80,7 @@ var KnownOps = []Op{OpSignIn, OpSignOut, OpAccount, OpTestConnection, OpProfile,
 	OpAlbum, OpArtist, OpSaveAlbum, OpFollowedArtists, OpFollowArtist, OpSavedAlbums, OpPlaylists, OpPlaylist,
 	OpSavePlaylist, OpCreatePlaylist, OpRenamePlaylist, OpDeletePlaylist, OpAddToPlaylist,
 	OpRemoveFromPlaylist, OpMovePlaylistTrack, OpLyrics, OpLookupLyrics, OpQualities, OpStream, OpSimilar, OpStation, OpDislike,
-	OpTrackMenu, OpMenuAction, OpComments, OpPostComment, OpLikeComment, OpNowPlaying, OpScrobble,
+	OpTrackMenu, OpMenuAction, OpComments, OpPostComment, OpLikeComment, OpTrackStats, OpNowPlaying, OpScrobble,
 	OpPlayEnded, OpPlayback, OpLyricsChanged}
 
 // CallTrace is one call for the diagnostics page: never its arguments or
@@ -829,6 +830,19 @@ func (s *Source) Comments(id, sort string, offset int) (*model.CommentPage, erro
 		p.Comments = append(p.Comments, s.comment(c))
 	}
 	return p, nil
+}
+
+// TrackStats returns optional social counts (likes/favorites and comments)
+// for a song.
+func (s *Source) TrackStats(id string) (*model.TrackStats, error) {
+	j, err := s.object(OpTrackStats, map[string]any{"id": id})
+	if err != nil {
+		return nil, err
+	}
+	return &model.TrackStats{
+		Likes:    max(intOf(j["likes"]), 0),
+		Comments: max(intOf(j["comments"]), 0),
+	}, nil
 }
 
 // TrackMenu is what the plugin adds to the menu of t, shown in playlist.

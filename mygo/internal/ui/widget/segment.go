@@ -35,7 +35,8 @@ type SegmentLook struct {
 type SegmentState struct {
 	Icon, Label string
 	Color       s.Color
-	On          bool // marked with a dot
+	On          bool   // marked with a dot
+	Sub         string // optional compact label pinned at the bottom (e.g. like count)
 }
 
 // Segment is a button of a player bar, its icon of side iconSize.
@@ -59,6 +60,12 @@ func Segment(look SegmentLook, iconSize float32, click func(), state func() Segm
 		if look.DotTop > 0 {
 			dot(look, func() bool { return state().On }, func() s.Color { return state().Color })
 		}
+		ui.Show(func() bool { return state().Sub != "" }, func() {
+			ui.Text(func() string { return state().Sub }).IgnoreInput(true).Style(
+				s.Position(s.Absolute), s.Left(2), s.Right(2), s.Bottom(6), s.TextAlign(s.Center),
+				theme.Text(10, 700, theme.Body), theme.Digits, s.TextColor(s.RGBA(255, 255, 255, 0.72)),
+			)
+		})
 	})
 }
 

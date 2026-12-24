@@ -108,7 +108,11 @@ const keptFeeds = 12
 // feedOf is the comments on t in an order: those read before, if it was
 // shown lately, or the first page, which it asks for.
 func (n *Page) feedOf(t *model.Track, sort string) *feed {
-	key := [3]string{t.Source, t.ID, sort}
+	src, id := n.Content.CommentsSource(t)
+	if src == "" {
+		src, id = t.Source, t.ID
+	}
+	key := [3]string{src, id, sort}
 	i := slices.Index(n.feedKeys, key)
 	if i >= 0 {
 		n.feedKeys = append(slices.Delete(n.feedKeys, i, i+1), key)
@@ -160,6 +164,11 @@ func (n *Page) askComments(t *model.Track, sort string, f *feed) {
 		}
 		f.more.Set(page.More && len(page.Comments) > 0)
 		f.total.Set(page.Total)
+		if n.cmtTotal != nil && page.Total > 0 {
+			if cur := n.Playback.Current().Peek(); cur != nil && cur.Key() == t.Key() {
+				n.cmtTotal.Set(page.Total)
+			}
+		}
 		f.items.Set(items)
 	})
 }
@@ -169,8 +178,12 @@ func (n *Page) askComments(t *model.Track, sort string, f *feed) {
 func (n *Page) comments() {
 	t := ui.Untrack(n.Playback.Current().Get)
 	sort := ui.NewSignal("hot")
-	canLike := n.Content.SourceCan(t.Source, "likeComment")
-	canPost := n.Content.SourceCan(t.Source, "postComment")
+	cmtSrc, _ := n.Content.CommentsSource(t)
+	if cmtSrc == "" {
+		cmtSrc = t.Source
+	}
+	canLike := n.Content.SourceCan(cmtSrc, "likeComment")
+	canPost := n.Content.SourceCan(cmtSrc, "postComment")
 	ui.Column().PassThrough(true).Style(
 		s.Position(s.Absolute), s.Left(0), s.Top(queueTop), s.Bottom(0), s.Width(commentsWidth),
 	).Children(func() {
@@ -271,7 +284,7 @@ func (n *Page) comment(t *model.Track, c *shownComment, canLike bool, reply func
 				name = l10n.CommentAnonymous()
 			}
 			ui.Text(name).Style(theme.Text(13, 700, theme.Body), s.TextColor(theme.White))
-			ui.Text(c.Text).Style(s.MarginTop(4), theme.Text(14, 500, theme.Body), s.SingleLine(false), s.LineHeight(1.57), s.TextColor(white(0.85)))
+			ui.Text(c.Text).Selectable().Style(s.MarginTop(4), theme.Text(14, 500, theme.Body), s.SingleLine(false), s.LineHeight(1.57), s.TextColor(white(0.85)), s.SelectionColor(white(0.25)))
 			if q := c.ReplyTo; q != nil {
 				ui.Row().Style(s.MarginTop(8), s.Align(s.Stretch)).Children(func() {
 					ui.Box().Style(s.Width(2), s.Radius(1), s.Background(white(0.2)), s.NoShrink(true))

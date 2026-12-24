@@ -83,6 +83,9 @@ type Page struct {
 	// shown.
 	feeds    map[[3]string]*feed
 	feedKeys [][3]string
+	// stats holds the current track's optional social counts (likes/comments).
+	stats    *ui.Signal[*online.Result[model.TrackStats]]
+	cmtTotal *ui.Signal[int]
 }
 
 // View makes the page, which comes up while Now Playing is open. covers is
@@ -121,6 +124,18 @@ func (n *Page) View() (covers ui.Reader[bool]) {
 
 func (n *Page) page(up *ui.Animated, closing func() bool) {
 	n.drafting = ui.NewSignal[*draft](nil)
+	n.stats = ui.NewSignalFunc[*online.Result[model.TrackStats]](nil, nil)
+	n.cmtTotal = ui.NewSignal(0)
+	loadStats := func(t *model.Track) {
+		n.cmtTotal.Set(0)
+		if n.Content == nil || t == nil || !t.FromPlugin() {
+			n.stats.Set(nil)
+			return
+		}
+		n.stats.Set(n.Content.TrackStats(t))
+	}
+	loadStats(n.Playback.Current().Peek())
+	ui.Watch(n.Playback.Current().Get, func(t, _ *model.Track) { loadStats(t) })
 	ui.Shortcut(0, ui.KeyEscape, n.Navigation.CloseNowPlaying)
 	ctl := newControls(n.FullScreen)
 	color := func() s.Color { c := n.Tone.Color().Get(); return s.RGB(c.R, c.G, c.B) }
@@ -242,19 +257,52 @@ func (n *Page) tabs(c *controls) {
 		ui.LiveOpacity(func() float32 { return 1 - c.hidden.Get() }),
 	).Children(func() {
 		n.tab(l10n.NowPlaying(), navigation.Lyrics)
-		ui.Show(func() bool { return n.can("comments") }, func() { n.tab(l10n.NpComments(), navigation.Comments) })
+		ui.Show(func() bool { return n.can("comments") }, func() { n.tabWithCount(l10n.NpComments(), navigation.Comments, n.commentCount) })
 		n.tab(l10n.Queue(), navigation.Queue)
 		ui.Show(func() bool { return n.can("similar") }, func() { n.tab(l10n.NpSimilar(), navigation.Similar) })
 	})
 }
 
-// can reports whether the source of the song playing has op.
-func (n *Page) can(op string) bool {
-	t := n.Playback.Current().Get()
-	return n.Content != nil && t != nil && n.Content.SourceCan(t.Source, op)
+func (n *Page) trackStats() model.TrackStats {
+	if n.stats == nil {
+		return model.TrackStats{}
+	}
+	res := n.stats.Get()
+	if res == nil {
+		return model.TrackStats{}
+	}
+	if v := res.Value().Get(); v != nil {
+		return *v
+	}
+	return model.TrackStats{}
 }
 
-func (n *Page) tab(label string, tab navigation.Tab) {
+func (n *Page) commentCount() int {
+	if st := n.trackStats(); st.Comments > 0 {
+		return st.Comments
+	}
+	if n.cmtTotal != nil {
+		return n.cmtTotal.Get()
+	}
+	return 0
+}
+
+// can reports whether the current track supports op (delegating comments to
+// the active playback source when needed).
+func (n *Page) can(op string) bool {
+	t := n.Playback.Current().Get()
+	if n.Content == nil || t == nil {
+		return false
+	}
+	if op == "comments" {
+		return n.Content.CanTrackOp(t, op)
+	}
+	return n.Content.SourceCan(t.Source, op)
+}
+
+func (n *Page) tab(label string, tab navigation.Tab) { n.tabWithCount(label, tab, nil) }
+
+func (n *Page) tabWithCount(label string, tab navigation.Tab, count func() int) {
 	chosen := func() bool {
 		at := n.Navigation.Tab().Get()
 		if at == navigation.Comments && !n.can("comments") || at == navigation.Similar && !n.can("similar") {
@@ -266,13 +314,21 @@ func (n *Page) tab(label string, tab navigation.Tab) {
 	ui.ButtonBase().Label(label).OnClick(func() { n.Navigation.OpenNowPlaying(tab) }).Group().
 		Style(widget.Press(0.95)).Children(func() {
 		ui.Row().Style(
-			s.Height(40), s.PaddingX(16), s.Radius(20), s.Align(s.Center), s.Background(white(0.08)),
+			s.Height(40), s.PaddingX(16), s.Radius(20), s.Align(s.Center), s.Gap(6), s.Background(white(0.08)),
 			s.GroupHover(s.Background(white(0.12))), s.GroupPressed(s.Background(white(0.04))),
 			s.When(chosen, s.Background(theme.Ink), s.GroupHover(s.Background(theme.Ink)), s.GroupPressed(s.Background(theme.Ink))), fade,
 		).Children(func() {
 			ui.Text(label).Style(
 				theme.Text(14, 700, theme.Semi), s.TextColor(theme.Ink), s.When(chosen, s.TextColor(theme.Ground)),
 			)
+			if count != nil {
+				ui.Show(func() bool { return count() > 0 }, func() {
+					ui.Text(func() string { return l10n.ShortCount(count()) }).Style(
+						theme.Text(12, 600, theme.Body), theme.Digits,
+						s.TextColor(white(0.6)), s.When(chosen, s.TextColor(black(0.65))),
+					)
+				})
+			}
 		})
 	})
 }

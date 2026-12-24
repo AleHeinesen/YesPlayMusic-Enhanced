@@ -106,7 +106,7 @@ func (n *Page) progress(c *controls) {
 	ui.Watch(b.Total, func(string, string) { b.Repaint() })
 }
 
-// heart likes the current song.
+// heart likes the current song and shows its favorite/like count when known.
 func (n *Page) heart() {
 	liked := func() bool {
 		t := n.Playback.Current().Get()
@@ -120,9 +120,13 @@ func (n *Page) heart() {
 	look := button
 	look.PopOn = liked
 	widget.Segment(look, 24, toggle, func() widget.SegmentState {
-		if liked() {
-			return widget.SegmentState{Icon: "heart-filled", Label: widget.HeartLabel(true), Color: widget.Heart}
+		sub := ""
+		if likes := n.trackStats().Likes; likes > 0 {
+			sub = l10n.ShortCount(likes)
 		}
-		return widget.SegmentState{Icon: "heart", Label: widget.HeartLabel(false), Color: theme.White}
+		if liked() {
+			return widget.SegmentState{Icon: "heart-filled", Label: widget.HeartLabel(true), Color: widget.Heart, Sub: sub}
+		}
+		return widget.SegmentState{Icon: "heart", Label: widget.HeartLabel(false), Color: theme.White, Sub: sub}
 	})
 }

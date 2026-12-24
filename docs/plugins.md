@@ -481,6 +481,7 @@ For `movePlaylistTrack`, `to` is the final zero-based position of the moved item
 | `comments` | `{ id, sort, offset }` | `CommentPage`. `sort` is `hot` or `new`. |
 | `postComment` | `{ id, text, replyTo }` | The posted `Comment`, or `null` if not available. |
 | `likeComment` | `{ id, commentId, on }` | |
+| `trackStats` | `{ id }` | Optional `{ likes?: number, comments?: number }` shown on the Now Playing page. |
 
 ### Track context menu
 

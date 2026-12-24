@@ -481,6 +481,7 @@ export async function playback() {
 | `comments` | `{ id, sort, offset }` | `CommentPage`。`sort` 是 `hot` 或 `new`。 |
 | `postComment` | `{ id, text, replyTo }` | 发出去的 `Comment`，拿不到就返回 `null`。 |
 | `likeComment` | `{ id, commentId, on }` | |
+| `trackStats` | `{ id }` | 可选的 `{ likes?: number, comments?: number }`，用于在正在播放页展示单曲收藏/点赞数与评论数。 |
 
 ### 歌曲右键菜单
 

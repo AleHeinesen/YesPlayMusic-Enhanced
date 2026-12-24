@@ -134,6 +134,13 @@ type CommentPage struct {
 	More     bool
 }
 
+// TrackStats holds optional social counts for a track (favorites/likes and
+// comment total). Zero means unknown or omitted by the source.
+type TrackStats struct {
+	Likes    int
+	Comments int
+}
+
 // Browse is a home or explore page of a source.
 type Browse struct {
 	Sections []*Section
