@@ -23,6 +23,8 @@ type Prefs struct {
 	// AccountIDs are who was last known signed in to each source, whose
 	// cached content is found by it before the source says.
 	AccountIDs map[string]string `json:"accountIds,omitempty"`
+	// StreamQualities is the user's preferred audio quality ID per plugin source.
+	StreamQualities map[string]string `json:"streamQualities,omitempty"`
 	// Lang is the language code of the interface, "system" or empty to
 	// follow the system's.
 	Lang string `json:"lang,omitempty"`

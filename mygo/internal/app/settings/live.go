@@ -105,3 +105,15 @@ func (l *Live) IslandPrimaryDisplay() bool { l.changes.Get(); return l.Settings.
 
 // SetIslandPrimaryDisplay both saves the choice and moves an open island.
 func (l *Live) SetIslandPrimaryDisplay(on bool) { l.Settings.SetIslandPrimaryDisplay(on); l.bump() }
+
+// StreamQuality follows the preferred audio quality for a plugin source.
+func (l *Live) StreamQuality(source string) string {
+	l.changes.Get()
+	return l.Settings.StreamQuality(source)
+}
+
+// SetStreamQuality saves and publishes the preferred audio quality for a plugin source.
+func (l *Live) SetStreamQuality(source, quality string) {
+	l.Settings.SetStreamQuality(source, quality)
+	l.bump()
+}
