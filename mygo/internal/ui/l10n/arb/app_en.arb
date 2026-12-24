@@ -7,7 +7,6 @@
   "navSearchPage": "Search",
   "navSettings": "Settings",
   "navProfile": "Profile",
-
   "actionPlay": "Play",
   "actionPause": "Pause",
   "actionPlayAll": "Play All",
@@ -61,7 +60,6 @@
   "actionManagePlugins": "Manage Plugins",
   "actionGoSearch": "Go to Search",
   "actionLoadMore": "Load More",
-
   "stateLoading": "Loading…",
   "stateLoadingShort": "Loading…",
   "stateLoadFailed": "Failed to load",
@@ -75,7 +73,6 @@
   "stateCopied": "Copied",
   "stateSaved": "Saved",
   "stateSaveFailed": "Failed to save: {error}",
-
   "miniShuffleOn": "Shuffle: On",
   "miniRepeatOn": "Repeat All",
   "miniRepeatOne": "Repeat One",
@@ -83,7 +80,6 @@
   "miniQueue": "Queue",
   "miniOpenNowPlaying": "Open Now Playing",
   "miniMute": "Mute",
-
   "npTitle": "Now Playing",
   "npComments": "Comments",
   "npSimilar": "Similar",
@@ -94,7 +90,6 @@
   "npFromPrefix": "From ",
   "npViewAlbum": "Go to Album",
   "npViewArtist": "Go to Artist",
-
   "menuPlayNext": "Play Next",
   "menuAddedNext": "Playing next",
   "menuAddToQueue": "Add to Queue",
@@ -108,7 +103,6 @@
   "menuRemoveFromPlaylist": "Remove from Playlist",
   "menuRenamePlaylist": "Rename playlist",
   "menuDeletePlaylist": "Delete playlist",
-
   "shortcutGroupPlayback": "Playback",
   "shortcutGroupUi": "Interface",
   "shortcutGroupMediaKeys": "Media Keys",
@@ -132,14 +126,12 @@
   "menuBarSettings": "Settings…",
   "menuBarView": "View",
   "menuBarWindow": "Window",
-
   "swatchLilac": "Lilac",
   "swatchSky": "Sky",
   "swatchMint": "Mint",
   "swatchSun": "Sun",
   "swatchRose": "Rose",
   "swatchFlame": "Flame",
-
   "settingsGeneral": "General",
   "settingsShortcuts": "Shortcuts",
   "settingsPlugins": "Plugins",
@@ -174,7 +166,6 @@
   "settingsDynamicIsland": "Dynamic Island",
   "settingsDynamicIslandHint": "Show what's playing around the notch at the top of the screen; hover to expand the controls",
   "settingsDockArt": "Use album art as Dock icon while playing",
-
   "aboutDownloadVersion": "Download {version}",
   "aboutChecking": "Checking…",
   "aboutCheckUpdate": "Check for Updates",
@@ -189,7 +180,6 @@
   "updaterNewVersion": "New version {version} available",
   "updaterUpToDate": "You are up to date",
   "updaterCheckFailed": "Failed to check for updates",
-
   "storageClearTitle": "Clear {size} of cache?",
   "storageClearMessage": "API, audio, and image caches will be cleared\nand fetched again when needed.",
   "storageCleared": "Cleared {size} of cache",
@@ -208,7 +198,6 @@
   "storageCacheFolder": "Cache Folder",
   "storageChangeFolder": "Change",
   "storageFolderChanged": "Cache folder updated",
-
   "sourceMusicSource": "Music Source",
   "sourceLocal": "Local Music",
   "sourceLocalDesc": "Play audio files stored on your computer",
@@ -234,7 +223,6 @@
   "sourceFolderUnreadable": "Couldn't be read, skipped",
   "sourceCancelScan": "Cancel Scan",
   "sourceNotFound": "Music source not found",
-
   "pluginsLoadedToast": "Loaded {count} plugins",
   "pluginFind": "Find Plugins",
   "pluginInstallTitle": "Install Plugin",
@@ -328,7 +316,6 @@
   "officialListenbrainzDesc": "Scrobble to ListenBrainz or a self-hosted server",
   "officialDiscordDesc": "Show what you're listening to on Discord",
   "officialWebdavDesc": "Play music from WebDAV servers such as a NAS, Nextcloud or OpenList",
-
   "capSuggest": "Suggestions",
   "capLyrics": "Lyrics",
   "capPlaylist": "Playlists",
@@ -343,7 +330,6 @@
   "capPlaybackStatus": "Playback Status",
   "capDislike": "Dislike",
   "capTrackMenu": "Track Menu",
-
   "mcpPortRangeError": "Port must be between 1024 and 65535",
   "mcpPortUpdated": "Port updated to {port}",
   "mcpCopiedLabel": "Copied {label}",
@@ -371,7 +357,6 @@
   "mcpCopyStdioConfig": "Copy Stdio Bridge Config",
   "mcpStdioConfigLabel": "Stdio bridge config",
   "mcpPortStartFailed": "Failed to start on port {port}: {error}",
-
   "tabFolders": "Folders",
   "settingsLibraryFolders": "Show folders in Library",
   "libraryNoFolders": "No folders with music",
@@ -398,7 +383,6 @@
   "libraryEarlier": "Earlier",
   "libraryCreatedByMe": "Created by Me",
   "libraryCollected": "Saved",
-
   "countTracks": "{count} tracks",
   "countSongs": "{count} songs",
   "countAlbums": "{count} albums",
@@ -414,7 +398,6 @@
   "albumTracksTitle": "Tracks",
   "albumReleasedIn": "Released in {year}",
   "albumReleasedOn": "Released {date}",
-
   "artistFollowed": "Followed {name}",
   "artistUnfollowed": "Unfollowed",
   "artistFollowFailed": "Could not follow, try again later",
@@ -424,7 +407,6 @@
   "artistLatestRelease": "Latest Release",
   "artistHotTracks": "Top Tracks",
   "artistSinglesAndEps": "Singles & EPs",
-
   "playlistSearchPlaceholder": "Search in playlist",
   "playlistDeleteConfirmTitle": "Delete “{name}”?",
   "playlistDeleteConfirmMessage": "This playlist will be permanently deleted.",
@@ -434,7 +416,6 @@
   "playlistEmpty": "No tracks in this playlist",
   "playlistNoMatch": "No matches for \"{query}\"",
   "playlistTagCount": "\"{tag}\" has {count} tracks",
-
   "searchPlaceholder": "Search songs, albums, artists, and playlists",
   "searchSuggestions": "Search suggestions",
   "searchUnsupported": "This plugin does not support search.",
@@ -452,7 +433,6 @@
   "searchAllCount": "All {count}",
   "searchQueueName": "Search \"{query}\"",
   "searchMcpQueueName": "Search: {query}",
-
   "commentSortHot": "Top",
   "commentSortLatest": "Latest",
   "commentWrite": "Write Comment",
@@ -469,20 +449,17 @@
   "commentPost": "Post",
   "commentPlaceholder": "Write a comment…",
   "commentReplyPlaceholder": "Reply to {name}…",
-
   "profileLocalUnsupported": "Local Music does not have a profile page.",
   "profileSourceUnsupported": "\"{name}\" does not have a profile page.",
   "profileSignInHint": "Sign in to \"{name}\" to view your profile.",
   "profileTopArtists": "Top Artists",
   "profileMostPlayed": "Most Played",
   "profileMyPlaylists": "My Playlists",
-
   "signOutConfirmTitle": "Sign out of \"{name}\"?",
   "signOutConfirmMessage": "Your library, playlists, and recommendations from this source will be hidden\nuntil you sign in again.",
   "signInDialogTitle": "Sign in to {name}",
   "pluginUiFrom": "From {name}",
   "signInQrFailed": "Failed to generate QR code",
-
   "remoteNeedSignIn": "Sign in required",
   "remoteErrorKind": "Error ({kind})",
   "remotePluginMissing": "Plugin {id} is not loaded. You can reload plugins in Settings.",
@@ -491,17 +468,14 @@
   "remoteNoHome": "This plugin has no Home page. Try Search instead.",
   "remoteNoContent": "Nothing here yet.",
   "remotePlayAlbumFailed": "Could not play this album, try again later",
-
   "greetingLateNight": "Late night",
   "greetingMorning": "Good morning",
   "greetingNoon": "Good afternoon",
   "greetingAfternoon": "Good afternoon",
   "greetingEvening": "Good evening",
-
   "localRecentlyAdded": "Recently Added",
   "localArtistNotFound": "Artist not found",
   "localFileMovedOrDeleted": "File was moved or deleted",
-
   "timeJustNow": "Just now",
   "timeMinutesAgo": "{count} min ago",
   "timeHoursAgo": "{count} hr ago",
@@ -514,7 +488,6 @@
   "dateYearMonth": "{year}-{month}",
   "dateMonthDay": "{month}/{day}",
   "dateYearMonthDay": "{year}-{month}-{day}",
-
   "toastSignedInAs": "Signed in: {name}",
   "toastNotSignedIn": "Not signed in",
   "toastSignOutFailed": "Sign out failed",
@@ -552,7 +525,6 @@
   "toastUnsavePlaylistFailed": "Could not remove this playlist",
   "toastPlaylistSaved": "Saved \"{title}\"",
   "toastPlaylistUnsaved": "Removed from library",
-
   "pluginErrIdTaken": "id {id} is already in use",
   "pluginErrMinAppVersion": "Requires YesPlayMusic {required} or later (current: {current})",
   "pluginErrEmptyLink": "Please enter a link",
@@ -670,5 +642,19 @@
   "pluginDiagnosticsEmptySub": "Console output, lifecycle events, and call results from this app session will appear here",
   "explicitContent": "Explicit content",
   "settingsDynamicBackdrop": "Blurred background",
-  "settingsDynamicBackdropHint": "Use the blurred album cover as the background on Now Playing"
+  "settingsDynamicBackdropHint": "Use the blurred album cover as the background on Now Playing",
+  "audioQuality": "Audio Quality",
+  "audioQualityCurrent": "Playing: {spec}",
+  "audioQualityFallback": "Fell back to {quality}",
+  "audioQualityLoading": "Checking available qualities…",
+  "audioQualitySwitchFailed": "Couldn't switch audio quality",
+  "qualityStandard": "Standard",
+  "qualityStandardShort": "SD",
+  "qualityStandardDesc": "128 kbps",
+  "qualityHigh": "High",
+  "qualityHighShort": "HQ",
+  "qualityHighDesc": "320 kbps",
+  "qualityLossless": "Lossless",
+  "qualityLosslessShort": "SQ",
+  "qualityLosslessDesc": "FLAC"
 }
