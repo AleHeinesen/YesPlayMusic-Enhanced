@@ -252,9 +252,16 @@ func (q *QualityController) EnsureAlternatives(t *model.Track) {
 
 // Open is called when the quality menu opens.
 func (q *QualityController) Open() {
-	t := q.app.Playback.Current().Peek()
-	q.EnsureLoaded(t)
-	q.EnsureAlternatives(t)
+	run := func() {
+		t := q.app.Playback.Current().Peek()
+		q.EnsureLoaded(t)
+		q.EnsureAlternatives(t)
+	}
+	if q.app.System.Post != nil {
+		q.app.System.Post(run)
+		return
+	}
+	run()
 }
 
 // State builds the reactive state for the quality button and popover menu.

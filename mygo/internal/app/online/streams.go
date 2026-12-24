@@ -46,8 +46,9 @@ type Streams struct {
 
 	mu        sync.Mutex
 	preloaded map[string]preloaded // by cache key
-	playing   string               // the key of the song downloaded as it plays
-	stop      context.CancelFunc   // gives up downloading playing
+	playing   string               // key whose download is still in flight
+	streamKey string               // key whose progressive stream session is active
+	stop      context.CancelFunc   // cancels active download and retires proxy token
 }
 
 type preloaded struct {
@@ -264,37 +265,47 @@ func (s *Streams) ResolveTarget(source, id, quality string) (*model.AudioStream,
 			return nil, err
 		}
 	}
-	s.mu.Lock()
-	start := cache.Cacheable(st) && s.playing != key
-	var ctx context.Context
-	if start {
-		var stop context.CancelFunc
-		ctx, stop = context.WithCancel(context.Background())
-		s.playing, s.stop = key, stop
-	}
-	s.mu.Unlock()
-	if start {
-		go func() {
-			_ = s.Audio.CacheWith(ctx, key, st)
-			s.mu.Lock()
-			if s.playing == key && ctx.Err() == nil {
-				s.stop()
-				s.playing, s.stop = "", nil
+	if s.Audio != nil && cache.Cacheable(st) {
+		s.mu.Lock()
+		var ctx context.Context
+		if s.streamKey != key {
+			var stop context.CancelFunc
+			ctx, stop = context.WithCancel(context.Background())
+			s.playing, s.streamKey, s.stop = key, key, stop
+		}
+		s.mu.Unlock()
+		if ctx != nil {
+			done := func() {
+				s.mu.Lock()
+				if s.playing == key {
+					s.playing = ""
+				}
+				s.mu.Unlock()
 			}
-			s.mu.Unlock()
-		}()
+			if proxied, ok := s.Audio.OpenStream(ctx, key, st, done); ok {
+				return proxied, nil
+			}
+			go func() {
+				_ = s.Audio.CacheWith(ctx, key, st)
+				done()
+			}()
+		} else {
+			if proxied, ok := s.Audio.OpenStream(context.Background(), key, st, nil); ok {
+				return proxied, nil
+			}
+		}
 	}
 	return st, nil
 }
 
-// stopPlaying stops downloading the song that played before key: no one
-// listens to it any more.
+// stopPlaying stops downloading and retires the proxy session of the song that
+// played before key: no one listens to it any more.
 func (s *Streams) stopPlaying(key string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.playing != "" && s.playing != key {
+	if s.stop != nil && s.streamKey != key {
 		s.stop()
-		s.playing, s.stop = "", nil
+		s.playing, s.streamKey, s.stop = "", "", nil
 	}
 }
 

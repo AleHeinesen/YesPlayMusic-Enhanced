@@ -319,6 +319,17 @@ func (p *Player) run() {
 		{"input-media-keys", "no"},
 		{"media-controls", "no"},
 		{"audio-client-name", "YesPlayMusic"},
+		// Generous streaming and audio output buffers so high-bitrate lossless
+		// and Hi-Res FLAC streams play smoothly without underruns.
+		{"cache", "yes"},
+		{"demuxer-max-bytes", "64MiB"},
+		{"demuxer-max-back-bytes", "16MiB"},
+		{"demuxer-readahead-secs", "30"},
+		{"cache-pause", "yes"},
+		{"cache-pause-initial", "yes"},
+		{"cache-pause-wait", "2"},
+		{"audio-buffer", "0.5"},
+		{"network-timeout", "15"},
 	})
 	if err == nil {
 		err = m.check(m.hookAdd(m.handle, 0, "on_load", 0))

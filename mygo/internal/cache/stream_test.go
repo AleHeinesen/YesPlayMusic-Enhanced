@@ -1,0 +1,195 @@
+package cache
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/qier222/YesPlayMusic/mygo/internal/model"
+)
+
+func TestOpenStreamSingleConnectionProgressiveAndCached(t *testing.T) {
+	payload := bytes.Repeat([]byte("FLACDATA"), 32*1024) // 256 KiB
+	half := len(payload) / 2
+	releaseSecondHalf := make(chan struct{})
+	var upstreamHits atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamHits.Add(1)
+		if r.Header.Get("Referer") != "https://music.example/" {
+			http.Error(w, "missing referer", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "audio/flac")
+		w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(payload[:half])
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		select {
+		case <-releaseSecondHalf:
+		case <-r.Context().Done():
+			return
+		}
+		_, _ = w.Write(payload[half:])
+	}))
+	defer srv.Close()
+
+	a := NewAudio(t.TempDir())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	doneCh := make(chan struct{})
+	st := &model.AudioStream{
+		URL:     srv.URL + "/song.flac",
+		Type:    "flac",
+		Quality: "hires",
+		BitRate: 2800000,
+		Headers: map[string]string{"Referer": "https://music.example/"},
+	}
+	proxied, ok := a.OpenStream(ctx, "src@u1/hires/t1", st, func() { close(doneCh) })
+	if !ok {
+		t.Fatal("OpenStream returned ok=false")
+	}
+	if proxied.URL == st.URL || len(proxied.Headers) != 0 {
+		t.Fatalf("proxied = %+v", proxied)
+	}
+
+	// Stream concurrently from loopback while upstream is paused at 50%.
+	resp, err := http.Get(proxied.URL)
+	if err != nil {
+		t.Fatalf("GET proxied: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.ContentLength != int64(len(payload)) {
+		t.Fatalf("status=%d len=%d want 200/%d", resp.StatusCode, resp.ContentLength, len(payload))
+	}
+	gotFirst := make([]byte, half)
+	if _, err := io.ReadFull(resp.Body, gotFirst); err != nil {
+		t.Fatalf("read first half: %v", err)
+	}
+	if !bytes.Equal(gotFirst, payload[:half]) {
+		t.Fatal("first half mismatch")
+	}
+
+	// Release second half and confirm full stream + cache commit with ONLY 1 upstream request!
+	close(releaseSecondHalf)
+	gotRest, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read second half: %v", err)
+	}
+	if !bytes.Equal(gotRest, payload[half:]) {
+		t.Fatal("second half mismatch")
+	}
+	<-doneCh
+
+	if hits := upstreamHits.Load(); hits != 1 {
+		t.Fatalf("upstreamHits = %d, want 1", hits)
+	}
+	cached, ok := a.Get("src@u1/hires/t1")
+	if !ok {
+		t.Fatal("expected stream committed to audio cache")
+	}
+	diskBytes, err := os.ReadFile(cached.Path())
+	if err != nil || !bytes.Equal(diskBytes, payload) {
+		t.Fatalf("cached file mismatch: err=%v len=%d", err, len(diskBytes))
+	}
+
+	// Seeking backwards on the proxy URL after commit must still succeed with zero upstream hits.
+	req, _ := http.NewRequest(http.MethodGet, proxied.URL, nil)
+	req.Header.Set("Range", "bytes=1024-2047")
+	rResp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("range GET: %v", err)
+	}
+	defer rResp.Body.Close()
+	rb, _ := io.ReadAll(rResp.Body)
+	if rResp.StatusCode != http.StatusPartialContent || !bytes.Equal(rb, payload[1024:2048]) {
+		t.Fatalf("range status=%d len=%d", rResp.StatusCode, len(rb))
+	}
+	if hits := upstreamHits.Load(); hits != 1 {
+		t.Fatalf("upstreamHits after cached range = %d, want 1", hits)
+	}
+}
+
+func TestOpenStreamForwardRangePassThroughAndCancelCleanup(t *testing.T) {
+	total := forwardRangeThreshold + (512 << 10) // > 2 MiB so tail seek triggers pass-through
+	payload := make([]byte, total)
+	for i := range payload {
+		payload[i] = byte(i % 251)
+	}
+	hold := make(chan struct{})
+	defer close(hold)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rng := r.Header.Get("Range"); rng != "" {
+			http.ServeContent(w, r, "big.flac", time.Time{}, bytes.NewReader(payload))
+			return
+		}
+		w.Header().Set("Content-Type", "audio/flac")
+		w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(payload[:4096])
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		select {
+		case <-hold:
+		case <-r.Context().Done():
+		}
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	a := NewAudio(dir)
+	ctx, cancel := context.WithCancel(context.Background())
+	doneCh := make(chan struct{})
+	proxied, ok := a.OpenStream(ctx, "src@u1/hires/big", &model.AudioStream{
+		URL: srv.URL + "/big.flac", Type: "flac", Quality: "hires",
+	}, func() { close(doneCh) })
+	if !ok {
+		t.Fatal("OpenStream failed")
+	}
+
+	// Forward range seek near the end must complete immediately via upstream pass-through.
+	tailStart := total - 1024
+	req, _ := http.NewRequest(http.MethodGet, proxied.URL, nil)
+	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", tailStart, total-1))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("forward range GET: %v", err)
+	}
+	got, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusPartialContent || !bytes.Equal(got, payload[tailStart:]) {
+		t.Fatalf("forward range status=%d len=%d", resp.StatusCode, len(got))
+	}
+
+	// Canceling context stops download cleanly and leaves no cached entry or stray .tmp file.
+	cancel()
+	<-doneCh
+	if a.Has("src@u1/hires/big") {
+		t.Fatal("canceled stream must not be committed to cache")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		tmps, _ := filepath.Glob(filepath.Join(a.Dir, "*", "*.tmp"))
+		if len(tmps) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("stray temp files remained: %v", tmps)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
