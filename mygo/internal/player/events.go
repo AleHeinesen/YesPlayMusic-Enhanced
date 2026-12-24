@@ -50,6 +50,8 @@ const (
 	EventAdvanced
 	// EventFailed says that the file cannot be played, as Err tells.
 	EventFailed
+	// EventOpened says that the file finished opening in the engine.
+	EventOpened
 )
 
 // Event is something that happened to the file with ID.
@@ -253,6 +255,7 @@ func (p *Player) opened(m *mpv) {
 		logError(seek(m, *to))
 	}
 	p.fileMu.Unlock()
+	p.onEvent(Event{Kind: EventOpened, ID: id})
 	// libmpv tells of no change when the file before was as long.
 	if d, err := m.getFloat("duration"); err == nil {
 		p.fileMu.Lock()

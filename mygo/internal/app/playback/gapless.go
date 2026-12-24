@@ -13,8 +13,9 @@ const armBefore = 30 * time.Second
 // armed is the song that the engine plays by itself after the current one.
 // It is zero without one.
 type armed struct {
-	entry uint64
-	file  player.File
+	entry  uint64
+	file   player.File
+	stream StreamInfo
 }
 
 // arm gives the engine the next song when it is time, and takes back one that
@@ -31,12 +32,12 @@ func (p *Playback) arm() {
 	if ok {
 		// An online song whose stream is not found yet is armed on a later
 		// try, or plays after a short gap.
-		f, ready := p.newFile(want.Track)
+		f, info, ready := p.newFile(want.Track)
 		// A deadline must be checked at open, after any buffering delay.
 		if !ready || !f.ExpiresAt.IsZero() {
 			return
 		}
-		p.armed = armed{entry: want.ID, file: f}
+		p.armed = armed{entry: want.ID, file: f, stream: info}
 		p.engine.Queue(p.armed.file)
 	}
 }
@@ -76,10 +77,11 @@ func (p *Playback) advanced(file uint64) {
 		p.ended()
 		return
 	}
-	p.file, p.armed, p.chosen = file, armed{}, false
+	p.file, p.activeFile, p.armed, p.chosen = file, next.file, armed{}, false
 	p.retried, p.reopening = false, false
 	p.listening.finish()
 	p.show(i, false)
+	p.stream.Set(next.stream)
 	p.tellState(true)
 	p.topUp()
 }

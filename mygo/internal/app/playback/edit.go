@@ -171,6 +171,7 @@ func (p *Playback) Clear() {
 	p.duration.Set(0)
 	p.setPlaying(false)
 	p.current.Set(nil)
+	p.stream.Set(StreamInfo{})
 	p.tellState(false)
 	p.queueMoved()
 	p.saveQueue()
