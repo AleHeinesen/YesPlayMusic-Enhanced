@@ -17,6 +17,14 @@ type Songs struct {
 // UpNext are the songs after the current one. The slice is not to be changed.
 func (p *Playback) UpNext() ui.Reader[[]Entry] { return p.upNext }
 
+// Entries are all songs in the queue (before, at, and after the current one).
+// The slice is not to be changed.
+func (p *Playback) Entries() ui.Reader[[]Entry] { return p.entries }
+
+// CurrentIndex is the zero-based position of the current song in Entries, or
+// -1 when the queue is empty.
+func (p *Playback) CurrentIndex() ui.Reader[int] { return p.currentIndex }
+
 // Origin is where the songs of the queue come from.
 func (p *Playback) Origin() ui.Reader[model.Origin] { return p.origin }
 
@@ -224,13 +232,17 @@ func (p *Playback) edit(change func()) {
 	p.saveQueue()
 }
 
-// queueMoved tells what is up next, after the queue or the place in it
-// changed.
+// queueMoved tells what is in the queue and up next, after the queue or the
+// place in it changed.
 func (p *Playback) queueMoved() {
 	if p.queue.empty() {
 		p.upNext.Set(nil)
+		p.entries.Set(nil)
+		p.currentIndex.Set(-1)
 	} else {
 		p.upNext.Set(slices.Clone(p.queue.entries[p.queue.index+1:]))
+		p.entries.Set(slices.Clone(p.queue.entries))
+		p.currentIndex.Set(p.queue.index)
 	}
 	p.arm()
 	p.savePlace()

@@ -99,20 +99,22 @@ type Playback struct {
 	// listening hears what plays, for those who keep a history of it.
 	listening listening
 
-	current   *ui.Signal[*model.Track]
-	upNext    *ui.Signal[[]Entry]
-	origin    *ui.Signal[model.Origin]
-	shuffle   *ui.Signal[bool]
-	repeat    *ui.Signal[Repeat]
-	playing   *ui.Signal[bool]
-	position  *ui.Signal[time.Duration]
-	duration  *ui.Signal[time.Duration]
-	volume    *ui.Signal[float64]
-	muted     *ui.Signal[bool]
-	gain      *ui.Signal[model.GainMode]
-	equalizer *ui.Signal[model.Equalizer]
-	failed    *ui.Signal[Failure]
-	stream    *ui.Signal[StreamInfo]
+	current      *ui.Signal[*model.Track]
+	upNext       *ui.Signal[[]Entry]
+	entries      *ui.Signal[[]Entry]
+	currentIndex *ui.Signal[int]
+	origin       *ui.Signal[model.Origin]
+	shuffle      *ui.Signal[bool]
+	repeat       *ui.Signal[Repeat]
+	playing      *ui.Signal[bool]
+	position     *ui.Signal[time.Duration]
+	duration     *ui.Signal[time.Duration]
+	volume       *ui.Signal[float64]
+	muted        *ui.Signal[bool]
+	gain         *ui.Signal[model.GainMode]
+	equalizer    *ui.Signal[model.Equalizer]
+	failed       *ui.Signal[Failure]
+	stream       *ui.Signal[StreamInfo]
 }
 
 // Failure is a song that could not be played. Count tells one failure from
@@ -127,28 +129,30 @@ type Failure struct {
 // New returns a playback of what the last session left, paused.
 func New(e Engine, o Options) *Playback {
 	p := &Playback{
-		engine:    e,
-		saveSound: o.SaveSound,
-		saver:     &saver{session: o.Session},
-		post:      o.Post,
-		streams:   o.Streams,
-		station:   station{more: o.Station},
-		listening: listening{now: time.Now},
-		sleep:     sleepTimer{now: time.Now, state: ui.NewSignal(Sleep{})},
-		current:   ui.NewSignal[*model.Track](nil),
-		upNext:    ui.NewSignalFunc([]Entry(nil), sameEntries),
-		origin:    ui.NewSignal(model.Origin{}),
-		shuffle:   ui.NewSignal(false),
-		repeat:    ui.NewSignal(RepeatAll),
-		playing:   ui.NewSignal(false),
-		position:  ui.NewSignal(time.Duration(0)),
-		duration:  ui.NewSignal(time.Duration(0)),
-		volume:    ui.NewSignal(o.Sound.Volume),
-		muted:     ui.NewSignal(o.Sound.Muted),
-		gain:      ui.NewSignal(o.Sound.Gain),
-		equalizer: ui.NewSignal(o.Sound.Equalizer),
-		failed:    ui.NewSignal(Failure{}),
-		stream:    ui.NewSignal(StreamInfo{}),
+		engine:       e,
+		saveSound:    o.SaveSound,
+		saver:        &saver{session: o.Session},
+		post:         o.Post,
+		streams:      o.Streams,
+		station:      station{more: o.Station},
+		listening:    listening{now: time.Now},
+		sleep:        sleepTimer{now: time.Now, state: ui.NewSignal(Sleep{})},
+		current:      ui.NewSignal[*model.Track](nil),
+		upNext:       ui.NewSignalFunc([]Entry(nil), sameEntries),
+		entries:      ui.NewSignalFunc([]Entry(nil), sameEntries),
+		currentIndex: ui.NewSignal(-1),
+		origin:       ui.NewSignal(model.Origin{}),
+		shuffle:      ui.NewSignal(false),
+		repeat:       ui.NewSignal(RepeatAll),
+		playing:      ui.NewSignal(false),
+		position:     ui.NewSignal(time.Duration(0)),
+		duration:     ui.NewSignal(time.Duration(0)),
+		volume:       ui.NewSignal(o.Sound.Volume),
+		muted:        ui.NewSignal(o.Sound.Muted),
+		gain:         ui.NewSignal(o.Sound.Gain),
+		equalizer:    ui.NewSignal(o.Sound.Equalizer),
+		failed:       ui.NewSignal(Failure{}),
+		stream:       ui.NewSignal(StreamInfo{}),
 	}
 	e.SetVolume(p.audible())
 	e.SetEqualizer(o.Sound.Equalizer.Gains())
