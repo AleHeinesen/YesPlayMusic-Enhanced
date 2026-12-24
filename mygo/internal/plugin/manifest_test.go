@@ -111,3 +111,39 @@ func TestHostAllowed(t *testing.T) {
 		t.Error("{setting:key} matched wrongly")
 	}
 }
+
+func TestParseManifestQualitiesValidation(t *testing.T) {
+	longID := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" // 65 chars
+	raw := `{
+		"id": "q.test",
+		"name": "Q",
+		"qualities": [
+			{"id": "", "label": "Empty"},
+			{"id": "bad/id", "label": "Slash"},
+			{"id": "bad id", "label": "Space"},
+			{"id": "` + longID + `", "label": "TooLong"},
+			{"id": "high", "label": "极高 320k", "shortLabel": "320k", "description": "320 kbps", "group": "音质", "default": true},
+			{"id": "high", "label": "Duplicate"},
+			{"id": "lossless", "label": "无损 FLAC", "group": "音质"},
+			{"id": "hires"}
+		]
+	}`
+	m, err := ParseManifest([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := m.Info.Qualities
+	if len(got) != 3 {
+		t.Fatalf("len(Qualities) = %d, want 3: %+v", len(got), got)
+	}
+	if got[0].ID != "high" || got[0].Label != "极高 320k" || got[0].ShortLabel != "320k" ||
+		got[0].Description != "320 kbps" || got[0].Group != "音质" || !got[0].Default {
+		t.Errorf("got[0] = %+v", got[0])
+	}
+	if got[1].ID != "lossless" || got[1].Label != "无损 FLAC" || got[1].ShortLabel != "无损 FLAC" || got[1].Group != "音质" {
+		t.Errorf("got[1] = %+v", got[1])
+	}
+	if got[2].ID != "hires" || got[2].Label != "hires" || got[2].ShortLabel != "hires" {
+		t.Errorf("got[2] = %+v", got[2])
+	}
+}

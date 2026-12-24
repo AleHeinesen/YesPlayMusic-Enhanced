@@ -76,6 +76,29 @@ func TestCacheAudioMatching(t *testing.T) {
 	}
 }
 
+func TestCacheAudioMatchesQualifiedKeys(t *testing.T) {
+	cases := []struct {
+		source, path, key string
+		want              bool
+	}{
+		{"kugou", "stream/abc", "kugou@u1/abc", true},
+		{"kugou", "stream/abc", "kugou@u1/lossless/abc", true},
+		{"kugou", "stream/abc", "kugou@u1/viper_tape/abc", true},
+		{"kugou", "stream/dir/abc", "kugou@u1/high/dir/abc", true},
+		{"kugou", "stream/abc", "kugou@u1/high/other", false},
+		{"kugou", "stream/abc", "other@u1/high/abc", false},
+		{"kugou", "stream", "kugou@u1/hires/abc", true},
+	}
+	for _, c := range cases {
+		if got := CacheAudioMatches(c.source, c.path, false, c.key); got != c.want {
+			t.Errorf("CacheAudioMatches(%q, %q, false, %q) = %v, want %v", c.source, c.path, c.key, got, c.want)
+		}
+	}
+	if p, all, err := NormalizeCachePaths([]any{"qualities", "qualities/abc"}); err != nil || all || !reflect.DeepEqual(p, []string{"qualities", "qualities/abc"}) {
+		t.Errorf("NormalizeCachePaths(qualities) = %v, %v, %v", p, all, err)
+	}
+}
+
 func TestInvalidationQueueCoalescesAndThrottles(t *testing.T) {
 	type applied struct {
 		source string

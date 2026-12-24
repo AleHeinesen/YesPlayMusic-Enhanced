@@ -249,3 +249,62 @@ func TestSourceContentRatings(t *testing.T) {
 		t.Errorf("album rating: %q", a.ContentRating)
 	}
 }
+
+func TestSourceQualitiesOp(t *testing.T) {
+	tmp := t.TempDir()
+	dir := filepath.Join(tmp, "plugins", "qsrc")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"id":"qsrc","name":"QSrc","main":"index.js"}`
+	js := `
+export async function qualities({ id }) {
+  if (id === "obj") {
+    return {
+      qualities: [
+        { id: "high", label: "极高", shortLabel: "320k", bitRate: 320000, size: 8192000, format: "mp3" },
+        { id: "hires", bitRate: 1920000, size: 42000000, sampleRate: 96000, bitDepth: 24, format: "flac", available: false, reason: "VIP" },
+        { id: "bad/id", label: "Bad" }
+      ]
+    };
+  }
+  return [
+    { id: "standard", label: "标准", bitRate: 128000, size: 3200000, available: true },
+    { id: "standard", label: "Duplicate" }
+  ];
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "index.js"), []byte(js), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := startSource(t, dir, filepath.Join(tmp, "data"), nil)
+	if !s.Can(OpQualities) {
+		t.Fatal("expected Can(OpQualities) to be true")
+	}
+	list, err := s.Qualities("obj")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("len = %d, want 2: %+v", len(list), list)
+	}
+	if list[0].ID != "high" || list[0].Label != "极高" || list[0].ShortLabel != "320k" ||
+		list[0].BitRate != 320000 || list[0].Size != 8192000 || list[0].Format != "mp3" || list[0].Unavailable {
+		t.Errorf("list[0] = %+v", list[0])
+	}
+	if list[1].ID != "hires" || list[1].Label != "" || list[1].ShortLabel != "" ||
+		list[1].BitRate != 1920000 || list[1].Size != 42000000 || list[1].SampleRate != 96000 ||
+		list[1].BitDepth != 24 || list[1].Format != "flac" || !list[1].Unavailable || list[1].Reason != "VIP" {
+		t.Errorf("list[1] = %+v", list[1])
+	}
+	arr, err := s.Qualities("arr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(arr) != 1 || arr[0].ID != "standard" || arr[0].Unavailable || arr[0].Size != 3200000 {
+		t.Errorf("arr = %+v", arr)
+	}
+}

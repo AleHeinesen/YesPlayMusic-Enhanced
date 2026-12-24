@@ -164,6 +164,7 @@ The plugin data directory contains:
 | `permissions.ipc` | | Local channels `host.ipc` can connect to; see [host.ipc](#hostipcconnectname). |
 | `permissions.player` | | Independent scopes: `"state"` (current playback state), `"lyrics"` (current lyrics and `lyricsChanged`), and `"control"` (request play/pause for the current track). Control also requires a separate user grant; installation alone never grants it. Unknown values make the manifest invalid. |
 | `settings` | | Fields shown when Settings is opened from the plugin card. Values are always strings (`"true"` / `""` for `boolean`). Types are `text` (default), `password`, `boolean`, and `select`. `help` is explanatory text and `link` is a link for getting the value. |
+| `qualities` | | Optional list of audio quality tiers (`QualityOption[]`) shown in the playback quality switcher and General Settings. Each entry needs an opaque `id` (no `/`, whitespace or control characters, up to 64 bytes) and `label`; optional `shortLabel` (shown on the player bar button), `description`, `group` (section header in the menu), and `default: true`. When omitted, the app offers `standard`, `high`, and `lossless`. |
 | `searchKinds` | | Supported search categories: `tracks`, `albums`, `artists`, `playlists`. When omitted, inferred from exported functions (always includes `tracks`, plus `album` / `artist` / `playlist` if exported); unsupported categories are hidden on the search page. |
 
 Patterns for `permissions.network`:
@@ -465,7 +466,8 @@ For `movePlaylistTrack`, `to` is the final zero-based position of the moved item
 
 | Function | Parameters | Returns | Description |
 | --- | --- | --- | --- |
-| `stream` | `{ id, quality }` | `AudioStream` | Playback URL. `quality` is one of `standard`, `high` or `lossless`; return the closest match you have. Times out after 60 seconds. |
+| `stream` | `{ id, quality }` | `AudioStream` | Playback URL. `quality` is the chosen quality ID from `qualities` (or one of `standard`, `high`, `lossless` when the plugin declares none); return the closest match you have and set `AudioStream.quality` to the actual delivered ID. Times out after 60 seconds. |
+| `qualities` | `{ id }` | `QualityOption[]` or `{ qualities: QualityOption[] }` | Optional per-track available audio qualities (sizes, bitrates, availability and VIP/unavailable reasons). Omitted labels/groups inherit from manifest `qualities`. |
 | `lyrics` | `{ id }` | `Lyrics` | |
 | `similar` | `{ id }` | `Track[]` | Similar Songs on the Now Playing page. |
 | `station` | `{ id, seed }` | `TrackPage` | The next batch of station tracks. `id` comes from `Mode.station` or `menuAction`; `seed` is the track to continue from and can be empty. |
@@ -622,6 +624,23 @@ type AudioStream = {
   albumGain?: number; albumPeak?: number; // Album
 };
 
+type QualityOption = {
+  id: string;                 // Opaque quality ID passed to stream({ id, quality })
+  label?: string;             // Display name in menu (required in manifest; optional in qualities() if declared in manifest)
+  shortLabel?: string;        // Compact label on player bar button (defaults to label)
+  description?: string;       // Optional subtitle in menu
+  group?: string;             // Optional section header in menu
+  default?: boolean;          // Manifest only: default preferred tier when unset
+  // Per-track dynamic fields returned by qualities({ id }):
+  bitRate?: number;           // bps, e.g. 960000
+  size?: number;              // bytes
+  sampleRate?: number;        // Hz, e.g. 96000
+  bitDepth?: number;          // bits, e.g. 24
+  format?: string;            // e.g. "flac", "mp3", "m4a"
+  available?: boolean;        // Defaults to true; false disables the row in the menu
+  reason?: string;            // Short badge shown when unavailable/restricted, e.g. "VIP"
+};
+
 type Lyrics = {
   lrc?: string;               // LRC text
   translation?: string;       // Translated LRC text
@@ -762,8 +781,8 @@ host.cache.invalidate(["home", "browse"]); // several paths at once
 | `hotSearches` | Hot searches (no subpaths) |
 | `library`, `library/tracks`, `library/albums`, `library/artists`, `library/playlists` | The user's library (`library/artists` is the `followedArtists` list); also drops the in-memory library snapshot so it is reloaded |
 | `album/<id>`, `artist/<id>`, `playlist/<id>` | Detail pages; the bare roots work as prefixes (`artist` covers every artist) |
-| `lyrics/<id>`, `similar/<id>` | Lyrics and similar tracks; the bare roots work as prefixes |
-| `stream`, `stream/<trackId>` | Cached audio files: `stream/<trackId>` covers one track, `stream` all cached audio of the plugin. Also drops a matching preloaded stream and cancels matching downloads in progress |
+| `lyrics/<id>`, `similar/<id>`, `qualities/<id>` | Lyrics, similar tracks and per-track audio qualities; the bare roots work as prefixes |
+| `stream`, `stream/<trackId>` | Cached audio files across every quality: `stream/<trackId>` covers one track, `stream` all cached audio of the plugin. Also drops a matching preloaded stream and cancels matching downloads in progress |
 
 - Invalid paths, unknown roots and subpaths of `home`/`profile`/`hotSearches` throw synchronously, so typos surface during development.
 - The call is fire-and-forget: it returns once the host has accepted the invalidation, not after anything is refetched. Pages refetch when they are next shown, following the usual freshness rules — invalidating never triggers a stampede of requests for pages nobody is looking at.
