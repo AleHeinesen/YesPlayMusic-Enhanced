@@ -133,19 +133,9 @@ func run() error {
 			}
 			saved := prefs.StreamQuality(src)
 			if saved == "" && s != nil {
-				// Migrate a legacy plugin-setting quality choice once.
-				if legacy := strings.TrimSpace(s.Setting("quality")); legacy != "" && models.ValidQualityID(legacy) {
-					valid := len(declared) == 0 && (legacy == "standard" || legacy == "high" || legacy == "lossless")
-					for _, opt := range declared {
-						if opt.ID == legacy {
-							valid = true
-							break
-						}
-					}
-					if valid {
-						prefs.SetStreamQuality(src, legacy)
-						saved = legacy
-					}
+				if legacy := legacyPluginQuality(s); legacy != "" {
+					saved = legacy
+					post(func() { migrateLegacyQuality(live, s) })
 				}
 			}
 			return settings.ResolveQuality(saved, declared)
@@ -487,6 +477,11 @@ func run() error {
 		stopAdopting = adoptSongs(dirs, audio)
 		go func() {
 			extensions.Load()
+			post(func() {
+				for _, s := range extensions.State().Plugins {
+					migrateLegacyQuality(live, s)
+				}
+			})
 			extensions.Schedule(stopUpdates)
 		}()
 	})
@@ -542,4 +537,45 @@ func setPaths(dirs platform.Dirs) error {
 // Windows app without a console can't write to stderr, which ends the write.
 func logOutput(file *platform.AppLog, stderr io.Writer) io.Writer {
 	return io.MultiWriter(file, stderr)
+}
+
+func legacyPluginQuality(s *plugin.Source) string {
+	if s == nil {
+		return ""
+	}
+	legacy := strings.TrimSpace(s.Setting("quality"))
+	if legacy == "" || !models.ValidQualityID(legacy) {
+		return ""
+	}
+	declared := s.Info().Qualities
+	if len(declared) == 0 {
+		if legacy == "standard" || legacy == "high" || legacy == "lossless" {
+			return legacy
+		}
+		return ""
+	}
+	for _, opt := range declared {
+		if opt.ID == legacy {
+			return legacy
+		}
+	}
+	return ""
+}
+
+// migrateLegacyQuality copies a legacy plugin settings.json "quality" value
+// into live settings once when no per-source StreamQuality has been saved yet.
+// Main thread only.
+func migrateLegacyQuality(live *settings.Live, s *plugin.Source) string {
+	if live == nil || s == nil {
+		return ""
+	}
+	id := s.ID()
+	if saved := live.Settings.StreamQuality(id); saved != "" {
+		return saved
+	}
+	if legacy := legacyPluginQuality(s); legacy != "" {
+		live.SetStreamQuality(id, legacy)
+		return legacy
+	}
+	return ""
 }
