@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/qier222/YesPlayMusic/mygo/internal/model"
 	"github.com/qier222/YesPlayMusic/mygo/internal/platform"
 )
 
@@ -116,5 +117,73 @@ func TestBackdropReadsExistingPreferences(t *testing.T) {
 				t.Fatalf("after restart: blur=%v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestStreamQualityIsolatedPerSource(t *testing.T) {
+	file := platform.NewPrefsFile(t.TempDir())
+	s := New(file)
+	if got := s.StreamQuality("kugou-lite"); got != "" {
+		t.Fatalf("default = %q, want empty", got)
+	}
+	s.SetStreamQuality("kugou-lite", "viper_tape")
+	s.SetStreamQuality("netease", "jymaster")
+	s.Flush()
+
+	r := New(file)
+	if got := r.StreamQuality("kugou-lite"); got != "viper_tape" {
+		t.Errorf("kugou-lite = %q, want viper_tape", got)
+	}
+	if got := r.StreamQuality("netease"); got != "jymaster" {
+		t.Errorf("netease = %q, want jymaster", got)
+	}
+	if got := r.StreamQuality("other"); got != "" {
+		t.Errorf("other = %q, want empty", got)
+	}
+
+	r.SetStreamQuality("kugou-lite", "")
+	r.Flush()
+	r2 := New(file)
+	if got := r2.StreamQuality("kugou-lite"); got != "" {
+		t.Errorf("cleared kugou-lite = %q, want empty", got)
+	}
+	if got := r2.StreamQuality("netease"); got != "jymaster" {
+		t.Errorf("netease changed to %q", got)
+	}
+}
+
+func TestResolveQuality(t *testing.T) {
+	// Legacy source (no manifest qualities): only standard/high/lossless accepted.
+	if got := ResolveQuality("", nil); got != "high" {
+		t.Errorf("legacy empty = %q, want high", got)
+	}
+	if got := ResolveQuality("lossless", nil); got != "lossless" {
+		t.Errorf("legacy lossless = %q, want lossless", got)
+	}
+	if got := ResolveQuality("viper_tape", nil); got != "high" {
+		t.Errorf("legacy unknown = %q, want high", got)
+	}
+
+	// Declared qualities with explicit default.
+	declared := []model.QualityOption{
+		{ID: "standard", Label: "Standard"},
+		{ID: "lossless", Label: "Lossless", Default: true},
+		{ID: "jymaster", Label: "Master"},
+	}
+	if got := ResolveQuality("", declared); got != "lossless" {
+		t.Errorf("declared default = %q, want lossless", got)
+	}
+	if got := ResolveQuality("jymaster", declared); got != "jymaster" {
+		t.Errorf("declared saved = %q, want jymaster", got)
+	}
+
+	// Declared without explicit default: prefer "high" if present, else first entry.
+	noDefWithHigh := []model.QualityOption{{ID: "standard"}, {ID: "high"}, {ID: "hires"}}
+	if got := ResolveQuality("", noDefWithHigh); got != "high" {
+		t.Errorf("noDefWithHigh = %q, want high", got)
+	}
+	noDefNoHigh := []model.QualityOption{{ID: "flac"}, {ID: "dsd"}}
+	if got := ResolveQuality("", noDefNoHigh); got != "flac" {
+		t.Errorf("noDefNoHigh = %q, want flac", got)
 	}
 }

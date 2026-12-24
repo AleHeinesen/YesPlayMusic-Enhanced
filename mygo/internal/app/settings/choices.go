@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/qier222/YesPlayMusic/mygo/internal/model"
 	"github.com/qier222/YesPlayMusic/mygo/internal/platform"
 )
 
@@ -229,4 +230,57 @@ func (s *Settings) SetCacheDir(dir string) { s.change(func(p *platform.Prefs) { 
 // SetMusicFolders remembers the folders scanned for music.
 func (s *Settings) SetMusicFolders(folders []string) {
 	s.change(func(p *platform.Prefs) { p.MusicFolders = slices.Clone(folders) })
+}
+
+// StreamQuality is the user's saved preferred quality ID for a plugin source,
+// or "" when never chosen.
+func (s *Settings) StreamQuality(source string) string {
+	return s.read(func(p *platform.Prefs) any { return p.StreamQualities[source] }).(string)
+}
+
+// SetStreamQuality remembers the preferred quality ID for a plugin source, or
+// clears it when quality is empty.
+func (s *Settings) SetStreamQuality(source, quality string) {
+	if s.StreamQuality(source) == quality {
+		return
+	}
+	s.change(func(p *platform.Prefs) {
+		all := maps.Clone(p.StreamQualities)
+		if all == nil {
+			all = map[string]string{}
+		}
+		if quality == "" {
+			delete(all, source)
+		} else {
+			all[source] = quality
+		}
+		p.StreamQualities = all
+	})
+}
+
+// ResolveQuality returns the effective quality ID for a source given a saved
+// preference and the source's declared manifest qualities (if any).
+func ResolveQuality(saved string, declared []model.QualityOption) string {
+	if saved != "" && model.ValidQualityID(saved) {
+		if len(declared) > 0 {
+			return saved
+		}
+		if saved == "standard" || saved == "high" || saved == "lossless" {
+			return saved
+		}
+	}
+	for _, q := range declared {
+		if q.Default {
+			return q.ID
+		}
+	}
+	if len(declared) == 0 {
+		return "high"
+	}
+	for _, q := range declared {
+		if q.ID == "high" {
+			return "high"
+		}
+	}
+	return declared[0].ID
 }
