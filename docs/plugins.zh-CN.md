@@ -166,6 +166,7 @@ export async function stream({ id }) {
 | `settings` | | 插件卡片上点「设置」打开的弹窗里显示的设置项。值始终是字符串（`boolean` 是 `"true"` / `""`）。`type` 可以是 `text`（默认）、`password`、`boolean`、`select`。`help` 是说明，`link` 是一个「去获取」链接。 |
 | `qualities` | | 可选的音质档位列表（`QualityOption[]`），显示在播放界面音质切换菜单和通用设置里。每项需要不含 `/`、空白或控制字符且不超过 64 字节的 `id` 与 `label`；可选 `shortLabel`（按钮短标）、`description`、`group`（菜单分组标题）与 `default: true`。不写时默认提供 `standard`、`high`、`lossless` 三档。 |
 | `searchKinds` | | 搜索支持的分类列表，可选值 `tracks`、`albums`、`artists`、`playlists`。不写时按插件导出的函数推断（始终包含 `tracks`，导出 `album` / `artist` / `playlist` 则包含对应分类）；不支持的分类在搜索页会直接隐藏对应标签页。 |
+| `acceptExternalTracks` | | 可选布尔值。设为 `true` 且插件导出了 `playlists` 与 `addToPlaylist` 时，该插件下可编辑的自建歌单也会出现在其他在线源歌曲的「添加到歌单」菜单里，通过 `addToPlaylist({ id, trackIds: [], externalTracks })` 接收外部曲目元数据。 |
 
 `permissions.network` 的写法：
 
@@ -456,7 +457,7 @@ export async function playback() {
 | `createPlaylist` | `{ name }` | `Playlist` |
 | `renamePlaylist` | `{ id, name }` | |
 | `deletePlaylist` | `{ id }` | |
-| `addToPlaylist` | `{ id, trackIds }` | |
+| `addToPlaylist` | `{ id, trackIds, externalTracks? }` | |
 | `removeFromPlaylist` | `{ id, trackIds }` | |
 | `movePlaylistTrack` | `{ id, from, to }` | |
 

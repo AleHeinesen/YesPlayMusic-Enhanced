@@ -149,8 +149,29 @@ func (c *Content) PeekBestTarget(t *model.Track) (source, id, quality string, ok
 	return cand.Source, cand.TrackID, cand.Option.ID, true
 }
 
-// ClearBestTarget drops any cached auto-best decision for t (e.g. if its
-// stream failed so playback falls back to the base source).
+// PeekRuntimeFallback returns a runtime playback fallback target chosen after
+// t's own source failed to stream, without blocking.
+func (c *Content) PeekRuntimeFallback(t *model.Track) (source, id, quality string, ok bool) {
+	if t == nil || !t.FromPlugin() {
+		return "", "", "", false
+	}
+	key := c.bestCacheKey(t)
+	c.bestMu.Lock()
+	cand, hit := c.runtimeFallback[key]
+	c.bestMu.Unlock()
+	if !hit || cand.Source == "" || cand.TrackID == "" || !model.ValidQualityID(cand.Option.ID) {
+		return "", "", "", false
+	}
+	if c.Plugin != nil {
+		if s := c.Plugin(cand.Source); s == nil || !s.Can(plugin.OpStream) {
+			return "", "", "", false
+		}
+	}
+	return cand.Source, cand.TrackID, cand.Option.ID, true
+}
+
+// ClearBestTarget drops any cached auto-best or runtime fallback decision for
+// t (e.g. if its stream failed so playback falls back to the base source).
 func (c *Content) ClearBestTarget(t *model.Track) {
 	if t == nil {
 		return
@@ -158,6 +179,7 @@ func (c *Content) ClearBestTarget(t *model.Track) {
 	key := c.bestCacheKey(t)
 	c.bestMu.Lock()
 	delete(c.best, key)
+	delete(c.runtimeFallback, key)
 	c.bestMu.Unlock()
 }
 
@@ -273,10 +295,94 @@ pick:
 	}
 	key := c.bestCacheKey(t)
 	c.bestMu.Lock()
-	if c.best == nil {
-		c.best = map[string]QualityCandidate{}
+	if c.runtimeFallback == nil {
+		c.runtimeFallback = map[string]QualityCandidate{}
 	}
-	c.best[key] = best
+	c.runtimeFallback[key] = best
+	c.bestMu.Unlock()
+	return best.Source, best.TrackID, best.Option.ID, true
+}
+
+// ResolveAlternativeTarget searches other enabled source plugins (excluding
+// excludeSource) for a playable equivalent of t and picks the highest quality
+// candidate. Used as a runtime playback fallback when t's own source fails to
+// stream an uncopyrighted or restricted track. Off the main thread only.
+func (c *Content) ResolveAlternativeTarget(t *model.Track, excludeSource string) (source, id, quality string, ok bool) {
+	if t == nil || !t.FromPlugin() || strings.TrimSpace(t.Title) == "" || c.Sources == nil {
+		return "", "", "", false
+	}
+	lang, _ := c.language.Load().(string)
+	trackKey := t.Key()
+
+	var others []*plugin.Source
+	for _, s := range c.Sources() {
+		if s == nil || s.ID() == excludeSource {
+			continue
+		}
+		if s.Can(plugin.OpSearch) && s.Can(plugin.OpStream) {
+			others = append(others, s)
+		}
+	}
+	if len(others) == 0 {
+		return "", "", "", false
+	}
+	slices.SortFunc(others, func(a, b *plugin.Source) int {
+		return cmp.Compare(a.ID(), b.ID())
+	})
+
+	type res struct {
+		alt AlternativeSource
+		ok  bool
+	}
+	ch := make(chan res, len(others))
+	for _, s := range others {
+		src := s
+		go func() {
+			alt, matched, err := c.findAlternativeVerified(src, t, trackKey, lang)
+			if err == nil && matched {
+				ch <- res{alt: alt, ok: true}
+				return
+			}
+			ch <- res{}
+		}()
+	}
+
+	var candidates []QualityCandidate
+	timer := time.NewTimer(AutoBestTimeout)
+	defer timer.Stop()
+	for range len(others) {
+		select {
+		case r := <-ch:
+			if !r.ok {
+				continue
+			}
+			opts := r.alt.Options
+			if len(opts) == 0 {
+				opts = defaultStaticQualities()
+			}
+			for _, opt := range opts {
+				candidates = append(candidates, QualityCandidate{
+					Source:  r.alt.Source,
+					TrackID: r.alt.TrackID,
+					Option:  opt,
+				})
+			}
+		case <-timer.C:
+			goto pickAlt
+		}
+	}
+
+pickAlt:
+	best, found := SelectBestQuality(candidates, "")
+	if !found {
+		return "", "", "", false
+	}
+	key := c.bestCacheKey(t)
+	c.bestMu.Lock()
+	if c.runtimeFallback == nil {
+		c.runtimeFallback = map[string]QualityCandidate{}
+	}
+	c.runtimeFallback[key] = best
 	c.bestMu.Unlock()
 	return best.Source, best.TrackID, best.Option.ID, true
 }

@@ -1,8 +1,10 @@
 package online
 
 import (
+	"cmp"
 	"fmt"
 	"net/url"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -46,8 +48,9 @@ type Content struct {
 	IdleAfter, IdleEvery time.Duration
 	idle                 idle
 
-	bestMu sync.Mutex
-	best   map[string]QualityCandidate
+	bestMu          sync.Mutex
+	best            map[string]QualityCandidate
+	runtimeFallback map[string]QualityCandidate
 }
 
 // SetLanguage tells the language sources answer in from now on: what they
@@ -187,6 +190,9 @@ func (c *Content) PlaybackTarget(t *model.Track) (source, id, quality string) {
 		if src, tid, q, ok := c.PeekBestTarget(t); ok {
 			return src, tid, q
 		}
+	}
+	if src, tid, q, ok := c.PeekRuntimeFallback(t); ok {
+		return src, tid, q
 	}
 	src, tid := c.BasePlaybackSource(t)
 	return src, tid, ""
@@ -533,13 +539,44 @@ func (c *Content) Like(t *model.Track, on bool, done func(error)) {
 	}()
 }
 
+// ExternalPlaylistSources returns the sorted IDs of other running source
+// plugins (excluding excludeSource) whose playlists can accept external tracks.
+func (c *Content) ExternalPlaylistSources(excludeSource string) []string {
+	if c.Sources == nil {
+		return nil
+	}
+	var out []string
+	for _, s := range c.Sources() {
+		if s == nil || s.ID() == excludeSource {
+			continue
+		}
+		if s.Info().AcceptExternalTracks && s.Can(plugin.OpAddToPlaylist) && s.Can(plugin.OpPlaylists) {
+			out = append(out, s.ID())
+		}
+	}
+	slices.SortFunc(out, cmp.Compare)
+	return out
+}
+
 // AddToPlaylist puts a song in a playlist of its source, and tells done how
 // it went on the main thread.
 func (c *Content) AddToPlaylist(t *model.Track, playlist string, done func(error)) {
+	c.AddTrackToSourcePlaylist(t.Source, playlist, t, done)
+}
+
+// AddTrackToSourcePlaylist puts t into playlist on targetSource. When
+// targetSource differs from t.Source, it passes t as an external track so the
+// target plugin can store a cross-source playlist entry (and delegate playback
+// back to t.Source).
+func (c *Content) AddTrackToSourcePlaylist(targetSource, playlist string, t *model.Track, done func(error)) {
 	go func() {
-		err := error(&model.SourceMissing{ID: t.Source})
-		if s := c.Plugin(t.Source); s != nil {
-			err = s.AddToPlaylist(playlist, []string{t.ID})
+		err := error(&model.SourceMissing{ID: targetSource})
+		if s := c.Plugin(targetSource); s != nil {
+			if targetSource == t.Source {
+				err = s.AddToPlaylist(playlist, []string{t.ID})
+			} else {
+				err = s.AddExternalToPlaylist(playlist, []*model.Track{t})
+			}
 		}
 		c.Post(func() { done(err) })
 	}()

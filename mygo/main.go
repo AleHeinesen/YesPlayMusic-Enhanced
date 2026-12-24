@@ -166,6 +166,7 @@ func run() error {
 	streams.AutoBestEnabled = content.AutoBest
 	streams.ResolveBest = content.ResolveBestTarget
 	streams.ClearBest = content.ClearBestTarget
+	streams.FallbackTarget = content.ResolveAlternativeTarget
 	ahead := &online.Prefetch{
 		Streams: streams,
 		Lyrics:  func(t *models.Track) { content.Lyrics(t) },
