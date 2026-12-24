@@ -270,8 +270,9 @@ func TestLibraryAsTheAppStartsOnAPlugin(t *testing.T) {
 	w.wantLibrary(navigation.Songs, "甲")
 }
 
-// Home, Discover and the search too are of the source in use, whatever a slow
-// one answers after it was left.
+// Home and Discover are of the source in use, whatever a slow one answers after
+// it was left; Search aggregates tracks across enabled online sources and clears
+// them when switching to local.
 func TestOnlinePagesFollowTheSource(t *testing.T) {
 	for page, shows := range map[navigation.Page]string{navigation.Home: "推荐", navigation.Discover: "新碟", navigation.Search: "搜到hello"} {
 		t.Run(shows, func(t *testing.T) {
@@ -285,7 +286,11 @@ func TestOnlinePagesFollowTheSource(t *testing.T) {
 			}
 			w.until(func() bool { return w.HasText("乙" + shows) })
 			w.use("source.a")
-			w.until(func() bool { return w.HasText("甲"+shows) && !w.HasText("乙"+shows) })
+			if page == navigation.Search {
+				w.until(func() bool { return w.HasText("甲"+shows) && w.HasText("乙"+shows) })
+			} else {
+				w.until(func() bool { return w.HasText("甲"+shows) && !w.HasText("乙"+shows) })
+			}
 			w.use("local")
 			w.step(100 * time.Millisecond)
 			w.app.Navigation.Go(navigation.Route{Page: page})
@@ -295,7 +300,11 @@ func TestOnlinePagesFollowTheSource(t *testing.T) {
 			for end := time.Now().Add(500 * time.Millisecond); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 				w.step(10 * time.Millisecond)
 			}
-			if !w.HasText("乙"+shows) || w.HasText("甲"+shows) {
+			if page == navigation.Search {
+				if !w.HasText("乙"+shows) || !w.HasText("甲"+shows) {
+					t.Errorf("multi-source search shows %q", w.Texts())
+				}
+			} else if !w.HasText("乙"+shows) || w.HasText("甲"+shows) {
 				t.Errorf("the page of 乙 shows %q", w.Texts())
 			}
 		})

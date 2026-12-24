@@ -558,6 +558,33 @@ func (c *Content) ExternalPlaylistSources(excludeSource string) []string {
 	return out
 }
 
+// SearchSources returns the ordered list of running online source plugin IDs
+// that support search, placing primary first when searchable. Returns nil for
+// local mode.
+func (c *Content) SearchSources(primary string) []string {
+	if primary == "" || primary == model.SourceLocal {
+		return nil
+	}
+	var out []string
+	if c.SourceCan(primary, "search") {
+		out = append(out, primary)
+	}
+	if c.Sources != nil {
+		var others []string
+		for _, s := range c.Sources() {
+			if s == nil || s.ID() == primary {
+				continue
+			}
+			if s.Can(plugin.OpSearch) {
+				others = append(others, s.ID())
+			}
+		}
+		slices.SortFunc(others, cmp.Compare)
+		out = append(out, others...)
+	}
+	return out
+}
+
 // AddToPlaylist puts a song in a playlist of its source, and tells done how
 // it went on the main thread.
 func (c *Content) AddToPlaylist(t *model.Track, playlist string, done func(error)) {

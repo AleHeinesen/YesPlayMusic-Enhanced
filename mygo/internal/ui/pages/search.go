@@ -58,15 +58,76 @@ func newSearch(recent []string, hits []model.SearchHit) *search {
 	}
 }
 
-// searchRun is the results of one query in one source.
+// searchRun is the results of one query (aggregating tracks across all running
+// online sources when multiple searchable sources are enabled).
 type searchRun struct {
 	source, query string
+	trackSources  []string // ordered online sources queried for tracks
+	multiSource   bool     // true when len(trackSources) > 1
+	sourceFilter  *ui.Signal[string]
+	trackPages    map[string]*model.SearchResult
+	trackErrs     map[string]error
 	kinds         []model.SearchKind // that show, without those the source turned out not to have
 	asked         []model.SearchKind
 	results       map[model.SearchKind]*ui.Signal[*model.SearchResult]
 	errs          map[model.SearchKind]error
 	busy          map[model.SearchKind]*ui.Signal[bool]
 	pending       *ui.Signal[int]
+}
+
+// mergeTrackResults merges per-source track pages for r. When filter is empty,
+// tracks are interleaved round-robin across r.trackSources (active source first).
+func mergeTrackResults(r *searchRun, filter string) *model.SearchResult {
+	var sources []string
+	if filter != "" {
+		if slices.Contains(r.trackSources, filter) {
+			sources = []string{filter}
+		}
+	} else {
+		sources = r.trackSources
+	}
+	var lists [][]*model.Track
+	var more bool
+	var total int
+	var haveAny bool
+	for _, src := range sources {
+		res := r.trackPages[src]
+		if res == nil {
+			continue
+		}
+		haveAny = true
+		if len(res.Tracks) > 0 {
+			lists = append(lists, res.Tracks)
+		}
+		if res.More {
+			more = true
+		}
+		if res.Total > len(res.Tracks) {
+			total += res.Total
+		} else {
+			total += len(res.Tracks)
+		}
+	}
+	if !haveAny {
+		return nil
+	}
+	maxLen := 0
+	capTracks := 0
+	for _, l := range lists {
+		if len(l) > maxLen {
+			maxLen = len(l)
+		}
+		capTracks += len(l)
+	}
+	merged := make([]*model.Track, 0, capTracks)
+	for i := range maxLen {
+		for _, l := range lists {
+			if i < len(l) {
+				merged = append(merged, l[i])
+			}
+		}
+	}
+	return &model.SearchResult{Tracks: merged, More: more, Total: total}
 }
 
 func (r *searchRun) count(k model.SearchKind) int {
@@ -131,8 +192,8 @@ func (p *Pages) searchIn() {
 	c := ui.Current()
 	source := ui.Untrack(p.inUse)
 	local := source == model.SourceLocal
-	canSearch := local || p.Content.SourceCan(source, "search")
-	canSuggest := !local && canSearch && p.Content.SourceCan(source, "suggest")
+	canSearch := local || len(p.Content.SearchSources(source)) > 0
+	canSuggest := !local && p.Content.SourceCan(source, "search") && p.Content.SourceCan(source, "suggest")
 
 	hide := func() {
 		sp.suggests++
@@ -314,23 +375,36 @@ func (p *Pages) searchIn() {
 	})
 }
 
-// startSearch searches each kind the source has, at once.
+// startSearch searches each kind the source has, at once. When multiple online
+// plugins support search, tracks are searched across all of them in parallel.
 func (p *Pages) startSearch(source, q string) {
 	sp := p.search
 	if q == "" {
 		sp.run.Set(nil)
 		return
 	}
+	var trackSources []string
+	if source != model.SourceLocal {
+		trackSources = p.Content.SearchSources(source)
+	}
 	r := &searchRun{
 		source: source, query: q,
-		results: map[model.SearchKind]*ui.Signal[*model.SearchResult]{},
-		errs:    map[model.SearchKind]error{},
-		busy:    map[model.SearchKind]*ui.Signal[bool]{},
-		pending: ui.NewSignal(0),
+		trackSources: trackSources,
+		multiSource:  len(trackSources) > 1,
+		sourceFilter: ui.NewSignal(""),
+		trackPages:   map[string]*model.SearchResult{},
+		trackErrs:    map[string]error{},
+		results:      map[model.SearchKind]*ui.Signal[*model.SearchResult]{},
+		errs:         map[model.SearchKind]error{},
+		busy:         map[model.SearchKind]*ui.Signal[bool]{},
+		pending:      ui.NewSignal(0),
 	}
 	kinds := library.SearchKinds
 	if source != model.SourceLocal {
 		kinds = p.Content.SearchKinds(source)
+		if r.multiSource && !slices.Contains(kinds, model.SearchTracks) {
+			kinds = append([]model.SearchKind{model.SearchTracks}, kinds...)
+		}
 	}
 	for _, k := range model.SearchKinds {
 		if k != model.SearchShows && slices.Contains(kinds, k) {
@@ -341,23 +415,53 @@ func (p *Pages) startSearch(source, q string) {
 		r.results[k] = ui.NewSignal[*model.SearchResult](nil)
 		r.busy[k] = ui.NewSignal(false)
 	}
-	r.pending.Set(len(r.kinds))
 	r.asked = r.kinds
+	pending := 0
+	for _, k := range r.asked {
+		if k == model.SearchTracks && r.multiSource {
+			pending += len(r.trackSources)
+		} else {
+			pending++
+		}
+	}
+	r.pending.Set(pending)
 	if !slices.Contains(r.kinds, sp.tab.Peek()) {
 		sp.tab.Set("")
 	}
 	sp.run.Set(r)
 	for _, k := range r.asked {
-		p.search1(source, q, k, 0, func(v *model.SearchResult, err error) {
-			r.errs[k] = err
+		if k == model.SearchTracks && r.multiSource {
+			for _, src := range r.trackSources {
+				srcID := src
+				p.search1(srcID, q, model.SearchTracks, 0, func(v *model.SearchResult, err error) {
+					r.trackPages[srcID] = v
+					r.trackErrs[srcID] = err
+					if v != nil {
+						p.Likes.Check(v.Tracks...)
+					}
+					merged := mergeTrackResults(r, "")
+					if merged != nil {
+						r.errs[model.SearchTracks] = nil
+					} else if r.errs[model.SearchTracks] == nil {
+						r.errs[model.SearchTracks] = err
+					}
+					r.results[model.SearchTracks].Set(merged)
+					r.pending.Set(r.pending.Peek() - 1)
+				})
+			}
+			continue
+		}
+		kind := k
+		p.search1(source, q, kind, 0, func(v *model.SearchResult, err error) {
+			r.errs[kind] = err
 			var se *model.SourceError
 			if errors.As(err, &se) && se.Kind == model.SourceUnsupported {
-				r.kinds = slices.DeleteFunc(slices.Clone(r.kinds), func(x model.SearchKind) bool { return x == k })
+				r.kinds = slices.DeleteFunc(slices.Clone(r.kinds), func(x model.SearchKind) bool { return x == kind })
 			}
 			if v != nil {
 				p.Likes.Check(v.Tracks...)
 			}
-			r.results[k].Set(v)
+			r.results[kind].Set(v)
 			r.pending.Set(r.pending.Peek() - 1)
 		})
 	}
@@ -377,6 +481,54 @@ func (p *Pages) search1(source, q string, k model.SearchKind, offset int, done f
 func (p *Pages) more(r *searchRun, k model.SearchKind) {
 	prev := r.results[k].Peek()
 	if prev == nil || r.busy[k].Peek() {
+		return
+	}
+	if k == model.SearchTracks && r.multiSource {
+		filter := r.sourceFilter.Peek()
+		var targets []string
+		for _, src := range r.trackSources {
+			if filter != "" && src != filter {
+				continue
+			}
+			if pg := r.trackPages[src]; pg != nil && pg.More {
+				targets = append(targets, src)
+			}
+		}
+		if len(targets) == 0 {
+			return
+		}
+		r.busy[k].Set(true)
+		remaining := len(targets)
+		var firstErr error
+		anyOK := false
+		for _, src := range targets {
+			srcID := src
+			cur := r.trackPages[srcID]
+			p.search1(srcID, r.query, k, len(cur.Tracks), func(v *model.SearchResult, err error) {
+				if err != nil || v == nil {
+					if firstErr == nil {
+						firstErr = err
+					}
+				} else {
+					anyOK = true
+					p.Likes.Check(v.Tracks...)
+					next := *cur
+					next.Tracks = append(slices.Clone(cur.Tracks), v.Tracks...)
+					next.More = v.More
+					r.trackPages[srcID] = &next
+				}
+				remaining--
+				if remaining > 0 {
+					return
+				}
+				r.busy[k].Set(false)
+				if anyOK {
+					r.results[k].Set(mergeTrackResults(r, ""))
+				} else {
+					p.notify(firstErr)
+				}
+			})
+		}
 		return
 	}
 	r.busy[k].Set(true)
@@ -711,12 +863,16 @@ func (p *Pages) searchAll(r *searchRun, opened func(model.SearchHit)) {
 	ui.Row().Style(s.Padding(24, 32, 200), s.Align(s.Start)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
 			if len(songs) > 0 {
+				limit := 5
+				if r.multiSource {
+					limit = 6
+				}
 				resultHeader(l10n.TabSongs(), nil)
 				ui.Box().Style(s.Height(8))
-				for i, t := range songs[:min(5, len(songs))] {
+				for i, t := range songs[:min(limit, len(songs))] {
 					p.resultSong(r, songs, t, i, opened)
 				}
-				if n := r.count(model.SearchTracks); n > 5 {
+				if n := r.count(model.SearchTracks); n > limit {
 					ui.Row().Style(s.Margin(12, 8, 0)).Children(func() {
 						seeAll(l10n.SearchViewAllSongs(n), false, func() { sp.tab.Set(model.SearchTracks) })
 					})
@@ -799,6 +955,35 @@ func (p *Pages) searchKind(r *searchRun, k model.SearchKind, opened func(model.S
 	switch k {
 	case model.SearchTracks:
 		ui.Column().Style(s.Padding(24, 32, 200)).Children(func() {
+			if r.multiSource {
+				p.searchSourceFilters(r)
+				ui.Dynamic(func() {
+					_ = r.results[k].Get()
+					shown := mergeTrackResults(r, r.sourceFilter.Get())
+					if shown == nil || len(shown.Tracks) == 0 {
+						ui.Column().Style(s.Width(s.Fill), s.PaddingTop(40), s.Align(s.Center)).Children(func() {
+							widget.EmptyMessage(noneOf(k), "", nil)
+						})
+						return
+					}
+					for i, t := range shown.Tracks {
+						p.resultSong(r, shown.Tracks, t, i, opened)
+					}
+					if shown.More {
+						ui.Box().Style(s.MarginTop(20), s.Margin(0, 8)).Children(func() {
+							ui.Dynamic(func() {
+								label := l10n.ActionLoadMore()
+								if r.busy[k].Get() {
+									label = l10n.StateLoadingShort()
+								}
+								widget.Btn(label, "", widget.BtnM, widget.Secondary, func() bool { return !r.busy[k].Get() }, false,
+									func() { p.more(r, k) })
+							})
+						})
+					}
+				})
+				return
+			}
 			for i, t := range v.Tracks {
 				p.resultSong(r, v.Tracks, t, i, opened)
 			}
@@ -868,12 +1053,22 @@ func (p *Pages) resultSong(r *searchRun, list []*model.Track, t *model.Track, i 
 			ui.Box().Style(s.Grow(3), s.Basis(0), s.MinWidth(0), s.MarginLeft(12)).Children(func() {
 				widget.Links(p.links.Album(t), theme.Muted, theme.Ink, detail)
 			})
-			year := ""
-			if t.Year > 0 {
-				year = strconv.Itoa(t.Year)
-			}
 			faint := s.Of(theme.Text(13, 500, theme.Body), s.TextColor(theme.Faint), theme.Digits, s.NoShrink(true))
-			ui.Text(year).Style(faint, s.Width(80))
+			if r.multiSource && t.FromPlugin() && p.Content != nil {
+				srcLabel := p.Content.SourceName(t.Source)
+				ui.Row().Label(srcLabel).Tooltip(srcLabel).Style(
+					s.MarginLeft(12), s.MarginRight(8), s.Height(22), s.PaddingX(8), s.Radius(6),
+					s.Align(s.Center), s.NoShrink(true), s.MaxWidth(124), s.Background(theme.Raised),
+				).Children(func() {
+					ui.Text(srcLabel).Style(s.MinWidth(0), theme.Text(11, 600, theme.Semi), s.TextColor(theme.Muted))
+				})
+			} else {
+				year := ""
+				if t.Year > 0 {
+					year = strconv.Itoa(t.Year)
+				}
+				ui.Text(year).Style(faint, s.Width(80))
+			}
 			liked := func() bool { return p.Likes.Has(t.Key()) }
 			ui.Show(func() bool { return t.FromPlugin() && (liked() || (over.Get() || held()) && !t.Unavailable) }, func() {
 				ui.Box().Style(s.MarginRight(8), s.NoShrink(true)).Children(func() {
@@ -973,6 +1168,32 @@ func (p *Pages) keepSearches() {
 	if p.SaveSearches != nil {
 		p.SaveSearches(p.search.queries.Peek(), p.search.hits.Peek())
 	}
+}
+
+// searchSourceFilters renders source filter chips at the top of the Songs
+// search tab when multiple searchable online sources are active.
+func (p *Pages) searchSourceFilters(r *searchRun) {
+	options := append([]string{""}, r.trackSources...)
+	ui.Row().Style(s.Margin(0, 8, 12), s.Wrap(true), s.Gap(8)).Children(func() {
+		for _, src := range options {
+			srcID := src
+			label := l10n.ActionAll()
+			if srcID != "" {
+				label = p.Content.SourceName(srcID)
+			}
+			on := func() bool { return r.sourceFilter.Get() == srcID }
+			ui.ButtonBase().Label(label).OnClick(func() { r.sourceFilter.Set(srcID) }).Group().Style(
+				s.Height(28), s.PaddingX(12), s.Radius(14), s.Align(s.Center), s.MaxWidth(160),
+				s.Background(s.RGBA(255, 255, 255, 0.08)), s.Hover(s.Background(s.RGBA(255, 255, 255, 0.16))),
+				s.When(on, s.Background(theme.Ink)), theme.FadeColors, widget.Press(0.95),
+			).Children(func() {
+				ui.Text(label).Style(
+					s.MinWidth(0), theme.Text(12, 700, theme.Semi),
+					s.TextColor(theme.Ink), s.When(on, s.TextColor(theme.Ground)),
+				)
+			})
+		}
+	})
 }
 
 // routeSource is the source of the pages results open: the library's own have
