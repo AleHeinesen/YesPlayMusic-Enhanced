@@ -29,6 +29,7 @@ type QualityStreams interface {
 }
 
 type pendingSwitch struct {
+	gen        uint64
 	fileID     uint64
 	prevFile   player.File
 	prevStream StreamInfo
@@ -97,15 +98,7 @@ func (p *Playback) SwitchQuality(source, quality string, commit func(), onResult
 	gen := p.switchGen
 	entryID := p.queue.current().ID
 
-	prevStream := p.stream.Peek()
-	prevFile := p.activeFile
-	if p.switching != nil {
-		prevStream = p.switching.prevStream
-		prevFile = p.switching.prevFile
-	}
-	prevStream.Switching = false
-
-	marked := prevStream
+	marked := p.stream.Peek()
 	marked.Switching = true
 	p.stream.Set(marked)
 
@@ -121,6 +114,16 @@ func (p *Playback) SwitchQuality(source, quality string, commit func(), onResult
 			if p.switchGen != gen || !p.loaded || p.queue.empty() || p.queue.current().ID != entryID {
 				return
 			}
+			// Snapshot the working stream at swap time so an initial load that
+			// finished while resolving is preserved as the rollback target.
+			prevStream := p.stream.Peek()
+			prevFile := p.activeFile
+			if p.switching != nil {
+				prevStream = p.switching.prevStream
+				prevFile = p.switching.prevFile
+			}
+			prevStream.Switching = false
+
 			if err != nil {
 				p.stream.Set(prevStream)
 				finish(StreamInfo{}, err)
@@ -140,6 +143,7 @@ func (p *Playback) SwitchQuality(source, quality string, commit func(), onResult
 			}
 			nextInfo := streamInfoOf(t, quality, st)
 			p.switching = &pendingSwitch{
+				gen:        gen,
 				fileID:     f.ID,
 				prevFile:   prevFile,
 				prevStream: prevStream,
@@ -165,6 +169,14 @@ func (p *Playback) handleOpened(fileID uint64) {
 	}
 	p.switching = nil
 	p.activeFile = sw.nextFile
+	if sw.gen != p.switchGen {
+		// Superseded by a newer in-flight switch: adopt the opened file as
+		// active for rollback, but keep Switching=true and do not commit.
+		next := sw.nextStream
+		next.Switching = true
+		p.stream.Set(next)
+		return
+	}
 	if sw.commit != nil {
 		sw.commit()
 	}
@@ -181,8 +193,11 @@ func (p *Playback) handleSwitchFailed(fileID uint64, err error) bool {
 		return false
 	}
 	p.switching = nil
-	p.stream.Set(sw.prevStream)
+	superseded := sw.gen != p.switchGen
 	if sw.prevFile.Path != "" {
+		restored := sw.prevStream
+		restored.Switching = superseded
+		p.stream.Set(restored)
 		p.lastFile++
 		rollback := sw.prevFile
 		rollback.ID = p.lastFile
@@ -193,8 +208,15 @@ func (p *Playback) handleSwitchFailed(fileID uint64, err error) bool {
 		p.retried = false
 		p.reopening = false
 		p.engine.Load(rollback, sw.resumeAt, sw.paused)
+	} else {
+		p.stream.Set(StreamInfo{Switching: superseded})
+		if !superseded {
+			p.halt()
+			p.setPlaying(false)
+			p.savePlace()
+		}
 	}
-	if sw.onResult != nil {
+	if !superseded && sw.onResult != nil {
 		sw.onResult(StreamInfo{}, err)
 	}
 	return true

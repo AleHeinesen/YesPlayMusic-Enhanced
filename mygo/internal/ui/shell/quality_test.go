@@ -235,3 +235,39 @@ export async function stream({ id, quality }) { return { url: "https://example.c
 		t.Fatalf("expected General Settings quality picker to sync to 无损 FLAC; texts=%q", w.Texts())
 	}
 }
+
+func TestQualityMenuRetriesAfterTransientError(t *testing.T) {
+	dir := writeQualityPlugin(t, "qretry.src", `,"qualities":[
+		{"id":"high","label":"极高 320k","shortLabel":"320k","default":true},
+		{"id":"lossless","label":"无损 FLAC","shortLabel":"无损"}
+	]`, `
+let calls = 0;
+export async function stream({ id, quality }) { return { url: "https://example.com/" + id + ".mp3", type: "mp3", quality }; }
+export async function qualities() {
+  calls++;
+  if (calls === 1) throw new Error("transient glitch");
+  return [
+    { id: "high", bitRate: 320000 },
+    { id: "lossless", bitRate: 960000, available: false, reason: "VIP" }
+  ];
+}
+`)
+	qs := newTestQualityStreams()
+	qs.streams["t1:high"] = &model.AudioStream{URL: "https://stream.test/t1/high", Type: "mp3", Quality: "high", BitRate: 320000}
+	w, _ := openWithOnlineQuality(t, dir, "qretry.src", qs)
+	w.playback.Play(playback.Songs{Tracks: []*model.Track{{
+		Source: "qretry.src", ID: "t1", Title: "Retry Song", Duration: 3 * time.Minute,
+	}}}, 0)
+	// Let the initial automatic EnsureLoaded fail once.
+	w.step(300 * time.Millisecond)
+
+	// Opening the quality menu must retry TrackQualities and show dynamic VIP badge.
+	name, ok := hasQualityButton(w)
+	if !ok {
+		t.Fatalf("expected quality button; texts=%q", w.Texts())
+	}
+	if err := w.Click(name); err != nil {
+		t.Fatalf("click quality button: %v", err)
+	}
+	w.until(func() bool { return w.HasText("VIP") })
+}

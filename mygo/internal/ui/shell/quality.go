@@ -102,7 +102,12 @@ func (q *QualityController) EnsureLoaded(t *model.Track) {
 			return
 		}
 		q.loading.Set(false)
-		if err == nil && len(opts) > 0 {
+		if err != nil {
+			// Allow reopening the menu to retry after a transient error.
+			q.fetched = ""
+			return
+		}
+		if len(opts) > 0 {
 			q.options.Set(opts)
 		}
 	})

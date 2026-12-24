@@ -350,6 +350,112 @@ func TestSwitchQualityIgnoresStaleSwitchAndTrackChange(t *testing.T) {
 			t.Fatalf("stale switch hijacked next track: committed=%d calls=%v cur=%s", committed, qb.engine.calls, qb.Current().Peek().ID)
 		}
 	})
+
+	t.Run("switch 2 arrives after switch 1 loaded", func(t *testing.T) {
+		qb := startQuality(t)
+		qb.qs.ready["a"] = &model.AudioStream{URL: "stream://a/high", Type: "mp3", Quality: "high"}
+		gate2 := make(chan struct{})
+		qb.qs.gates["hires"] = gate2
+		qb.Play(onlineSongs("a"), 0)
+
+		var commits []string
+		err1Called := false
+		qb.SwitchQuality("test.src", "lossless", func() { commits = append(commits, "lossless") }, func(_ StreamInfo, err error) {
+			if err != nil {
+				err1Called = true
+			}
+		})
+		qb.drain() // switch 1 called engine.Load(file2), waiting for EventOpened
+		file1Switch := qb.engine.loaded
+
+		// User starts switch 2 before file1Switch opens/fails.
+		qb.SwitchQuality("test.src", "hires", func() { commits = append(commits, "hires") }, func(StreamInfo, error) {})
+
+		// Switch 1's file opens late while switch 2 is resolving: must NOT commit switch 1 or clear Switching.
+		qb.Handle(player.Event{Kind: player.EventOpened, ID: file1Switch})
+		if len(commits) != 0 || !qb.Stream().Peek().Switching {
+			t.Fatalf("superseded switch 1 committed or cleared Switching: commits=%v stream=%+v", commits, qb.Stream().Peek())
+		}
+
+		// Now switch 2 resolves and opens.
+		close(gate2)
+		qb.drain()
+		qb.Handle(player.Event{Kind: player.EventOpened, ID: qb.engine.loaded})
+		if !slices.Equal(commits, []string{"hires"}) || qb.Stream().Peek().Quality != "hires" || qb.Stream().Peek().Switching || err1Called {
+			t.Fatalf("after switch 2: commits=%v stream=%+v err1=%v", commits, qb.Stream().Peek(), err1Called)
+		}
+	})
+
+	t.Run("superseded switch 1 fails while switch 2 resolving", func(t *testing.T) {
+		qb := startQuality(t)
+		qb.qs.ready["a"] = &model.AudioStream{URL: "stream://a/high", Type: "mp3", Quality: "high"}
+		gate2 := make(chan struct{})
+		qb.qs.gates["hires"] = gate2
+		qb.Play(onlineSongs("a"), 0)
+
+		err1Called := false
+		qb.SwitchQuality("test.src", "lossless", func() {}, func(_ StreamInfo, err error) {
+			if err != nil {
+				err1Called = true
+			}
+		})
+		qb.drain()
+		file1Switch := qb.engine.loaded
+
+		qb.SwitchQuality("test.src", "hires", func() {}, func(StreamInfo, error) {})
+		qb.Handle(player.Event{Kind: player.EventFailed, ID: file1Switch, Err: errors.New("decode error")})
+		if err1Called || !qb.Stream().Peek().Switching {
+			t.Fatalf("superseded failure fired toast or cleared Switching: err1=%v stream=%+v", err1Called, qb.Stream().Peek())
+		}
+		close(gate2)
+		qb.drain()
+	})
+}
+
+func TestSwitchQualityDuringInitialLoadRollsBackOrFailsCleanly(t *testing.T) {
+	t.Run("initial load completes before switch swaps", func(t *testing.T) {
+		qb := startQuality(t)
+		gateHigh := make(chan struct{})
+		gateDolby := make(chan struct{})
+		qb.qs.gates["high"] = gateHigh
+		qb.qs.gates["dolby"] = gateDolby
+		qb.qs.streams["a:high"] = &model.AudioStream{URL: "stream://a/high", Type: "mp3", Quality: "high"}
+		qb.Play(onlineSongs("a"), 0) // initial load resolving
+
+		qb.SwitchQuality("test.src", "dolby", func() {}, func(StreamInfo, error) {})
+		// Initial load finishes first and starts playing file1.
+		close(gateHigh)
+		qb.drain()
+		qb.engine.calls = nil
+
+		// Now dolby resolves and swaps, then fails in libmpv -> must roll back to stream://a/high.
+		close(gateDolby)
+		qb.drain()
+		failedID := qb.engine.loaded
+		qb.engine.calls = nil
+		qb.Handle(player.Event{Kind: player.EventFailed, ID: failedID, Err: errors.New("bad codec")})
+
+		if !slices.Contains(qb.engine.calls, "load stream://a/high") {
+			t.Fatalf("expected rollback to initial loaded stream://a/high, got %v", qb.engine.calls)
+		}
+	})
+
+	t.Run("no prior file ever loaded fails cleanly instead of silent playing", func(t *testing.T) {
+		qb := startQuality(t)
+		gateHigh := make(chan struct{})
+		qb.qs.gates["high"] = gateHigh
+		qb.Play(onlineSongs("a"), 0)
+
+		var gotErr error
+		qb.SwitchQuality("test.src", "dolby", func() {}, func(_ StreamInfo, err error) { gotErr = err })
+		qb.drain()
+		qb.Handle(player.Event{Kind: player.EventFailed, ID: qb.engine.loaded, Err: errors.New("bad codec")})
+		close(gateHigh)
+
+		if gotErr == nil || qb.Playing().Peek() {
+			t.Fatalf("expected error and halted playback when no prior file exists: err=%v playing=%v", gotErr, qb.Playing().Peek())
+		}
+	})
 }
 
 func TestSwitchQualityWhenUnloadedOrOtherSourceCommitsImmediately(t *testing.T) {
