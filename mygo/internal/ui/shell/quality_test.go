@@ -821,13 +821,17 @@ export function stream({ id }) { return { url: "https://ne.test/" + id + ".mp3",
 	w.use("netease")
 	w.step(200 * time.Millisecond)
 
-	// Open a NetEase playlist containing "晴天", right-click it, open "添加到歌单", and click "ACG · 酷狗音乐 Lite".
+	// Open a NetEase playlist containing "晴天", right-click it, open "添加到歌单",
+	// verify both source section headers and plain playlist names appear, then click "ACG".
 	w.app.Navigation.Go(navigation.Route{Page: navigation.Playlist, ID: "other_pl", Source: "netease"})
 	w.waitFor("晴天")
 	w.rightClick("晴天")
 	w.choose("添加到歌单")
-	w.until(func() bool { return w.HasText("我的云歌单") && w.HasText("ACG · 酷狗音乐 Lite") })
-	w.choose("ACG · 酷狗音乐 Lite")
+	w.until(func() bool {
+		return w.HasText("网易云音乐") && w.HasText("我的云歌单") &&
+			w.HasText("酷狗音乐 Lite") && w.HasText("ACG") && !w.HasText("ACG · 酷狗音乐 Lite")
+	})
+	w.choose("ACG")
 	w.until(func() bool { return w.HasText("ACG") && strings.Contains(strings.Join(w.Texts(), " "), "已添加到") })
 	detail, err := w.plugins.Plugin("kugou-lite").Playlist("kg_pl_1")
 	if err != nil {
@@ -938,8 +942,8 @@ export function stream({ id }) { return { url: "https://ne.test/" + id + ".mp3",
 	// Right-click the NetEase-only song right inside Kugou mode's search results and add it into Kugou's "ACG" playlist!
 	w.rightClick("仅网易云有的歌")
 	w.choose("添加到歌单")
-	w.until(func() bool { return w.HasText("ACG · 酷狗音乐 Lite") })
-	w.choose("ACG · 酷狗音乐 Lite")
+	w.until(func() bool { return w.HasText("我的云歌单") && w.HasText("ACG") })
+	w.choose("ACG")
 	w.until(func() bool { return strings.Contains(strings.Join(w.Texts(), " "), "已添加到") })
 
 	// Right-click the uncopyrighted Kugou song and add it into Kugou's "ACG" playlist as well!
