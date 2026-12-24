@@ -312,6 +312,9 @@ func (c *Content) findAlternativeVerified(src *plugin.Source, t *model.Track, tr
 		// Do not auto-pick unverified VIP/availability options from another source.
 		return AlternativeSource{}, false, qErr
 	}
+	if len(opts) > 0 && !hasPlayableQuality(opts) {
+		return AlternativeSource{}, false, nil
+	}
 	return AlternativeSource{
 		Source:     src.ID(),
 		SourceName: c.SourceName(src.ID()),
@@ -403,12 +406,24 @@ func (c *Content) findAlternative(src *plugin.Source, t *model.Track, trackKey, 
 		return AlternativeSource{}, false, err
 	}
 	opts, _ := c.qualitiesSync(src.ID(), box.TrackID, lang)
+	if len(opts) > 0 && !hasPlayableQuality(opts) {
+		return AlternativeSource{}, false, nil
+	}
 	return AlternativeSource{
 		Source:     src.ID(),
 		SourceName: c.SourceName(src.ID()),
 		TrackID:    box.TrackID,
 		Options:    opts,
 	}, true, nil
+}
+
+func hasPlayableQuality(opts []model.QualityOption) bool {
+	for _, o := range opts {
+		if !o.Unavailable {
+			return true
+		}
+	}
+	return false
 }
 
 func searchBestMatch(src *plugin.Source, t *model.Track) (*model.Track, error) {
@@ -422,12 +437,27 @@ func searchBestMatch(src *plugin.Source, t *model.Track) (*model.Track, error) {
 			artistNames = append(artistNames, n)
 		}
 	}
-	queries := []string{title}
-	if len(artistNames) > 0 {
-		queries = []string{title + " " + strings.Join(artistNames, " "), title}
+	album := strings.TrimSpace(t.Album.Name)
+
+	var queries []string
+	addQuery := func(q string) {
+		q = strings.TrimSpace(q)
+		if q != "" && !slices.Contains(queries, q) {
+			queries = append(queries, q)
+		}
 	}
+	if len(artistNames) > 0 {
+		addQuery(title + " " + strings.Join(artistNames, " "))
+	}
+	if album != "" {
+		addQuery(title + " " + album)
+	}
+	addQuery(title)
+
 	var lastErr error
 	succeeded := false
+	var best *model.Track
+	bestScore := matchScore{}
 	for _, q := range queries {
 		res, err := src.Search(q, model.SearchTracks, 0)
 		if err != nil {
@@ -436,10 +466,19 @@ func searchBestMatch(src *plugin.Source, t *model.Track) (*model.Track, error) {
 		}
 		succeeded = true
 		if res != nil {
-			if best := matchTrack(t, res.Tracks); best != nil {
-				return best, nil
+			if cand, sc := matchTrackScored(t, res.Tracks); cand != nil {
+				if best == nil || sc.betterThan(bestScore) {
+					best, bestScore = cand, sc
+				}
+				// Stop early on a playable Tier-3 (artist) or Tier-2 (album) match.
+				if bestScore.tier >= 2 && bestScore.playable {
+					return best, nil
+				}
 			}
 		}
+	}
+	if best != nil {
+		return best, nil
 	}
 	if !succeeded && lastErr != nil {
 		return nil, lastErr
@@ -447,33 +486,61 @@ func searchBestMatch(src *plugin.Source, t *model.Track) (*model.Track, error) {
 	return nil, nil
 }
 
+type matchScore struct {
+	tier     int // 3: artist overlap, 2: exact album match, 1: exact title + tight duration (<=2s)
+	albumHit bool
+	playable bool
+	diff     time.Duration
+}
+
+func (a matchScore) betterThan(b matchScore) bool {
+	if a.tier != b.tier {
+		return a.tier > b.tier
+	}
+	if a.playable != b.playable {
+		return a.playable
+	}
+	if a.albumHit != b.albumHit {
+		return a.albumHit
+	}
+	return a.diff < b.diff
+}
+
 // matchTrack finds the highest-confidence equivalent of target among candidates
-// by requiring exact normalized title match, overlapping artist (when known),
-// playable status, and duration within maxAltDurationDiff.
+// by requiring exact normalized title match and duration alignment, preferring:
+//   - Tier 3: overlapping artist (within 3s)
+//   - Tier 2: matching normalized album name when artists differ (e.g. doujin/ACG
+//     tracks crediting vocalist vs circle, within 3s)
+//   - Tier 1: exact normalized title (>=4 runes) with tight duration match (<=2s)
+//
+// Playable candidates always outrank stale search-unavailable candidates within
+// the same tier; final playability is verified via qualities().
 func matchTrack(target *model.Track, candidates []*model.Track) *model.Track {
+	best, _ := matchTrackScored(target, candidates)
+	return best
+}
+
+func matchTrackScored(target *model.Track, candidates []*model.Track) (*model.Track, matchScore) {
 	wantTitle := normMatchText(target.Title)
 	if wantTitle == "" {
-		return nil
+		return nil, matchScore{}
 	}
 	wantArtists := normalizedArtists(target.Artists)
+	wantAlbum := normMatchText(target.Album.Name)
+	titleRunes := len([]rune(wantTitle))
 
 	var best *model.Track
-	bestDiff := time.Duration(1<<63 - 1)
+	var bestScore matchScore
 	for _, c := range candidates {
-		if c == nil || c.ID == "" || c.Unavailable {
+		if c == nil || c.ID == "" {
 			continue
 		}
 		if normMatchText(c.Title) != wantTitle {
 			continue
 		}
-		if len(wantArtists) > 0 {
-			candArtists := normalizedArtists(c.Artists)
-			if len(candArtists) == 0 || !artistsOverlap(wantArtists, candArtists) {
-				continue
-			}
-		}
 		var diff time.Duration
-		if target.Duration > 0 && c.Duration > 0 {
+		bothDur := target.Duration > 0 && c.Duration > 0
+		if bothDur {
 			diff = target.Duration - c.Duration
 			if diff < 0 {
 				diff = -diff
@@ -482,12 +549,35 @@ func matchTrack(target *model.Track, candidates []*model.Track) *model.Track {
 				continue
 			}
 		}
-		if best == nil || diff < bestDiff {
+
+		candArtists := normalizedArtists(c.Artists)
+		candAlbum := normMatchText(c.Album.Name)
+		artistHit := len(wantArtists) == 0 || (len(candArtists) > 0 && artistsOverlap(wantArtists, candArtists))
+		albumHit := wantAlbum != "" && candAlbum != "" && wantAlbum == candAlbum
+
+		tier := 0
+		switch {
+		case artistHit:
+			tier = 3
+		case albumHit:
+			tier = 2
+		case bothDur && diff <= 2*time.Second && titleRunes >= 4:
+			tier = 1
+		default:
+			continue
+		}
+		sc := matchScore{
+			tier:     tier,
+			albumHit: albumHit,
+			playable: !c.Unavailable,
+			diff:     diff,
+		}
+		if best == nil || sc.betterThan(bestScore) {
 			best = c
-			bestDiff = diff
+			bestScore = sc
 		}
 	}
-	return best
+	return best, bestScore
 }
 
 func normalizedArtists(artists []model.ArtistRef) []string {
