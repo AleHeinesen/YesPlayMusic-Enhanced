@@ -47,6 +47,9 @@ type App struct {
 	// AppVersion is the version running; LogDir the folder of its log.
 	AppVersion, LogDir string
 	Notify             func(string) // shows a short message
+	QualityOptions     func(source string) []model.QualityOption
+	QualitySelected    func(source string) string
+	SelectQuality      func(source, id string)
 	System
 }
 

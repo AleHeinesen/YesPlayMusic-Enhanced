@@ -98,6 +98,18 @@ func View(app App) func() {
 	return func() {
 		setUp(app)
 		toast := newToaster()
+		quality := newQualityController(app, toast.Show)
+		ui.Watch(app.Playback.Current().Get, func(song, _ *model.Track) {
+			quality.EnsureLoaded(song)
+		})
+		if app.Content != nil {
+			ui.Watch(app.Content.Revision().Get, func(now, prev int) {
+				if now != prev {
+					quality.Reset()
+					quality.EnsureLoaded(app.Playback.Current().Peek())
+				}
+			})
+		}
 		likeAtSource(app, toast.Show)
 		views := pages.New(pages.App{
 			Navigation: app.Navigation, Library: app.Library, Playback: app.Playback, Artwork: app.Artwork,
@@ -105,6 +117,7 @@ func View(app App) func() {
 			Plugins: app.Plugins, Content: app.Content, System: app.System,
 			Caches: app.Caches, Settings: app.Settings, Shortcuts: app.Shortcuts,
 			Updater: app.Updater, Analytics: app.Analytics, MCP: app.MCP, AppVersion: app.AppVersion, LogDir: app.LogDir,
+			QualityOptions: quality.SourceOptions, QualitySelected: quality.Preferred, SelectQuality: quality.SelectSource,
 		})
 		if app.Toasts != nil {
 			app.Toasts(toast.Show)
@@ -130,7 +143,7 @@ func View(app App) func() {
 							)
 							rail(app.Navigation, app.hasTab, views.SourceAvatar)
 						})
-						playerBar(app, views.SongMenu)
+						playerBar(app, views.SongMenu, quality)
 					})
 					now := nowplaying.Page{
 						Navigation: app.Navigation, Playback: app.Playback, Artwork: app.Artwork, Tone: app.Tone, Lyrics: app.Lyrics,
@@ -138,7 +151,10 @@ func View(app App) func() {
 						Settings: app.Settings,
 						Notify:   toast.Show,
 						Content:  app.Content, SongMenu: views.SongMenu, SongMenuItems: views.SongMenuItems,
-						FullScreen: app.FullScreen,
+						FullScreen:    app.FullScreen,
+						QualityState:  quality.State,
+						QualityOpen:   quality.Open,
+						QualitySelect: quality.SelectCurrent,
 					}
 					// What Now Playing covers costs nothing: it takes no frames.
 					covered := now.View().Get

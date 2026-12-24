@@ -66,6 +66,11 @@ type Page struct {
 	// FullScreen tells whether the window is in full screen; nil in tests
 	// that need none.
 	FullScreen *ui.Signal[bool]
+	// QualityState, QualityOpen and QualitySelect power the audio quality
+	// switcher button when an online song plays.
+	QualityState  func() widget.QualityMenuState
+	QualityOpen   func()
+	QualitySelect func(id string)
 
 	drafting *ui.Signal[*draft] // the comment being written, if one is
 	// feeds are the comments read, and feedKeys in which order they were
