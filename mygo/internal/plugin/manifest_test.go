@@ -150,3 +150,20 @@ func TestParseManifestQualitiesValidation(t *testing.T) {
 		t.Errorf("got[2] = %+v", got[2])
 	}
 }
+
+func TestParseManifestAcceptExternalTracks(t *testing.T) {
+	mDefault, err := ParseManifest([]byte(`{"id":"a.src","name":"A"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mDefault.Info.AcceptExternalTracks {
+		t.Fatal("AcceptExternalTracks should default to false")
+	}
+	mTrue, err := ParseManifest([]byte(`{"id":"b.src","name":"B","acceptExternalTracks":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !mTrue.Info.AcceptExternalTracks {
+		t.Fatal("AcceptExternalTracks should be true when declared")
+	}
+}

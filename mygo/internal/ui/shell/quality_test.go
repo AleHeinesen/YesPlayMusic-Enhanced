@@ -733,3 +733,112 @@ export async function qualities() {
 		t.Fatal("expected per-track pin cleared after clicking 自动最高音质")
 	}
 }
+
+func TestAddToPlaylistMenuOffersExternalAcceptingSources(t *testing.T) {
+	kgDir := filepath.Join(t.TempDir(), "kugou-lite")
+	if err := os.MkdirAll(kgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(kgDir, "plugin.json"), []byte(`{
+		"id":"kugou-lite","name":"酷狗音乐 Lite","version":"1.0.0","main":"index.js",
+		"acceptExternalTracks":true
+	}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(kgDir, "index.js"), []byte(`
+let added = [];
+export function playlists() {
+  return [{ id: "kg_pl_1", name: "ACG", mine: true, fixed: false }];
+}
+export function playlist({ id }) {
+  return { id, name: "ACG", tracks: added };
+}
+export function addToPlaylist({ id, trackIds, externalTracks }) {
+  for (const e of externalTracks || []) {
+    added.push({
+      id: e.source + ":" + e.id,
+      name: e.name,
+      artists: (e.artists || []).map((n) => ({ name: n })),
+      album: { name: e.album || "", imageUrl: e.imageUrl || "" },
+      duration: e.duration || 0,
+    });
+  }
+}
+export function search() { return { tracks: [] }; }
+export function stream() { return { url: "https://kg.test/1.mp3", type: "mp3" }; }
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	neDir := filepath.Join(t.TempDir(), "netease")
+	if err := os.MkdirAll(neDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(neDir, "plugin.json"), []byte(`{
+		"id":"netease","name":"网易云音乐","version":"1.0.0","main":"index.js"
+	}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(neDir, "index.js"), []byte(`
+export function playlists() {
+  return [{ id: "ne_pl_1", name: "我的云歌单", mine: true, fixed: false }];
+}
+export function playlist({ id }) {
+  return {
+    id,
+    name: "别的歌单",
+    tracks: [{
+      id: "186016",
+      name: "晴天",
+      artists: [{ id: "6452", name: "周杰伦" }],
+      album: { id: "18905", name: "叶惠美", imageUrl: "https://p1.music.126.net/qingtian.jpg" },
+      duration: 269000
+    }]
+  };
+}
+export function addToPlaylist() {}
+export function search() { return { tracks: [] }; }
+export function stream({ id }) { return { url: "https://ne.test/" + id + ".mp3", type: "mp3" }; }
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	w := openSources(t)
+	pkgKG, err := w.plugins.Installer.FromFolder(kgDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.plugins.Install(pkgKG); err != nil {
+		t.Fatal(err)
+	}
+	pkgNE, err := w.plugins.Installer.FromFolder(neDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.plugins.Install(pkgNE); err != nil {
+		t.Fatal(err)
+	}
+	w.use("netease")
+	w.step(200 * time.Millisecond)
+
+	// Open a NetEase playlist containing "晴天", right-click it, open "添加到歌单", and click "ACG · 酷狗音乐 Lite".
+	w.app.Navigation.Go(navigation.Route{Page: navigation.Playlist, ID: "other_pl", Source: "netease"})
+	w.waitFor("晴天")
+	w.rightClick("晴天")
+	w.choose("添加到歌单")
+	w.until(func() bool { return w.HasText("我的云歌单") && w.HasText("ACG · 酷狗音乐 Lite") })
+	w.choose("ACG · 酷狗音乐 Lite")
+	w.until(func() bool { return w.HasText("ACG") && strings.Contains(strings.Join(w.Texts(), " "), "已添加到") })
+	detail, err := w.plugins.Plugin("kugou-lite").Playlist("kg_pl_1")
+	if err != nil {
+		t.Fatalf("read kugou playlist: %v", err)
+	}
+	if len(detail.Tracks) != 1 {
+		t.Fatalf("kugou playlist tracks = %+v, want 1 track", detail.Tracks)
+	}
+	got := detail.Tracks[0]
+	if got.ID != "netease:186016" || got.Title != "晴天" || got.ArtistNames() != "周杰伦" ||
+		got.Album.Name != "叶惠美" || got.Cover != "https://p1.music.126.net/qingtian.jpg" || got.Duration != 269*time.Second {
+		t.Fatalf("received external track = %+v", got)
+	}
+}

@@ -386,3 +386,90 @@ export function stream({ id, quality }) { return { url: "https://ne.test/" + id 
 		t.Fatalf("NoRights ResolveBestTarget = (%q, %q, %q, %v), want (kugou-lite, kg_norights, high, true)", src, id, q, ok)
 	}
 }
+
+func TestRuntimeFallbackWhenPrimarySourceStreamFails(t *testing.T) {
+	makePlugin := func(id, name, manifestExtra, js string) *plugin.Source {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), id)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		manifest := `{"id":"` + id + `","name":"` + name + `","version":"1.0.0","main":"index.js"` + manifestExtra + `}`
+		if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "index.js"), []byte(js), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s, err := plugin.StartSource(dir, plugin.SourceOptions{DataRoot: t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		return s
+	}
+
+	kg := makePlugin("kugou-lite", "酷狗音乐 Lite", `,"qualities":[{"id":"high","label":"极高 320k"}]`, `
+export function qualities() { return [{ id: "high", available: false, reason: "无版权" }]; }
+export function stream() { throw new Error("该曲目暂无版权"); }
+`)
+	ne := makePlugin("netease", "网易云音乐", `,"qualities":[{"id":"high","label":"极高"},{"id":"lossless","label":"无损"}]`, `
+export function search() {
+  return { tracks: [{ id: "186016", name: "晴天", artists: [{ name: "周杰伦" }], duration: 269000 }] };
+}
+export function qualities() {
+  return [{ id: "high", bitRate: 320000, size: 7000000 }, { id: "lossless", bitRate: 960000, size: 30000000 }];
+}
+export function stream({ id, quality }) {
+  return { url: "https://ne.test/" + id + "/" + quality, type: "flac", quality };
+}
+`)
+
+	pluginsMap := map[string]*plugin.Source{"kugou-lite": kg, "netease": ne}
+	autoBest := false
+	c := &Content{
+		Data:     &Data{Dir: t.TempDir()},
+		Plugin:   func(id string) *plugin.Source { return pluginsMap[id] },
+		Sources:  func() []*plugin.Source { return []*plugin.Source{kg, ne} },
+		Chosen:   func() string { return "kugou-lite" },
+		AutoBest: func() bool { return autoBest },
+		Post:     func(f func()) { f() },
+	}
+	var streamed []string
+	st := &Streams{
+		Audio:           cache.NewAudio(t.TempDir()),
+		Space:           c.Space,
+		Quality:         func(string) string { return "high" },
+		Delegate:        c.PlaybackSource,
+		OverrideQuality: c.PlaybackQualityOverride,
+		AutoBestEnabled: c.AutoBest,
+		ResolveBest:     c.ResolveBestTarget,
+		ClearBest:       c.ClearBestTarget,
+		FallbackTarget:  c.ResolveAlternativeTarget,
+		Stream: func(src, id, q string) (*model.AudioStream, error) {
+			streamed = append(streamed, src+"/"+id+"/"+q)
+			if src == "kugou-lite" {
+				return nil, os.ErrPermission
+			}
+			return &model.AudioStream{URL: "https://media.test/" + src + "/" + id + "/" + q, Type: "flac", Quality: q}, nil
+		},
+	}
+
+	tr := &model.Track{
+		Source:   "kugou-lite",
+		ID:       "kg_norights",
+		Title:    "晴天",
+		Artists:  []model.ArtistRef{{Name: "周杰伦"}},
+		Duration: 269 * time.Second,
+	}
+
+	// AutoBest OFF: Kugou stream fails -> FallbackTarget transparently plays from NetEase lossless,
+	// and PlaybackTarget reports NetEase as the active playback source.
+	got, err := st.Resolve(tr)
+	if err != nil || got.Quality != "lossless" || len(streamed) != 2 || streamed[1] != "netease/186016/lossless" {
+		t.Fatalf("fallback with AutoBest OFF: got=%+v err=%v streamed=%v", got, err, streamed)
+	}
+	if pSrc, pID, pQ := c.PlaybackTarget(tr); pSrc != "netease" || pID != "186016" || pQ != "lossless" {
+		t.Fatalf("PlaybackTarget after fallback = (%q, %q, %q), want (netease, 186016, lossless)", pSrc, pID, pQ)
+	}
+}

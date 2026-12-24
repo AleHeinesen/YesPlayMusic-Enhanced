@@ -148,6 +148,7 @@ func SourceInfoOf(j map[string]any) model.SourceInfo {
 		}
 	}
 	info.Qualities = parseQualityOptions(j["qualities"], false)
+	info.AcceptExternalTracks = j["acceptExternalTracks"] == true
 	return info
 }
 

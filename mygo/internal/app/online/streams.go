@@ -42,7 +42,11 @@ type Streams struct {
 	ResolveBest func(t *model.Track) (source, id, quality string, ok bool)
 	// ClearBest drops a cached auto-best target if streaming from it fails.
 	ClearBest func(t *model.Track)
-	Now       func() time.Time
+	// FallbackTarget finds a playable alternative in another enabled source
+	// when t's own source fails to stream (e.g. uncopyrighted track in a
+	// playlist).
+	FallbackTarget func(t *model.Track, excludeSource string) (source, id, quality string, ok bool)
+	Now            func() time.Time
 
 	mu        sync.Mutex
 	preloaded map[string]preloaded // by cache key
@@ -230,12 +234,38 @@ func (s *Streams) Resolve(t *model.Track) (*model.AudioStream, error) {
 			// Fall back to the track's base source if the auto-picked target failed.
 			baseSrc, baseID := s.target(t)
 			if baseSrc != src || baseID != id || s.QualityOf(baseSrc) != q {
-				return s.ResolveTarget(baseSrc, baseID, s.QualityOf(baseSrc))
+				if fb, ferr := s.ResolveTarget(baseSrc, baseID, s.QualityOf(baseSrc)); ferr == nil {
+					return fb, nil
+				}
+			}
+			// If even the base source failed (e.g. uncopyrighted track), try
+			// another enabled source as a last resort.
+			if s.FallbackTarget != nil {
+				if altSrc, altID, altQ, ok := s.FallbackTarget(t, baseSrc); ok && (altSrc != src || altID != id) {
+					if fb, ferr := s.ResolveTarget(altSrc, altID, altQ); ferr == nil {
+						return fb, nil
+					}
+					if s.ClearBest != nil {
+						s.ClearBest(t)
+					}
+				}
 			}
 			return nil, err
 		}
 	}
-	return s.ResolveQuality(t, s.PreferredQuality(t))
+	st, err := s.ResolveQuality(t, s.PreferredQuality(t))
+	if err != nil && s.FallbackTarget != nil {
+		failedSrc, _ := s.target(t)
+		if altSrc, altID, altQ, ok := s.FallbackTarget(t, failedSrc); ok {
+			if fb, ferr := s.ResolveTarget(altSrc, altID, altQ); ferr == nil {
+				return fb, nil
+			}
+			if s.ClearBest != nil {
+				s.ClearBest(t)
+			}
+		}
+	}
+	return st, err
 }
 
 // ResolveQuality finds where a song plays from at a specific quality and keeps

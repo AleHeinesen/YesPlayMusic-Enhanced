@@ -166,6 +166,7 @@ The plugin data directory contains:
 | `settings` | | Fields shown when Settings is opened from the plugin card. Values are always strings (`"true"` / `""` for `boolean`). Types are `text` (default), `password`, `boolean`, and `select`. `help` is explanatory text and `link` is a link for getting the value. |
 | `qualities` | | Optional list of audio quality tiers (`QualityOption[]`) shown in the playback quality switcher and General Settings. Each entry needs an opaque `id` (no `/`, whitespace or control characters, up to 64 bytes) and `label`; optional `shortLabel` (shown on the player bar button), `description`, `group` (section header in the menu), and `default: true`. When omitted, the app offers `standard`, `high`, and `lossless`. |
 | `searchKinds` | | Supported search categories: `tracks`, `albums`, `artists`, `playlists`. When omitted, inferred from exported functions (always includes `tracks`, plus `album` / `artist` / `playlist` if exported); unsupported categories are hidden on the search page. |
+| `acceptExternalTracks` | | Optional boolean. When `true` (and the plugin exports `playlists` and `addToPlaylist`), the plugin's editable playlists also appear in the "Add to Playlist" menu for tracks from other online sources, passing track metadata via `addToPlaylist({ id, trackIds: [], externalTracks })`. |
 
 Patterns for `permissions.network`:
 
@@ -456,7 +457,7 @@ Use ES module `export` to expose functions by operation name. The app only calls
 | `createPlaylist` | `{ name }` | `Playlist` |
 | `renamePlaylist` | `{ id, name }` | |
 | `deletePlaylist` | `{ id }` | |
-| `addToPlaylist` | `{ id, trackIds }` | |
+| `addToPlaylist` | `{ id, trackIds, externalTracks? }` | |
 | `removeFromPlaylist` | `{ id, trackIds }` | |
 | `movePlaylistTrack` | `{ id, from, to }` | |
 

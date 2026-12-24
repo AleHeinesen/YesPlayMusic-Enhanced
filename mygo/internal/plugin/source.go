@@ -769,6 +769,34 @@ func (s *Source) AddToPlaylist(id string, trackIDs []string) error {
 	return err
 }
 
+// AddExternalToPlaylist adds tracks originating from another source plugin
+// into a playlist of s via the optional externalTracks payload.
+func (s *Source) AddExternalToPlaylist(id string, tracks []*model.Track) error {
+	ext := make([]map[string]any, 0, len(tracks))
+	for _, t := range tracks {
+		if t == nil || t.Source == "" || t.ID == "" {
+			continue
+		}
+		artists := make([]string, 0, len(t.Artists))
+		for _, a := range t.Artists {
+			if a.Name != "" {
+				artists = append(artists, a.Name)
+			}
+		}
+		ext = append(ext, map[string]any{
+			"source":   t.Source,
+			"id":       t.ID,
+			"name":     t.Title,
+			"artists":  artists,
+			"album":    t.Album.Name,
+			"duration": int(t.Duration / time.Millisecond),
+			"imageUrl": t.Cover,
+		})
+	}
+	_, err := s.call(OpAddToPlaylist, map[string]any{"id": id, "trackIds": []string{}, "externalTracks": ext})
+	return err
+}
+
 // RemoveFromPlaylist takes songs off a playlist.
 func (s *Source) RemoveFromPlaylist(id string, trackIDs []string) error {
 	_, err := s.call(OpRemoveFromPlaylist, map[string]any{"id": id, "trackIds": trackIDs})

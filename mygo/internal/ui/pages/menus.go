@@ -252,24 +252,76 @@ func (p *Pages) sourceEntries(t *model.Track, in string) []menuEntry {
 		}
 		out = append(out, menuEntry{id: "like", icon: icon, label: label, do: func() { p.Likes.Toggle(t.Key()) }})
 	}
-	if can("addToPlaylist") && (can("createPlaylist") || !p.noPlaylistFor(t, in)) {
-		out = append(out, menuEntry{id: "addToPlaylist", icon: "plus", label: l10n.MenuAddToPlaylist(), split: can("createPlaylist"), load: func(done func([]menuEntry, error)) {
-			p.Playlists.Of(t.Source, func(list []model.Playlist, err error) {
-				if err != nil {
-					done(nil, err)
-					return
-				}
-				var items []menuEntry
-				if can("createPlaylist") {
-					items = append(items, menuEntry{icon: "plus", label: l10n.MenuCreatePlaylist(), do: func() { p.newList.ask(t) }})
-				}
-				for _, pl := range list {
-					if p.ownPlaylist(pl) && pl.ID != in {
-						items = append(items, menuEntry{icon: "music", label: pl.Name, do: func() { p.addTo(pl, t) }})
+	extSources := p.Content.ExternalPlaylistSources(t.Source)
+	canOwnAdd := can("addToPlaylist") && (can("createPlaylist") || !p.noPlaylistFor(t, in))
+	if canOwnAdd || len(extSources) > 0 {
+		out = append(out, menuEntry{id: "addToPlaylist", icon: "plus", label: l10n.MenuAddToPlaylist(), split: canOwnAdd && can("createPlaylist"), load: func(done func([]menuEntry, error)) {
+			type bucket struct {
+				source string
+				list   []model.Playlist
+				err    error
+			}
+			sources := make([]string, 0, 1+len(extSources))
+			if canOwnAdd {
+				sources = append(sources, t.Source)
+			}
+			sources = append(sources, extSources...)
+			results := make([]bucket, len(sources))
+			remaining := len(sources)
+			for i, src := range sources {
+				idx, sourceID := i, src
+				p.Playlists.Of(sourceID, func(list []model.Playlist, err error) {
+					results[idx] = bucket{source: sourceID, list: list, err: err}
+					remaining--
+					if remaining > 0 {
+						return
 					}
-				}
-				done(items, nil)
-			})
+					var playlistsItems []menuEntry
+					var ownErr, anyErr error
+					for _, b := range results {
+						if b.err != nil {
+							if anyErr == nil {
+								anyErr = b.err
+							}
+							if b.source == t.Source {
+								ownErr = b.err
+							}
+							continue
+						}
+						targetSrc := b.source
+						suffix := ""
+						if targetSrc != t.Source {
+							suffix = " · " + p.Content.SourceName(targetSrc)
+						}
+						for _, pl := range b.list {
+							if p.ownPlaylist(pl) && (targetSrc != t.Source || pl.ID != in) {
+								playlist := pl
+								playlistsItems = append(playlistsItems, menuEntry{
+									icon:  "music",
+									label: playlist.Name + suffix,
+									do:    func() { p.addToSource(targetSrc, playlist, t) },
+								})
+							}
+						}
+					}
+					var items []menuEntry
+					if canOwnAdd && can("createPlaylist") && (ownErr == nil || len(playlistsItems) > 0) {
+						items = append(items, menuEntry{icon: "plus", label: l10n.MenuCreatePlaylist(), do: func() { p.newList.ask(t) }})
+					}
+					items = append(items, playlistsItems...)
+					if len(items) == 0 {
+						if ownErr != nil {
+							done(nil, ownErr)
+							return
+						}
+						if anyErr != nil {
+							done(nil, anyErr)
+							return
+						}
+					}
+					done(items, nil)
+				})
+			}
 		}})
 	}
 	return out
@@ -282,14 +334,15 @@ func (p *Pages) noPlaylistFor(t *model.Track, in string) bool {
 		!slices.ContainsFunc(p.Playlists.List().Peek(), func(pl model.Playlist) bool { return p.ownPlaylist(pl) && pl.ID != in })
 }
 
-// addTo puts t in a playlist of its source.
-func (p *Pages) addTo(pl model.Playlist, t *model.Track) {
-	p.Content.AddToPlaylist(t, pl.ID, func(err error) {
+// addToSource puts t in a playlist on targetSource (either t's own source or
+// another installed source that accepts external tracks).
+func (p *Pages) addToSource(targetSource string, pl model.Playlist, t *model.Track) {
+	p.Content.AddTrackToSourcePlaylist(targetSource, pl.ID, t, func(err error) {
 		if err != nil {
 			p.Notify(l10n.Why(err, l10n.ToastAddToPlaylistFailed(pl.Name)))
 			return
 		}
-		p.Playlists.Changed(t.Source, pl.ID)
+		p.Playlists.Changed(targetSource, pl.ID)
 		p.Notify(l10n.ToastAddedToPlaylist(pl.Name))
 	})
 }

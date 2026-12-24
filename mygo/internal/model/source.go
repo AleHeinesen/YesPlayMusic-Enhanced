@@ -87,4 +87,7 @@ type SourceInfo struct {
 	Qualities []QualityOption
 	// SearchKinds the source supports; when empty they follow from its ops.
 	SearchKinds []SearchKind
+	// AcceptExternalTracks reports whether addToPlaylist accepts tracks from
+	// other source plugins via the optional externalTracks argument.
+	AcceptExternalTracks bool
 }
