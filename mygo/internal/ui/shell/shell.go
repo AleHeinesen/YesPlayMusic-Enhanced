@@ -102,6 +102,11 @@ func View(app App) func() {
 		ui.Watch(app.Playback.Current().Get, func(song, _ *model.Track) {
 			quality.EnsureLoaded(song)
 		})
+		ui.Watch(app.language, func(now, prev string) {
+			if now != prev {
+				quality.EnsureLoaded(app.Playback.Current().Peek())
+			}
+		})
 		if app.Content != nil {
 			ui.Watch(app.Content.Revision().Get, func(now, prev int) {
 				if now != prev {

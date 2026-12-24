@@ -271,3 +271,59 @@ export async function qualities() {
 	}
 	w.until(func() bool { return w.HasText("VIP") })
 }
+
+func TestQualityMenuLanguageSwitchAndDynamicBitrate(t *testing.T) {
+	dir := writeQualityPlugin(t, "qlang.src", `,"qualities":[
+		{"id":"standard","label":"标准 128k","shortLabel":"标准","description":"128 kbps MP3"},
+		{"id":"high","label":"极高 320k","shortLabel":"320k","description":"320 kbps","default":true}
+	]`, `
+export async function stream({ id, quality }) { return { url: "https://example.com/" + id + ".mp3", type: "mp3", quality }; }
+export async function qualities() {
+  const lang = typeof host.language === "function" ? host.language() : "zh-CN";
+  const reason = lang.startsWith("en") ? "Members Only" : "仅限会员";
+  return [
+    { id: "standard", bitRate: 96000 },
+    { id: "high", bitRate: 320000, available: false, reason }
+  ];
+}
+`)
+	qs := newTestQualityStreams()
+	qs.streams["t1:high"] = &model.AudioStream{URL: "https://stream.test/t1/high", Type: "mp3", Quality: "high", BitRate: 320000}
+	w, _ := openWithOnlineQuality(t, dir, "qlang.src", qs)
+	w.settings.OnLang = append(w.settings.OnLang, func(code string) {
+		w.plugins.SetLanguage(code)
+		w.content.SetLanguage(code)
+	})
+	w.playback.Play(playback.Songs{Tracks: []*model.Track{{
+		Source: "qlang.src", ID: "t1", Title: "Lang Song", Duration: 3 * time.Minute,
+	}}}, 0)
+	w.step(300 * time.Millisecond)
+
+	name, ok := hasQualityButton(w)
+	if !ok {
+		t.Fatalf("expected quality button; texts=%q", w.Texts())
+	}
+	if err := w.Click(name); err != nil {
+		t.Fatalf("click quality button: %v", err)
+	}
+	// Dynamic 96 kbps must be shown even though manifest description says "128 kbps MP3".
+	w.until(func() bool { return w.HasText("仅限会员") && w.HasText("96 kbps") })
+
+	// Switching app language to English must refresh dynamic reason to "Members Only".
+	w.settings.SetLang("en")
+	w.step(400 * time.Millisecond)
+	var enName string
+	for _, a := range w.AccessAll() {
+		if !a.Offscreen && strings.HasPrefix(a.Name, "Audio Quality") {
+			enName = a.Name
+			break
+		}
+	}
+	if enName == "" {
+		t.Fatalf("expected English quality button; texts=%q", w.Texts())
+	}
+	if err := w.Click(enName); err != nil {
+		t.Fatalf("click English quality button: %v", err)
+	}
+	w.until(func() bool { return w.HasText("Members Only") })
+}

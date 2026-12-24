@@ -79,17 +79,19 @@ func (q *QualityController) Reset() {
 	q.loading.Set(false)
 }
 
-// EnsureLoaded fetches per-track qualities for t if not already loaded.
+// EnsureLoaded fetches per-track qualities for t if not already loaded in the
+// current UI language.
 func (q *QualityController) EnsureLoaded(t *model.Track) {
 	if t == nil || !t.FromPlugin() {
 		q.Reset()
 		return
 	}
 	key := t.Key()
-	if q.fetched == key {
+	fetchKey := l10n.Current() + "|" + key
+	if q.fetched == fetchKey {
 		return
 	}
-	q.fetched = key
+	q.fetched = fetchKey
 	q.trackKey.Set(key)
 	q.options.Set(nil)
 	if q.app.Content == nil || !q.app.Content.SourceCan(t.Source, "qualities") {
@@ -98,7 +100,7 @@ func (q *QualityController) EnsureLoaded(t *model.Track) {
 	}
 	q.loading.Set(true)
 	q.app.Content.TrackQualities(t, func(opts []model.QualityOption, err error) {
-		if q.fetched != key {
+		if q.fetched != fetchKey {
 			return
 		}
 		q.loading.Set(false)
@@ -207,7 +209,7 @@ func (q *QualityController) SelectSource(source, id string) {
 	}
 	t := q.app.Playback.Current().Peek()
 	info := q.app.Playback.Stream().Peek()
-	if t != nil && t.Source == source && !info.Switching &&
+	if t != nil && t.Source == source && info.TrackKey == t.Key() && !info.Switching &&
 		q.Preferred(source) == id && (info.Quality == "" || info.Quality == id) {
 		return
 	}

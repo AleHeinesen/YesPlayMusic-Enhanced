@@ -119,6 +119,9 @@ func TestParseManifestQualitiesValidation(t *testing.T) {
 		"name": "Q",
 		"qualities": [
 			{"id": "", "label": "Empty"},
+			{"id": ".", "label": "Dot"},
+			{"id": "..", "label": "DotDot"},
+			{"id": " high ", "label": "Padded"},
 			{"id": "bad/id", "label": "Slash"},
 			{"id": "bad id", "label": "Space"},
 			{"id": "` + longID + `", "label": "TooLong"},

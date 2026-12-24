@@ -297,6 +297,33 @@ func TestSwitchQualityRollsBackOnEngineFailure(t *testing.T) {
 	if cur := qb.Stream().Peek(); cur.Quality != "high" || cur.Switching {
 		t.Fatalf("Stream() after rollback = %+v", cur)
 	}
+
+	// Rollback preserves a Seek/Toggle performed while the switched file was opening and re-arms gapless.
+	qb.qs.ready["b"] = &model.AudioStream{URL: "stream://b/high", Type: "mp3", Quality: "high"}
+	qb.Handle(player.Event{Kind: player.EventDuration, ID: qb.engine.loaded, Time: 2 * time.Minute})
+	qb.Handle(player.Event{Kind: player.EventPosition, ID: qb.engine.loaded, Time: 50 * time.Second})
+	qb.SwitchQuality("test.src", "dolby", func() {}, func(StreamInfo, error) {})
+	qb.drain()
+	openingID := qb.engine.loaded
+	qb.Seek(100 * time.Second) // within armBefore (30s left)
+	qb.Toggle()                // user paused while opening
+	qb.engine.calls = nil
+	qb.engine.queued = 0
+	qb.Handle(player.Event{Kind: player.EventFailed, ID: openingID, Err: errors.New("codec unsupported")})
+	if !slices.Contains(qb.engine.calls, "from 1m40s, paused true") {
+		t.Fatalf("rollback lost live seek/pause state: calls=%v", qb.engine.calls)
+	}
+	// Repeat while playing within armBefore -> rollback re-arms follower.
+	qb.Toggle() // resume playing
+	qb.SwitchQuality("test.src", "dolby", func() {}, func(StreamInfo, error) {})
+	qb.drain()
+	openingID = qb.engine.loaded
+	qb.engine.calls = nil
+	qb.engine.queued = 0
+	qb.Handle(player.Event{Kind: player.EventFailed, ID: openingID, Err: errors.New("codec unsupported")})
+	if qb.engine.queued == 0 {
+		t.Fatalf("rollback did not re-arm gapless follower: calls=%v", qb.engine.calls)
+	}
 }
 
 func TestSwitchQualityIgnoresStaleSwitchAndTrackChange(t *testing.T) {

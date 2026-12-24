@@ -207,7 +207,8 @@ func (p *Playback) handleSwitchFailed(fileID uint64, err error) bool {
 		p.activeFile = rollback
 		p.retried = false
 		p.reopening = false
-		p.engine.Load(rollback, sw.resumeAt, sw.paused)
+		p.engine.Load(rollback, p.position.Peek(), !p.playing.Peek())
+		p.arm()
 	} else {
 		p.stream.Set(StreamInfo{Switching: superseded})
 		if !superseded {

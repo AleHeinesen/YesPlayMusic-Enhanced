@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/qier222/YesPlayMusic/mygo/internal/model"
 )
 
 // CacheRoots are the logical cache paths a plugin may invalidate.
@@ -72,8 +74,8 @@ func CacheAudioMatches(source, path string, all bool, key string) bool {
 	if rest == id {
 		return true
 	}
-	_, afterQ, hasQ := strings.Cut(rest, "/")
-	return hasQ && afterQ == id
+	q, afterQ, hasQ := strings.Cut(rest, "/")
+	return hasQ && model.ValidQualityID(q) && afterQ == id
 }
 
 func cachePathError(msg string) error { return errors.New("cache.invalidate: " + msg) }

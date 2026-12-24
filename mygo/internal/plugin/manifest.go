@@ -164,7 +164,7 @@ func parseQualityOptions(v any, dynamic bool) []model.QualityOption {
 		if !ok {
 			continue
 		}
-		id := strings.TrimSpace(str(o["id"]))
+		id := str(o["id"])
 		if !model.ValidQualityID(id) || seen[id] {
 			continue
 		}
@@ -175,7 +175,7 @@ func parseQualityOptions(v any, dynamic bool) []model.QualityOption {
 			ShortLabel:  strings.TrimSpace(str(o["shortLabel"])),
 			Description: strings.TrimSpace(str(o["description"])),
 			Group:       strings.TrimSpace(str(o["group"])),
-			Default:     o["default"] == true,
+			Default:     !dynamic && o["default"] == true,
 		}
 		if dynamic {
 			opt.BitRate = intOf(o["bitRate"])
