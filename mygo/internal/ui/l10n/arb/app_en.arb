@@ -647,6 +647,8 @@
   "audioQualityCurrent": "Playing: {spec}",
   "audioQualityFallback": "Fell back to {quality}",
   "audioQualityLoading": "Checking available qualities…",
+  "audioQualitySearchingSources": "Finding other sources…",
+  "audioQualityCurrentSource": "Current",
   "audioQualitySwitchFailed": "Couldn't switch audio quality",
   "qualityStandard": "Standard",
   "qualityStandardShort": "SD",

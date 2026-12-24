@@ -647,6 +647,8 @@
   "audioQualityCurrent": "Сейчас: {spec}",
   "audioQualityFallback": "Снижено до {quality}",
   "audioQualityLoading": "Проверка доступного качества…",
+  "audioQualitySearchingSources": "Поиск других источников…",
+  "audioQualityCurrentSource": "Текущий",
   "audioQualitySwitchFailed": "Не удалось переключить качество звука",
   "qualityStandard": "Стандартное",
   "qualityStandardShort": "SD",

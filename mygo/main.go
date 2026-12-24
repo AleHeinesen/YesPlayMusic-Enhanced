@@ -150,15 +150,18 @@ func run() error {
 	thumbs := cache.NewThumbs(caching)
 	space := cache.NewSpace(audio, thumbs, prefs.CacheLimit())
 	content := &online.Content{
-		Data:    &online.Data{Dir: filepath.Join(caching, "requests")},
-		Plugin:  source,
-		Chosen:  prefs.Source,
-		Post:    post,
-		Account: prefs.AccountID,
+		Data:          &online.Data{Dir: filepath.Join(caching, "requests")},
+		Plugin:        source,
+		Sources:       func() []*plugin.Source { return extensions.Running() },
+		TrackOverride: prefs.TrackSource,
+		Chosen:        prefs.Source,
+		Post:          post,
+		Account:       prefs.AccountID,
 	}
 	content.SetLanguage(l10n.BCP47())
 	streams.Space = content.Space
 	streams.Delegate = content.PlaybackSource
+	streams.OverrideQuality = content.PlaybackQualityOverride
 	ahead := &online.Prefetch{
 		Streams: streams,
 		Lyrics:  func(t *models.Track) { content.Lyrics(t) },

@@ -263,7 +263,7 @@ func queueSegment(nav *navigation.Navigation) {
 
 func qualitySegment(q *QualityController) {
 	widget.QualityButton(widget.QualityLook{
-		MinWidth: 52, MaxWidth: 96, Height: segmentHeight, Radius: segmentRadius, PadX: 12,
+		MinWidth: 52, MaxWidth: 104, Height: segmentHeight, Radius: segmentRadius, PadX: 12,
 		Box: s.Shadow(segmentShadow), Rest: theme.Floating, Hover: theme.Hover, Text: theme.Ink, Accent: theme.Accent,
 	}, q.State, q.Open, q.SelectCurrent)
 }

@@ -117,3 +117,21 @@ func (l *Live) SetStreamQuality(source, quality string) {
 	l.Settings.SetStreamQuality(source, quality)
 	l.bump()
 }
+
+// TrackSource follows a saved per-track alternate source and quality choice.
+func (l *Live) TrackSource(trackKey string) (model.TrackSourceChoice, bool) {
+	l.changes.Get()
+	return l.Settings.TrackSource(trackKey)
+}
+
+// SetTrackSource saves and publishes a per-track alternate source choice.
+func (l *Live) SetTrackSource(trackKey string, choice model.TrackSourceChoice) {
+	l.Settings.SetTrackSource(trackKey, choice)
+	l.bump()
+}
+
+// ClearTrackSource removes and publishes clearing a per-track alternate source choice.
+func (l *Live) ClearTrackSource(trackKey string) {
+	l.Settings.ClearTrackSource(trackKey)
+	l.bump()
+}

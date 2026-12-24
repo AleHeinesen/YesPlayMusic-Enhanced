@@ -76,7 +76,7 @@ type Page struct {
 	// switcher button when an online song plays.
 	QualityState  func() widget.QualityMenuState
 	QualityOpen   func()
-	QualitySelect func(id string)
+	QualitySelect func(source, trackID, qualityID string)
 
 	drafting *ui.Signal[*draft] // the comment being written, if one is
 	// feeds are the comments read, and feedKeys in which order they were

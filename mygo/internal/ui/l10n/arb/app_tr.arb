@@ -648,6 +648,8 @@
   "audioQualityCurrent": "Çalınıyor: {spec}",
   "audioQualityFallback": "{quality} kalitesine düşürüldü",
   "audioQualityLoading": "Mevcut kaliteler kontrol ediliyor…",
+  "audioQualitySearchingSources": "Diğer kaynaklar aranıyor…",
+  "audioQualityCurrentSource": "Mevcut",
   "audioQualitySwitchFailed": "Ses kalitesi değiştirilemedi",
   "qualityStandard": "Standart",
   "qualityStandardShort": "SD",

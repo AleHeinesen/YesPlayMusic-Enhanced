@@ -110,11 +110,15 @@ func View(app App) func() {
 			if t == nil {
 				return ""
 			}
-			src := t.Source
-			if app.Content != nil {
-				src, _ = app.Content.PlaybackSource(t)
+			if app.Settings != nil {
+				app.Settings.TrackSource(t.Key())
 			}
-			return t.Key() + "|" + src
+			src := t.Source
+			tid := t.ID
+			if app.Content != nil {
+				src, tid = app.Content.PlaybackSource(t)
+			}
+			return t.Key() + "|" + src + "|" + tid
 		}, func(string, string) {
 			quality.EnsureLoaded(app.Playback.Current().Peek())
 		})

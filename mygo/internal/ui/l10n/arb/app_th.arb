@@ -648,6 +648,8 @@
   "audioQualityCurrent": "กำลังเล่น: {spec}",
   "audioQualityFallback": "ลดระดับเป็น {quality}",
   "audioQualityLoading": "กำลังตรวจสอบคุณภาพเสียงที่ใช้ได้…",
+  "audioQualitySearchingSources": "กำลังค้นหาแหล่งเสียงอื่น…",
+  "audioQualityCurrentSource": "แหล่งปัจจุบัน",
   "audioQualitySwitchFailed": "ไม่สามารถเปลี่ยนคุณภาพเสียงได้",
   "qualityStandard": "มาตรฐาน",
   "qualityStandardShort": "SD",

@@ -648,6 +648,8 @@
   "audioQualityCurrent": "Đang phát: {spec}",
   "audioQualityFallback": "Đã chuyển về {quality}",
   "audioQualityLoading": "Đang kiểm tra chất lượng khả dụng…",
+  "audioQualitySearchingSources": "Đang tìm nguồn khác…",
+  "audioQualityCurrentSource": "Nguồn hiện tại",
   "audioQualitySwitchFailed": "Không thể chuyển chất lượng âm thanh",
   "qualityStandard": "Tiêu chuẩn",
   "qualityStandardShort": "SD",

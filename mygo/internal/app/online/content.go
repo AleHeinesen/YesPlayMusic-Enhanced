@@ -18,6 +18,12 @@ type Content struct {
 	Data *Data
 	// Plugin is a running source by ID, nil if there is none.
 	Plugin func(id string) *plugin.Source
+	// Sources returns all currently running source plugins, used for on-demand
+	// cross-source quality discovery; optional.
+	Sources func() []*plugin.Source
+	// TrackOverride returns a user-chosen alternate source and quality for a
+	// track key ("<source>:<id>"); optional.
+	TrackOverride func(trackKey string) (model.TrackSourceChoice, bool)
 	// Chosen is the ID of the source in use.
 	Chosen func() string
 	Post   func(func())
@@ -106,11 +112,25 @@ func (c *Content) SourceQualities(source string) []model.QualityOption {
 	return out
 }
 
-// PlaybackSource resolves which plugin source and track ID handle playback
-// (stream, qualities, and fallback lyrics) for t. When t declares a Fallback
-// whose target plugin is running and can stream, it delegates to that plugin;
-// otherwise it returns t's own Source and ID.
-func (c *Content) PlaybackSource(t *model.Track) (source, id string) {
+// SourceName returns the localized display name of a running source plugin,
+// falling back to source when unavailable.
+func (c *Content) SourceName(source string) string {
+	if s := c.Plugin(source); s != nil {
+		lang, _ := c.language.Load().(string)
+		if name := s.Translate(lang, s.Info().Name); name != "" {
+			return name
+		}
+		if s.Info().Name != "" {
+			return s.Info().Name
+		}
+	}
+	return source
+}
+
+// BasePlaybackSource resolves t's intrinsic playback source and track ID
+// (following Track.Fallback when its target plugin is running, ignoring any
+// user per-track override).
+func (c *Content) BasePlaybackSource(t *model.Track) (source, id string) {
 	if t == nil {
 		return "", ""
 	}
@@ -123,82 +143,135 @@ func (c *Content) PlaybackSource(t *model.Track) (source, id string) {
 	return t.Source, t.ID
 }
 
+// PlaybackTarget resolves which plugin source, track ID, and optional
+// per-track quality override handle playback for t. User TrackOverride takes
+// precedence over Track.Fallback and t's own Source when its target plugin is
+// running and can stream.
+func (c *Content) PlaybackTarget(t *model.Track) (source, id, quality string) {
+	if t == nil {
+		return "", "", ""
+	}
+	if c.TrackOverride != nil && c.Plugin != nil {
+		if choice, ok := c.TrackOverride(t.Key()); ok && choice.Source != "" && choice.ID != "" &&
+			choice.Source != model.SourceLocal && model.ValidQualityID(choice.Quality) {
+			if s := c.Plugin(choice.Source); s != nil && s.Can(plugin.OpStream) {
+				return choice.Source, choice.ID, choice.Quality
+			}
+		}
+	}
+	src, tid := c.BasePlaybackSource(t)
+	return src, tid, ""
+}
+
+// PlaybackSource resolves which plugin source and track ID handle playback
+// (stream, qualities, and fallback lyrics) for t.
+func (c *Content) PlaybackSource(t *model.Track) (source, id string) {
+	src, tid, _ := c.PlaybackTarget(t)
+	return src, tid
+}
+
+// PlaybackQualityOverride returns the saved per-track quality override for t
+// when an alternate source override is active, or "" otherwise.
+func (c *Content) PlaybackQualityOverride(t *model.Track) string {
+	_, _, q := c.PlaybackTarget(t)
+	return q
+}
+
+// QualitiesFor returns the available audio quality tiers for a specific plugin
+// source and track ID, querying its optional qualities op (cached in memory)
+// and merging missing labels/groups from the source's manifest declarations.
+func (c *Content) QualitiesFor(source, id string, done func([]model.QualityOption, error)) {
+	if source == "" || source == model.SourceLocal || id == "" {
+		c.Post(func() { done(nil, nil) })
+		return
+	}
+	static := c.SourceQualities(source)
+	if !c.SourceCan(source, plugin.OpQualities) {
+		c.Post(func() { done(static, nil) })
+		return
+	}
+	lang, _ := c.language.Load().(string)
+	go func() {
+		opts, err := c.qualitiesSync(source, id, lang)
+		c.Post(func() { done(opts, err) })
+	}()
+}
+
+func (c *Content) qualitiesSync(source, id, lang string) ([]model.QualityOption, error) {
+	static := c.SourceQualities(source)
+	if !c.SourceCan(source, plugin.OpQualities) {
+		return static, nil
+	}
+	path := "qualities/" + url.PathEscape(id)
+	type box struct {
+		Options []model.QualityOption
+	}
+	got, err := Get(c.Data, c.key(source, path), PolicyQualities,
+		on(c, source, func(s *plugin.Source) (*box, error) {
+			opts, err := s.Qualities(id)
+			if err != nil {
+				return nil, err
+			}
+			return &box{Options: opts}, nil
+		}))
+	if err != nil || got == nil || len(got.Options) == 0 {
+		return static, err
+	}
+	byID := make(map[string]model.QualityOption, len(static))
+	for _, q := range static {
+		byID[q.ID] = q
+	}
+	src := c.Plugin(source)
+	tr := func(text string) string {
+		if src == nil || text == "" {
+			return text
+		}
+		return src.Translate(lang, text)
+	}
+	merged := make([]model.QualityOption, len(got.Options))
+	for i, q := range got.Options {
+		q.Label = tr(q.Label)
+		q.ShortLabel = tr(q.ShortLabel)
+		q.Description = tr(q.Description)
+		q.Group = tr(q.Group)
+		q.Reason = tr(q.Reason)
+		if base, ok := byID[q.ID]; ok {
+			if q.Label == "" {
+				q.Label = base.Label
+			}
+			if q.ShortLabel == "" {
+				q.ShortLabel = base.ShortLabel
+			}
+			if q.Description == "" {
+				q.Description = base.Description
+			}
+			if q.Group == "" {
+				q.Group = base.Group
+			}
+			q.Default = base.Default
+		}
+		if q.Label == "" {
+			q.Label = q.ID
+		}
+		if q.ShortLabel == "" {
+			q.ShortLabel = q.Label
+		}
+		merged[i] = q
+	}
+	return merged, nil
+}
+
 // TrackQualities returns the available audio quality tiers for a track,
-// querying the plugin's optional qualities op (cached in memory) and merging
-// missing labels/groups from the source's manifest declarations. On error,
-// done receives the static manifest qualities alongside the error.
+// querying the playback plugin's optional qualities op (cached in memory) and
+// merging missing labels/groups from its manifest declarations. On error, done
+// receives the static manifest qualities alongside the error.
 func (c *Content) TrackQualities(t *model.Track, done func([]model.QualityOption, error)) {
 	if t == nil || !t.FromPlugin() {
 		c.Post(func() { done(nil, nil) })
 		return
 	}
 	source, id := c.PlaybackSource(t)
-	static := c.SourceQualities(source)
-	if !c.SourceCan(source, plugin.OpQualities) {
-		c.Post(func() { done(static, nil) })
-		return
-	}
-	path := "qualities/" + url.PathEscape(id)
-	lang, _ := c.language.Load().(string)
-	go func() {
-		type box struct {
-			Options []model.QualityOption
-		}
-		got, err := Get(c.Data, c.key(source, path), PolicyQualities,
-			on(c, source, func(s *plugin.Source) (*box, error) {
-				opts, err := s.Qualities(id)
-				if err != nil {
-					return nil, err
-				}
-				return &box{Options: opts}, nil
-			}))
-		if err != nil || got == nil || len(got.Options) == 0 {
-			c.Post(func() { done(static, err) })
-			return
-		}
-		byID := make(map[string]model.QualityOption, len(static))
-		for _, q := range static {
-			byID[q.ID] = q
-		}
-		src := c.Plugin(source)
-		tr := func(text string) string {
-			if src == nil || text == "" {
-				return text
-			}
-			return src.Translate(lang, text)
-		}
-		merged := make([]model.QualityOption, len(got.Options))
-		for i, q := range got.Options {
-			q.Label = tr(q.Label)
-			q.ShortLabel = tr(q.ShortLabel)
-			q.Description = tr(q.Description)
-			q.Group = tr(q.Group)
-			q.Reason = tr(q.Reason)
-			if base, ok := byID[q.ID]; ok {
-				if q.Label == "" {
-					q.Label = base.Label
-				}
-				if q.ShortLabel == "" {
-					q.ShortLabel = base.ShortLabel
-				}
-				if q.Description == "" {
-					q.Description = base.Description
-				}
-				if q.Group == "" {
-					q.Group = base.Group
-				}
-				q.Default = base.Default
-			}
-			if q.Label == "" {
-				q.Label = q.ID
-			}
-			if q.ShortLabel == "" {
-				q.ShortLabel = q.Label
-			}
-			merged[i] = q
-		}
-		c.Post(func() { done(merged, nil) })
-	}()
+	c.QualitiesFor(source, id, done)
 }
 
 // Space is the cache namespace of a source, "source@account".

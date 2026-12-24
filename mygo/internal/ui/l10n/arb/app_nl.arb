@@ -648,6 +648,8 @@
   "audioQualityCurrent": "Afspelen: {spec}",
   "audioQualityFallback": "Teruggevallen op {quality}",
   "audioQualityLoading": "Beschikbare kwaliteiten controleren…",
+  "audioQualitySearchingSources": "Andere bronnen zoeken…",
+  "audioQualityCurrentSource": "Huidige",
   "audioQualitySwitchFailed": "Kan audiokwaliteit niet wijzigen",
   "qualityStandard": "Standaard",
   "qualityStandardShort": "SD",

@@ -190,6 +190,13 @@ func (m *Manager) Plugin(id string) *plugin.Source {
 	return nil
 }
 
+// Running returns all currently running source plugins.
+func (m *Manager) Running() []*plugin.Source {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.st.Plugins)
+}
+
 // Current is the music source chosen when it is a running plugin, or nil.
 func (m *Manager) Current() *plugin.Source {
 	id := m.o.Prefs.Source()

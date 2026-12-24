@@ -2062,6 +2062,14 @@
   "@audioQualityLoading": {
     "description": "Status text shown while checking available audio qualities for the current track"
   },
+  "audioQualitySearchingSources": "正在查找其他音源…",
+  "@audioQualitySearchingSources": {
+    "description": "Status text shown while searching other enabled music sources for alternate audio qualities"
+  },
+  "audioQualityCurrentSource": "当前源",
+  "@audioQualityCurrentSource": {
+    "description": "Short badge labeling the track's primary music source when multiple sources are listed"
+  },
   "audioQualitySwitchFailed": "切换音质失败",
   "@audioQualitySwitchFailed": {
     "description": "Fallback toast message when switching audio quality fails"
