@@ -87,6 +87,7 @@ func TestCacheAudioMatchesQualifiedKeys(t *testing.T) {
 		{"kugou", "stream/dir/abc", "kugou@u1/high/dir/abc", true},
 		{"kugou", "stream/abc", "kugou@u1/high/other", false},
 		{"kugou", "stream/abc", "other@u1/high/abc", false},
+		{"kugou", "stream/abc", "kugou@u1//abc", false},
 		{"kugou", "stream", "kugou@u1/hires/abc", true},
 	}
 	for _, c := range cases {

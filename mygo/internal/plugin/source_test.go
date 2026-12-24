@@ -262,7 +262,7 @@ export async function qualities({ id }) {
   if (id === "obj") {
     return {
       qualities: [
-        { id: "high", label: "极高", shortLabel: "320k", bitRate: 320000, size: 8192000, format: "mp3" },
+        { id: "high", label: "极高", shortLabel: "320k", bitRate: 320000, size: 8192000, format: "mp3", default: true },
         { id: "hires", bitRate: 1920000, size: 42000000, sampleRate: 96000, bitDepth: 24, format: "flac", available: false, reason: "VIP" },
         { id: "bad/id", label: "Bad" }
       ]
@@ -292,7 +292,7 @@ export async function qualities({ id }) {
 		t.Fatalf("len = %d, want 2: %+v", len(list), list)
 	}
 	if list[0].ID != "high" || list[0].Label != "极高" || list[0].ShortLabel != "320k" ||
-		list[0].BitRate != 320000 || list[0].Size != 8192000 || list[0].Format != "mp3" || list[0].Unavailable {
+		list[0].BitRate != 320000 || list[0].Size != 8192000 || list[0].Format != "mp3" || list[0].Unavailable || list[0].Default {
 		t.Errorf("list[0] = %+v", list[0])
 	}
 	if list[1].ID != "hires" || list[1].Label != "" || list[1].ShortLabel != "" ||

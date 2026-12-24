@@ -47,7 +47,7 @@ type QualityOption struct {
 // cache-key segment: non-empty, at most 64 bytes, no '/', whitespace or ASCII
 // control characters.
 func ValidQualityID(id string) bool {
-	if id == "" || len(id) > 64 || strings.Contains(id, "/") {
+	if id == "" || id == "." || id == ".." || len(id) > 64 || strings.Contains(id, "/") {
 		return false
 	}
 	for i := range len(id) {

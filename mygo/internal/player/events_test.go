@@ -173,3 +173,33 @@ func TestCachePauseOnlyHoldsSettledClock(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestFileLoadedEmitsEventOpened(t *testing.T) {
+	var got []Event
+	p := &Player{
+		activeMPV: 1,
+		file:      playing{entry: entry{id: 42, mpv: 1}},
+		onEvent:   func(e Event) { got = append(got, e) },
+	}
+	evs := []mpvEvent{
+		{ID: eventFileLoaded},
+		{ID: eventShutdown},
+	}
+	p.listen(&mpv{
+		waitEvent: func(_ unsafe.Pointer, _ float64) *mpvEvent {
+			ev := &evs[0]
+			evs = evs[1:]
+			return ev
+		},
+		getProperty: func(_ unsafe.Pointer, name string, _ int32, data unsafe.Pointer) int32 {
+			if name == "duration" {
+				*(*float64)(data) = 180.0
+				return 0
+			}
+			return -1
+		},
+	})
+	if len(got) < 2 || got[0].Kind != EventOpened || got[0].ID != 42 || got[1].Kind != EventDuration || got[1].Time != 180*time.Second {
+		t.Fatalf("events = %+v, want [EventOpened(42), EventDuration(180s)]", got)
+	}
+}
