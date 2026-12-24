@@ -83,6 +83,106 @@ func (c *Content) SearchKinds(source string) []model.SearchKind {
 	return nil
 }
 
+// SourceQualities returns the localized audio quality tiers declared in the
+// source's plugin.json, or nil when the source declares none.
+func (c *Content) SourceQualities(source string) []model.QualityOption {
+	s := c.Plugin(source)
+	if s == nil {
+		return nil
+	}
+	raw := s.Info().Qualities
+	if len(raw) == 0 {
+		return nil
+	}
+	lang, _ := c.language.Load().(string)
+	out := make([]model.QualityOption, len(raw))
+	for i, q := range raw {
+		q.Label = s.Translate(lang, q.Label)
+		q.ShortLabel = s.Translate(lang, q.ShortLabel)
+		q.Description = s.Translate(lang, q.Description)
+		q.Group = s.Translate(lang, q.Group)
+		out[i] = q
+	}
+	return out
+}
+
+// TrackQualities returns the available audio quality tiers for a track,
+// querying the plugin's optional qualities op (cached in memory) and merging
+// missing labels/groups from the source's manifest declarations. On error,
+// done receives the static manifest qualities alongside the error.
+func (c *Content) TrackQualities(t *model.Track, done func([]model.QualityOption, error)) {
+	if t == nil || !t.FromPlugin() {
+		c.Post(func() { done(nil, nil) })
+		return
+	}
+	static := c.SourceQualities(t.Source)
+	if !c.SourceCan(t.Source, plugin.OpQualities) {
+		c.Post(func() { done(static, nil) })
+		return
+	}
+	path := "qualities/" + url.PathEscape(t.ID)
+	lang, _ := c.language.Load().(string)
+	go func() {
+		type box struct {
+			Options []model.QualityOption
+		}
+		got, err := Get(c.Data, c.key(t.Source, path), PolicyQualities,
+			on(c, t.Source, func(s *plugin.Source) (*box, error) {
+				opts, err := s.Qualities(t.ID)
+				if err != nil {
+					return nil, err
+				}
+				return &box{Options: opts}, nil
+			}))
+		if err != nil || got == nil || len(got.Options) == 0 {
+			c.Post(func() { done(static, err) })
+			return
+		}
+		byID := make(map[string]model.QualityOption, len(static))
+		for _, q := range static {
+			byID[q.ID] = q
+		}
+		src := c.Plugin(t.Source)
+		tr := func(text string) string {
+			if src == nil || text == "" {
+				return text
+			}
+			return src.Translate(lang, text)
+		}
+		merged := make([]model.QualityOption, len(got.Options))
+		for i, q := range got.Options {
+			q.Label = tr(q.Label)
+			q.ShortLabel = tr(q.ShortLabel)
+			q.Description = tr(q.Description)
+			q.Group = tr(q.Group)
+			q.Reason = tr(q.Reason)
+			if base, ok := byID[q.ID]; ok {
+				if q.Label == "" {
+					q.Label = base.Label
+				}
+				if q.ShortLabel == "" {
+					q.ShortLabel = base.ShortLabel
+				}
+				if q.Description == "" {
+					q.Description = base.Description
+				}
+				if q.Group == "" {
+					q.Group = base.Group
+				}
+				q.Default = base.Default
+			}
+			if q.Label == "" {
+				q.Label = q.ID
+			}
+			if q.ShortLabel == "" {
+				q.ShortLabel = q.Label
+			}
+			merged[i] = q
+		}
+		c.Post(func() { done(merged, nil) })
+	}()
+}
+
 // Space is the cache namespace of a source, "source@account".
 func (c *Content) Space(source string) string {
 	a := ""

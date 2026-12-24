@@ -1,11 +1,13 @@
 package online
 
 import (
-	"github.com/qier222/YesPlayMusic/mygo/internal/cache"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/qier222/YesPlayMusic/mygo/internal/cache"
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
 )
 
@@ -63,4 +65,72 @@ func TestStreamExpiryCutsShortPreloadLifetime(t *testing.T) {
 	if _, err = s.Reopen(tr); err == nil || calls != 2 {
 		t.Fatal("accepted expired replacement or requested it again", err, calls)
 	}
+}
+
+func TestStreamsCacheIsolatedByQuality(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "audio/mpeg")
+		_, _ = w.Write([]byte("audio:" + r.URL.Path))
+	}))
+	defer srv.Close()
+
+	quality := "high"
+	var asked []string
+	audio := cache.NewAudio(t.TempDir())
+	s := &Streams{
+		Audio:   audio,
+		Quality: func(string) string { return quality },
+		Stream: func(source, id, q string) (*model.AudioStream, error) {
+			asked = append(asked, q)
+			return &model.AudioStream{URL: srv.URL + "/" + id + "/" + q + ".mp3", Type: "mp3", Quality: q}, nil
+		},
+	}
+	tr := &model.Track{Source: "demo", ID: "t1"}
+	if got := s.Key(tr); got != "demo@guest/high/t1" {
+		t.Fatalf("Key = %q, want demo@guest/high/t1", got)
+	}
+
+	waitCached := func(key string) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for !audio.Has(key) {
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting for cache key %q", key)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+
+	stHigh, err := s.Resolve(tr)
+	if err != nil || stHigh.Quality != "high" {
+		t.Fatalf("resolve high: %+v, %v", stHigh, err)
+	}
+	waitCached(s.Key(tr))
+
+	quality = "lossless"
+	if got := s.Key(tr); got != "demo@guest/lossless/t1" {
+		t.Fatalf("Key lossless = %q", got)
+	}
+	stLossless, err := s.Resolve(tr)
+	if err != nil || stLossless.Quality != "lossless" {
+		t.Fatalf("resolve lossless: %+v, %v", stLossless, err)
+	}
+	waitCached(s.Key(tr))
+
+	// Switching back to high must hit the high cache without calling Stream again.
+	quality = "high"
+	stAgain, err := s.Resolve(tr)
+	if err != nil || stAgain.Quality != "high" {
+		t.Fatalf("resolve high again: %+v, %v", stAgain, err)
+	}
+	if len(asked) != 2 || asked[0] != "high" || asked[1] != "lossless" {
+		t.Fatalf("asked = %v, want [high lossless]", asked)
+	}
+
+	// Explicit ResolveQuality resolves and caches under the requested quality key.
+	stHires, err := s.ResolveQuality(tr, "hires")
+	if err != nil || stHires.Quality != "hires" {
+		t.Fatalf("ResolveQuality hires: %+v, %v", stHires, err)
+	}
+	waitCached(s.KeyFor(tr, "hires"))
 }

@@ -154,7 +154,7 @@ func TestEachAccountHasItsOwnContent(t *testing.T) {
 		t.Error("an account sees what was kept signed out")
 	}
 	st := &Streams{Space: c.Space}
-	if k := st.Key(&model.Track{Source: "s", ID: "9"}); k != "s@u1/9" {
+	if k := st.Key(&model.Track{Source: "s", ID: "9"}); k != "s@u1/high/9" {
 		t.Errorf("audio key %s", k)
 	}
 }
