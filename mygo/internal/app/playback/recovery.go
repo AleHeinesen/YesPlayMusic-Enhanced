@@ -23,6 +23,7 @@ func (p *Playback) recoverStream(at time.Duration) {
 	// precedes f.ID. Stop it; late events can't select it in the app.
 	p.armed = armed{}
 	p.engine.Stop()
+	requested := p.requestedQuality(t.Source)
 	go func() {
 		st, err := p.streams.Reopen(t)
 		p.post(func() {
@@ -37,6 +38,8 @@ func (p *Playback) recoverStream(at time.Duration) {
 				return
 			}
 			f.Path, f.Headers, f.ExpiresAt, f.Gain = st.Path(), st.Headers, st.ExpiresAt, p.gainOf()
+			p.activeFile = f
+			p.stream.Set(streamInfoOf(t, requested, st))
 			p.engine.Load(f, p.resumeAt, !p.playing.Peek())
 			p.arm()
 		})

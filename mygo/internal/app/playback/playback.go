@@ -71,13 +71,14 @@ type Playback struct {
 	post      func(func())
 	streams   Streams
 
-	queue     queue
-	file      uint64 // ID of the file the engine plays
-	lastFile  uint64 // the last ID given to one
-	loaded    bool   // whether the engine still has the song, as it has not ended
-	scrubbing bool
-	wentBack  bool
-	left      int // how often the music source was left for another
+	queue      queue
+	file       uint64 // ID of the file the engine plays
+	lastFile   uint64 // the last ID given to one
+	activeFile player.File
+	loaded     bool // whether the engine still has the song, as it has not ended
+	scrubbing  bool
+	wentBack   bool
+	left       int // how often the music source was left for another
 
 	// A song that cannot be played is passed over, unless the user chose that
 	// very one.
@@ -88,6 +89,9 @@ type Playback struct {
 	retried   bool
 	reopening bool
 	resumeAt  time.Duration
+
+	switchGen uint64
+	switching *pendingSwitch
 
 	armed   armed
 	sleep   sleepTimer
@@ -108,6 +112,7 @@ type Playback struct {
 	gain      *ui.Signal[model.GainMode]
 	equalizer *ui.Signal[model.Equalizer]
 	failed    *ui.Signal[Failure]
+	stream    *ui.Signal[StreamInfo]
 }
 
 // Failure is a song that could not be played. Count tells one failure from
@@ -143,6 +148,7 @@ func New(e Engine, o Options) *Playback {
 		gain:      ui.NewSignal(o.Sound.Gain),
 		equalizer: ui.NewSignal(o.Sound.Equalizer),
 		failed:    ui.NewSignal(Failure{}),
+		stream:    ui.NewSignal(StreamInfo{}),
 	}
 	e.SetVolume(p.audible())
 	e.SetEqualizer(o.Sound.Equalizer.Gains())
@@ -153,6 +159,7 @@ func New(e Engine, o Options) *Playback {
 // Close saves what is not saved yet, as the app quits.
 func (p *Playback) Close() {
 	p.reopening = false
+	p.cancelSwitch()
 	p.stopSleepTimer()
 	p.listening.stop()
 	p.saver.flush()
@@ -279,6 +286,8 @@ func (p *Playback) Handle(e player.Event) {
 		return // of a song that was skipped since
 	}
 	switch e.Kind {
+	case player.EventOpened:
+		p.handleOpened(e.ID)
 	case player.EventPosition:
 		p.failures = 0
 		if !p.scrubbing {
@@ -296,6 +305,9 @@ func (p *Playback) Handle(e player.Event) {
 	case player.EventEnded:
 		p.ended()
 	case player.EventFailed:
+		if p.handleSwitchFailed(e.ID, e.Err) {
+			return
+		}
 		renew := errors.Is(e.Err, model.ErrStreamExpired)
 		if (renew || errors.Is(e.Err, player.ErrStreamInterrupted) && e.Time > 0) && online(p.current.Peek()) && !p.retried && p.streams != nil {
 			p.recoverStream(e.Time)
@@ -362,6 +374,7 @@ func (p *Playback) fail(err error) {
 
 // start plays the entry at an index from its beginning.
 func (p *Playback) start(index int, back bool) {
+	p.cancelSwitch()
 	p.loaded, p.armed, p.chosen = false, armed{}, false
 	p.station.stalled = false
 	p.listening.finish()
@@ -371,13 +384,18 @@ func (p *Playback) start(index int, back bool) {
 
 // load has the engine play the current song.
 func (p *Playback) load(from time.Duration) {
+	p.cancelSwitch()
 	p.retried, p.reopening = false, false
 	t := p.queue.current().Track
-	f, ready := p.newFile(t)
+	f, info, ready := p.newFile(t)
 	p.file, p.loaded, p.scrubbing = f.ID, true, false
 	if ready {
+		p.activeFile = f
+		p.stream.Set(info)
 		p.engine.Load(f, from, false)
 	} else if p.streams == nil {
+		p.activeFile = player.File{}
+		p.stream.Set(StreamInfo{})
 		p.engine.Stop()
 		p.post(func() {
 			if p.file == f.ID && p.loaded {
@@ -385,6 +403,9 @@ func (p *Playback) load(from time.Duration) {
 			}
 		})
 	} else {
+		p.activeFile = player.File{}
+		p.stream.Set(StreamInfo{})
+		requested := p.requestedQuality(t.Source)
 		p.engine.Stop() // the song before must not play on while this one is found
 		go func() {
 			st, err := p.streams.Resolve(t)
@@ -401,6 +422,8 @@ func (p *Playback) load(from time.Duration) {
 					return
 				}
 				f.Path, f.Headers, f.ExpiresAt = st.Path(), st.Headers, st.ExpiresAt
+				p.activeFile = f
+				p.stream.Set(streamInfoOf(t, requested, st))
 				p.engine.Load(f, from, !p.playing.Peek())
 				p.tellState(true)
 			})
@@ -418,26 +441,27 @@ func online(t *model.Track) bool { return t.Source != "" && t.Source != model.So
 
 // newFile is a song for the engine. It reports false when where it plays
 // from is still to be found, which only an online song may be.
-func (p *Playback) newFile(t *model.Track) (player.File, bool) {
+func (p *Playback) newFile(t *model.Track) (player.File, StreamInfo, bool) {
 	p.lastFile++
 	f := player.File{ID: p.lastFile, Path: t.ID, Gain: p.gainOf()}
 	if !online(t) {
-		return f, true
+		return f, StreamInfo{}, true
 	}
 	if p.streams == nil {
-		return f, false
+		return f, StreamInfo{}, false
 	}
 	st, ok := p.streams.Ready(t)
 	if !ok {
-		return f, false
+		return f, StreamInfo{}, false
 	}
 	f.Path, f.Headers, f.ExpiresAt = st.Path(), st.Headers, st.ExpiresAt
-	return f, ok
+	return f, streamInfoOf(t, p.requestedQuality(t.Source), st), ok
 }
 
 // show makes the entry at an index the current one, at its beginning. back
 // tells that the user went there by Previous.
 func (p *Playback) show(index int, back bool) {
+	p.cancelSwitch()
 	p.queue.index = index
 	t := p.queue.current().Track
 	p.wentBack = back
@@ -445,14 +469,19 @@ func (p *Playback) show(index int, back bool) {
 	p.position.Set(0)
 	p.duration.Set(t.Duration)
 	p.current.Set(t)
+	if !online(t) {
+		p.stream.Set(StreamInfo{})
+	}
 	p.tellState(false)
 	p.queueMoved()
 }
 
 // halt takes the song from the engine.
 func (p *Playback) halt() {
+	p.cancelSwitch()
 	p.listening.finish()
 	p.loaded, p.reopening, p.armed = false, false, armed{}
+	p.activeFile = player.File{}
 	p.engine.Stop()
 }
 
