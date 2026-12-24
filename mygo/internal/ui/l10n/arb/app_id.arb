@@ -650,6 +650,8 @@
   "audioQualityLoading": "Memeriksa kualitas tersedia…",
   "audioQualitySearchingSources": "Mencari sumber lain…",
   "audioQualityCurrentSource": "Saat ini",
+  "audioQualityAutoBest": "Kualitas tertinggi otomatis",
+  "audioQualityAutoBestDesc": "Putar kualitas tertinggi lintas sumber (file terbesar, lalu sumber saat ini)",
   "audioQualitySwitchFailed": "Gagal mengganti kualitas audio",
   "qualityStandard": "Standar",
   "qualityStandardShort": "SD",

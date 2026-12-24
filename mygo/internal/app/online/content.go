@@ -24,6 +24,9 @@ type Content struct {
 	// TrackOverride returns a user-chosen alternate source and quality for a
 	// track key ("<source>:<id>"); optional.
 	TrackOverride func(trackKey string) (model.TrackSourceChoice, bool)
+	// AutoBest reports whether automatic multi-platform highest-quality
+	// selection is enabled; optional.
+	AutoBest func() bool
 	// Chosen is the ID of the source in use.
 	Chosen func() string
 	Post   func(func())
@@ -42,6 +45,9 @@ type Content struct {
 	Busy                 func() bool
 	IdleAfter, IdleEvery time.Duration
 	idle                 idle
+
+	bestMu sync.Mutex
+	best   map[string]QualityCandidate
 }
 
 // SetLanguage tells the language sources answer in from now on: what they
@@ -59,6 +65,9 @@ func (c *Content) Revision() ui.Reader[int] { return c.rev() }
 
 // Forgot tells what shows content that some was forgotten; any goroutine.
 func (c *Content) Forgot() {
+	c.bestMu.Lock()
+	clear(c.best)
+	c.bestMu.Unlock()
 	r := c.rev()
 	c.Post(func() {
 		c.forgetLibraries()
@@ -143,10 +152,25 @@ func (c *Content) BasePlaybackSource(t *model.Track) (source, id string) {
 	return t.Source, t.ID
 }
 
+// HasTrackOverride reports whether t has an active user-chosen per-track
+// source/quality override whose target plugin is running and can stream.
+func (c *Content) HasTrackOverride(t *model.Track) bool {
+	if t == nil || c.TrackOverride == nil || c.Plugin == nil {
+		return false
+	}
+	choice, ok := c.TrackOverride(t.Key())
+	if !ok || choice.Source == "" || choice.ID == "" || choice.Source == model.SourceLocal || !model.ValidQualityID(choice.Quality) {
+		return false
+	}
+	s := c.Plugin(choice.Source)
+	return s != nil && s.Can(plugin.OpStream)
+}
+
 // PlaybackTarget resolves which plugin source, track ID, and optional
-// per-track quality override handle playback for t. User TrackOverride takes
-// precedence over Track.Fallback and t's own Source when its target plugin is
-// running and can stream.
+// per-track quality override handle playback for t. Precedence:
+//  1. User TrackOverride (when its target plugin is running and can stream)
+//  2. Cached AutoBest winner (when AutoBest is enabled and resolved)
+//  3. Track.Fallback or t's own Source/ID.
 func (c *Content) PlaybackTarget(t *model.Track) (source, id, quality string) {
 	if t == nil {
 		return "", "", ""
@@ -157,6 +181,11 @@ func (c *Content) PlaybackTarget(t *model.Track) (source, id, quality string) {
 			if s := c.Plugin(choice.Source); s != nil && s.Can(plugin.OpStream) {
 				return choice.Source, choice.ID, choice.Quality
 			}
+		}
+	}
+	if c.AutoBest != nil && c.AutoBest() {
+		if src, tid, q, ok := c.PeekBestTarget(t); ok {
+			return src, tid, q
 		}
 	}
 	src, tid := c.BasePlaybackSource(t)

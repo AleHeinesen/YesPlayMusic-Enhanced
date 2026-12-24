@@ -649,6 +649,8 @@
   "audioQualityLoading": "Checking available qualities…",
   "audioQualitySearchingSources": "Finding other sources…",
   "audioQualityCurrentSource": "Current",
+  "audioQualityAutoBest": "Auto Highest Quality",
+  "audioQualityAutoBestDesc": "Play the highest quality across sources (largest file, then current source on ties)",
   "audioQualitySwitchFailed": "Couldn't switch audio quality",
   "qualityStandard": "Standard",
   "qualityStandardShort": "SD",

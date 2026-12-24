@@ -24,6 +24,302 @@ type AlternativeSource struct {
 
 const maxAltDurationDiff = 3 * time.Second
 
+// AutoBestTimeout caps how long ResolveBestTarget waits for other enabled
+// plugins to answer before falling back to the already-available results.
+var AutoBestTimeout = 2500 * time.Millisecond
+
+// QualityCandidate represents one playable audio quality option from a
+// specific source plugin for a track.
+type QualityCandidate struct {
+	Source  string
+	TrackID string
+	Option  model.QualityOption
+}
+
+// QualityRank maps a quality option to a cross-platform comparable tier rank
+// (higher means better quality).
+func QualityRank(opt model.QualityOption) int {
+	switch strings.ToLower(opt.ID) {
+	case "standard":
+		return 10
+	case "high":
+		return 20
+	case "lossless":
+		return 30
+	case "hires":
+		return 40
+	case "jyeffect":
+		return 50
+	case "sky":
+		return 60
+	case "jymaster":
+		return 70
+	}
+	switch {
+	case opt.BitDepth >= 24 || opt.SampleRate >= 88200 || opt.BitRate >= 1500000:
+		return 40
+	case opt.Format == "flac" || opt.Format == "alac" || opt.Format == "wav" || opt.BitRate >= 600000:
+		return 30
+	case opt.BitRate >= 256000:
+		return 20
+	case opt.BitRate > 0:
+		return 10
+	default:
+		return 0
+	}
+}
+
+// SelectBestQuality picks the highest available quality candidate across
+// platforms:
+//  1. Highest quality tier (QualityRank)
+//  2. On equal tier, largest file size (Option.Size; falls back to BitRate
+//     only when both sizes are unknown)
+//  3. On equal tier and size, prefer currentSource (the active platform)
+//  4. Deterministic tie-breaker by Source ID, then Option ID.
+func SelectBestQuality(candidates []QualityCandidate, currentSource string) (QualityCandidate, bool) {
+	var best QualityCandidate
+	found := false
+	for _, c := range candidates {
+		if c.Source == "" || c.TrackID == "" || !model.ValidQualityID(c.Option.ID) || c.Option.Unavailable {
+			continue
+		}
+		if !found || betterQualityCandidate(c, best, currentSource) {
+			best = c
+			found = true
+		}
+	}
+	return best, found
+}
+
+func betterQualityCandidate(a, b QualityCandidate, currentSource string) bool {
+	if ra, rb := QualityRank(a.Option), QualityRank(b.Option); ra != rb {
+		return ra > rb
+	}
+	if a.Option.Size != b.Option.Size {
+		return a.Option.Size > b.Option.Size
+	}
+	if a.Option.Size == 0 && b.Option.Size == 0 && a.Option.BitRate != b.Option.BitRate {
+		return a.Option.BitRate > b.Option.BitRate
+	}
+	aCur, bCur := a.Source == currentSource, b.Source == currentSource
+	if aCur != bCur {
+		return aCur
+	}
+	if a.Source != b.Source {
+		return a.Source < b.Source
+	}
+	return a.Option.ID < b.Option.ID
+}
+
+func (c *Content) bestCacheKey(t *model.Track) string {
+	lang, _ := c.language.Load().(string)
+	var parts []string
+	if c.Sources != nil {
+		for _, s := range c.Sources() {
+			if s != nil {
+				parts = append(parts, c.Space(s.ID()))
+			}
+		}
+		slices.Sort(parts)
+	}
+	chosen := ""
+	if c.Chosen != nil {
+		chosen = c.Chosen()
+	}
+	return lang + "|" + chosen + "|" + strings.Join(parts, ",") + "|" + t.Key()
+}
+
+// PeekBestTarget returns the cached auto-best target for t without blocking.
+func (c *Content) PeekBestTarget(t *model.Track) (source, id, quality string, ok bool) {
+	if t == nil || !t.FromPlugin() {
+		return "", "", "", false
+	}
+	key := c.bestCacheKey(t)
+	c.bestMu.Lock()
+	cand, hit := c.best[key]
+	c.bestMu.Unlock()
+	if !hit || cand.Source == "" || cand.TrackID == "" || !model.ValidQualityID(cand.Option.ID) {
+		return "", "", "", false
+	}
+	if c.Plugin != nil {
+		if s := c.Plugin(cand.Source); s == nil || !s.Can(plugin.OpStream) {
+			return "", "", "", false
+		}
+	}
+	return cand.Source, cand.TrackID, cand.Option.ID, true
+}
+
+// ClearBestTarget drops any cached auto-best decision for t (e.g. if its
+// stream failed so playback falls back to the base source).
+func (c *Content) ClearBestTarget(t *model.Track) {
+	if t == nil {
+		return
+	}
+	key := c.bestCacheKey(t)
+	c.bestMu.Lock()
+	delete(c.best, key)
+	c.bestMu.Unlock()
+}
+
+// ResolveBestTarget queries t's base source and all other enabled source
+// plugins in parallel (bounded by AutoBestTimeout), selects the best playable
+// quality via SelectBestQuality, caches it in memory, and returns the winner.
+// Returns ok=false if t already has a user TrackOverride or no playable option
+// is found. Off the main thread only.
+func (c *Content) ResolveBestTarget(t *model.Track) (source, id, quality string, ok bool) {
+	if t == nil || !t.FromPlugin() || c.HasTrackOverride(t) {
+		return "", "", "", false
+	}
+	if src, tid, q, hit := c.PeekBestTarget(t); hit {
+		return src, tid, q, true
+	}
+
+	baseSrc, baseID := c.BasePlaybackSource(t)
+	if baseSrc == "" || baseID == "" {
+		return "", "", "", false
+	}
+	lang, _ := c.language.Load().(string)
+	trackKey := t.Key()
+
+	// Query base source qualities and other running plugins concurrently.
+	type sourceResult struct {
+		source  string
+		trackID string
+		opts    []model.QualityOption
+	}
+	var otherSources []*plugin.Source
+	if c.Sources != nil && strings.TrimSpace(t.Title) != "" {
+		skip := map[string]bool{baseSrc: true}
+		if t.Source != "" {
+			skip[t.Source] = true
+		}
+		for _, s := range c.Sources() {
+			if s == nil || skip[s.ID()] {
+				continue
+			}
+			if s.Can(plugin.OpSearch) && s.Can(plugin.OpStream) {
+				otherSources = append(otherSources, s)
+			}
+		}
+		slices.SortFunc(otherSources, func(a, b *plugin.Source) int {
+			return cmp.Compare(a.ID(), b.ID())
+		})
+	}
+
+	baseCh := make(chan sourceResult, 1)
+	go func() {
+		opts, _ := c.qualitiesSync(baseSrc, baseID, lang)
+		if len(opts) == 0 {
+			opts = defaultStaticQualities()
+		}
+		baseCh <- sourceResult{source: baseSrc, trackID: baseID, opts: opts}
+	}()
+
+	altCh := make(chan sourceResult, len(otherSources))
+	for _, s := range otherSources {
+		src := s
+		go func() {
+			alt, matched, err := c.findAlternativeVerified(src, t, trackKey, lang)
+			if err == nil && matched {
+				opts := alt.Options
+				if len(opts) == 0 {
+					opts = defaultStaticQualities()
+				}
+				altCh <- sourceResult{source: alt.Source, trackID: alt.TrackID, opts: opts}
+				return
+			}
+			altCh <- sourceResult{}
+		}()
+	}
+
+	var results []sourceResult
+	results = append(results, <-baseCh)
+
+	if len(otherSources) > 0 {
+		timer := time.NewTimer(AutoBestTimeout)
+		defer timer.Stop()
+		for range len(otherSources) {
+			select {
+			case r := <-altCh:
+				if r.source != "" && r.trackID != "" {
+					results = append(results, r)
+				}
+			case <-timer.C:
+				goto pick
+			}
+		}
+	}
+
+pick:
+	var candidates []QualityCandidate
+	for _, r := range results {
+		for _, opt := range r.opts {
+			candidates = append(candidates, QualityCandidate{
+				Source:  r.source,
+				TrackID: r.trackID,
+				Option:  opt,
+			})
+		}
+	}
+	currentSource := baseSrc
+	if c.Chosen != nil {
+		if ch := c.Chosen(); ch != "" && ch != model.SourceLocal {
+			currentSource = ch
+		}
+	}
+	best, found := SelectBestQuality(candidates, currentSource)
+	if !found {
+		return "", "", "", false
+	}
+	key := c.bestCacheKey(t)
+	c.bestMu.Lock()
+	if c.best == nil {
+		c.best = map[string]QualityCandidate{}
+	}
+	c.best[key] = best
+	c.bestMu.Unlock()
+	return best.Source, best.TrackID, best.Option.ID, true
+}
+
+func defaultStaticQualities() []model.QualityOption {
+	return []model.QualityOption{
+		{ID: "standard"},
+		{ID: "high", Default: true},
+		{ID: "lossless"},
+	}
+}
+
+func (c *Content) findAlternativeVerified(src *plugin.Source, t *model.Track, trackKey, lang string) (AlternativeSource, bool, error) {
+	type matchBox struct {
+		TrackID string
+	}
+	path := "alt/" + url.PathEscape(trackKey)
+	box, err := Get(c.Data, c.key(src.ID(), path), PolicyQualities, func() (*matchBox, error) {
+		best, err := searchBestMatch(src, t)
+		if err != nil {
+			return nil, err
+		}
+		if best == nil {
+			return &matchBox{}, nil
+		}
+		return &matchBox{TrackID: best.ID}, nil
+	})
+	if err != nil || box == nil || box.TrackID == "" {
+		return AlternativeSource{}, false, err
+	}
+	opts, qErr := c.qualitiesSync(src.ID(), box.TrackID, lang)
+	if qErr != nil && c.SourceCan(src.ID(), plugin.OpQualities) {
+		// Do not auto-pick unverified VIP/availability options from another source.
+		return AlternativeSource{}, false, qErr
+	}
+	return AlternativeSource{
+		Source:     src.ID(),
+		SourceName: c.SourceName(src.ID()),
+		TrackID:    box.TrackID,
+		Options:    opts,
+	}, true, nil
+}
+
 // AlternativeQualities searches all other enabled source plugins (skipping any
 // IDs in exclude) in parallel for a high-confidence match to t, loads each
 // match's quality options, and delivers the matched sources on the main thread.

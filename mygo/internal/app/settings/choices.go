@@ -137,6 +137,7 @@ const (
 	DockArt
 	ShowLibraryFolders
 	DynamicBackdrop
+	AutoBestQuality
 )
 
 func (t Toggle) field(p *platform.Prefs) **bool {
@@ -149,6 +150,8 @@ func (t Toggle) field(p *platform.Prefs) **bool {
 		return &p.DynamicIsland
 	case DockArt:
 		return &p.DockArt
+	case AutoBestQuality:
+		return &p.AutoBestQuality
 	}
 	return nil
 }

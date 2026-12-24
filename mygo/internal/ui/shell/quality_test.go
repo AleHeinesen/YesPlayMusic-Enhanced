@@ -10,6 +10,7 @@ import (
 
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/navigation"
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/playback"
+	"github.com/qier222/YesPlayMusic/mygo/internal/app/settings"
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
 	"github.com/qier222/YesPlayMusic/mygo/internal/player"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/shell"
@@ -210,6 +211,7 @@ export async function qualities({ id }) {
 	qs.streams["t1:lossless"] = &model.AudioStream{URL: "https://stream.test/t1/lossless", Type: "flac", Quality: "lossless", BitRate: 960000, Size: 31457280}
 
 	w, eng := openWithOnlineQuality(t, dir, "qdyn.src", qs)
+	w.settings.Set(settings.AutoBestQuality, false)
 	w.playback.Play(playback.Songs{Tracks: []*model.Track{{
 		Source: "qdyn.src", ID: "t1", Title: "Dynamic Track", Duration: 3 * time.Minute,
 	}}}, 0)
@@ -403,6 +405,7 @@ export async function qualities() {
 	if err := w.plugins.Install(pkg); err != nil {
 		t.Fatalf("install netease: %v", err)
 	}
+	w.settings.Set(settings.AutoBestQuality, false)
 	w.settings.SetStreamQuality("kugou-lite", "standard")
 	w.step(200 * time.Millisecond)
 
@@ -506,6 +509,7 @@ export async function qualities() {
 	if err := w.plugins.Install(pkg); err != nil {
 		t.Fatalf("install netease: %v", err)
 	}
+	w.settings.Set(settings.AutoBestQuality, false)
 	w.settings.SetStreamQuality("kugou-lite", "standard")
 	w.settings.SetStreamQuality("netease", "high")
 	w.step(200 * time.Millisecond)
@@ -602,5 +606,130 @@ export async function qualities() {
 	revChoice, ok := w.settings.TrackSource("netease:186016")
 	if !ok || revChoice.Source != "kugou-lite" || revChoice.ID != "kg1" || revChoice.Quality != "viper_tape" {
 		t.Fatalf("reverse TrackSource = (%+v, %v), want kugou-lite/kg1/viper_tape", revChoice, ok)
+	}
+}
+
+func TestQualityMenuAutoBestDefaultsToHighestAcrossPlatformsAndAllowsPinAndReset(t *testing.T) {
+	writeNamedPlugin := func(id, name, manifestExtra, js string) string {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), id)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		manifest := `{"id":"` + id + `","name":"` + name + `","version":"1.0.0","main":"index.js"` + manifestExtra + `}`
+		if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "index.js"), []byte(js), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+
+	kgDir := writeNamedPlugin("kugou-lite", "酷狗音乐 Lite", `,"qualities":[
+		{"id":"standard","label":"标准 128k","shortLabel":"标准"},
+		{"id":"lossless","label":"无损 FLAC","shortLabel":"无损","default":true}
+	]`, `
+export async function search() {
+  return { tracks: [{ id: "kg1", name: "晴天", artists: [{ name: "周杰伦" }], duration: 269000 }] };
+}
+export async function stream({ id, quality }) { return { url: "https://kg.test/" + id + "/" + quality, type: "flac", quality }; }
+export async function qualities() {
+  return [
+    { id: "standard", bitRate: 128000, size: 3200000, format: "mp3" },
+    { id: "lossless", bitRate: 960000, size: 31000000, format: "flac" }
+  ];
+}
+`)
+	neDir := writeNamedPlugin("netease", "网易云音乐", `,"qualities":[
+		{"id":"lossless","label":"无损","shortLabel":"无损"},
+		{"id":"jymaster","label":"超清母带","shortLabel":"母带"}
+	]`, `
+export async function search() {
+  return { tracks: [{ id: "186016", name: "晴天", artists: [{ name: "周杰伦" }], duration: 269000 }] };
+}
+export async function stream({ id, quality }) { return { url: "https://ne.test/" + id + "/" + quality, type: "flac", quality }; }
+export async function qualities() {
+  return [
+    { id: "lossless", bitRate: 960000, size: 36000000, format: "flac" },
+    { id: "jymaster", bitRate: 2800000, size: 95000000, format: "flac" }
+  ];
+}
+`)
+
+	qs := newTestQualityStreams()
+	qs.streams["kugou-lite:kg1:lossless"] = &model.AudioStream{URL: "https://kg.test/kg1/lossless", Type: "flac", Quality: "lossless", BitRate: 960000, Size: 31000000}
+	qs.streams["netease:186016:jymaster"] = &model.AudioStream{URL: "https://ne.test/186016/jymaster", Type: "flac", Quality: "jymaster", BitRate: 2800000, Size: 95000000}
+
+	w, eng := openWithOnlineQuality(t, kgDir, "kugou-lite", qs)
+	// AutoBestQuality must default to ON.
+	if !w.settings.On(settings.AutoBestQuality) {
+		t.Fatal("expected AutoBestQuality default ON")
+	}
+	qs.delegate = func(tr *model.Track) string {
+		src, _ := w.content.PlaybackSource(tr)
+		return src
+	}
+	pkg, err := w.plugins.Installer.FromFolder(neDir)
+	if err != nil {
+		t.Fatalf("from folder netease: %v", err)
+	}
+	if err := w.plugins.Install(pkg); err != nil {
+		t.Fatalf("install netease: %v", err)
+	}
+	w.step(200 * time.Millisecond)
+
+	// Play a Kugou track; open menu -> shows 自动最高音质, pin Kugou 无损 FLAC, then reset to 自动最高音质 -> switches to NetEase 超清母带!
+	w.playback.Play(playback.Songs{Tracks: []*model.Track{{
+		Source:   "kugou-lite",
+		ID:       "kg1",
+		Title:    "晴天",
+		Artists:  []model.ArtistRef{{Name: "周杰伦"}},
+		Duration: 269 * time.Second,
+	}}}, 0)
+	w.step(300 * time.Millisecond)
+
+	name, ok := hasQualityButton(w)
+	if !ok {
+		t.Fatalf("expected quality button; texts=%q", w.Texts())
+	}
+	if err := w.Click(name); err != nil {
+		t.Fatalf("open quality menu: %v", err)
+	}
+	w.until(func() bool {
+		return w.HasText("自动最高音质") && w.HasText("无损 FLAC") && w.HasText("超清母带")
+	})
+
+	// Pinning Kugou 无损 FLAC while AutoBestQuality is ON stores a per-track override without turning AutoBestQuality off.
+	if err := w.Click("无损 FLAC"); err != nil {
+		t.Fatalf("click 无损 FLAC: %v", err)
+	}
+	w.until(func() bool { return eng.loaded == "https://kg.test/kg1/lossless" })
+	w.playback.Handle(player.Event{Kind: player.EventOpened, ID: eng.load})
+	w.step(200 * time.Millisecond)
+
+	if !w.settings.On(settings.AutoBestQuality) {
+		t.Fatal("pinning one track must keep AutoBestQuality enabled")
+	}
+	pin, ok := w.settings.TrackSource("kugou-lite:kg1")
+	if !ok || pin.Source != "kugou-lite" || pin.Quality != "lossless" {
+		t.Fatalf("pin = (%+v, %v), want kugou-lite/lossless", pin, ok)
+	}
+
+	// Clicking 自动最高音质 clears the pin and switches to NetEase 超清母带 (highest across platforms).
+	name, _ = hasQualityButton(w)
+	if err := w.Click(name); err != nil {
+		t.Fatalf("reopen quality menu: %v", err)
+	}
+	w.until(func() bool { return w.HasText("自动最高音质") })
+	if err := w.Click("自动最高音质"); err != nil {
+		t.Fatalf("click 自动最高音质: %v", err)
+	}
+	w.until(func() bool { return eng.loaded == "https://ne.test/186016/jymaster" })
+	w.playback.Handle(player.Event{Kind: player.EventOpened, ID: eng.load})
+	w.step(200 * time.Millisecond)
+
+	if _, ok := w.settings.TrackSource("kugou-lite:kg1"); ok {
+		t.Fatal("expected per-track pin cleared after clicking 自动最高音质")
 	}
 }

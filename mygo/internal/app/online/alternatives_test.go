@@ -166,3 +166,115 @@ func TestStreamsResolveTargetAndOverrideQuality(t *testing.T) {
 		t.Fatalf("Key = %q, want netease@u1/jymaster/186016", got)
 	}
 }
+
+func TestSelectBestQualityRankingRules(t *testing.T) {
+	// 1. Higher quality tier wins across platforms, ignoring unavailable tiers.
+	best, ok := SelectBestQuality([]QualityCandidate{
+		{Source: "kugou-lite", TrackID: "kg1", Option: model.QualityOption{ID: "lossless", Size: 40 << 20}},
+		{Source: "kugou-lite", TrackID: "kg1", Option: model.QualityOption{ID: "hires", Size: 80 << 20, Unavailable: true}},
+		{Source: "netease", TrackID: "ne1", Option: model.QualityOption{ID: "hires", Size: 55 << 20}},
+	}, "kugou-lite")
+	if !ok || best.Source != "netease" || best.Option.ID != "hires" {
+		t.Fatalf("tier rank: got (%+v, %v), want netease/hires", best, ok)
+	}
+
+	// 2. Equal quality tier: largest file size wins even when on the other platform.
+	best, ok = SelectBestQuality([]QualityCandidate{
+		{Source: "kugou-lite", TrackID: "kg1", Option: model.QualityOption{ID: "lossless", Size: 31 << 20}},
+		{Source: "netease", TrackID: "ne1", Option: model.QualityOption{ID: "lossless", Size: 38 << 20}},
+	}, "kugou-lite")
+	if !ok || best.Source != "netease" || best.Option.ID != "lossless" {
+		t.Fatalf("larger size: got (%+v, %v), want netease/lossless", best, ok)
+	}
+
+	// 3. Equal quality tier and equal size: current platform wins.
+	tieCandidates := []QualityCandidate{
+		{Source: "netease", TrackID: "ne1", Option: model.QualityOption{ID: "hires", Size: 64 << 20}},
+		{Source: "kugou-lite", TrackID: "kg1", Option: model.QualityOption{ID: "hires", Size: 64 << 20}},
+	}
+	bestKG, ok := SelectBestQuality(tieCandidates, "kugou-lite")
+	if !ok || bestKG.Source != "kugou-lite" {
+		t.Fatalf("tie with current kugou-lite: got (%+v, %v), want kugou-lite", bestKG, ok)
+	}
+	bestNE, ok := SelectBestQuality(tieCandidates, "netease")
+	if !ok || bestNE.Source != "netease" {
+		t.Fatalf("tie with current netease: got (%+v, %v), want netease", bestNE, ok)
+	}
+}
+
+func TestResolveBestTargetAndStreamsAutoBest(t *testing.T) {
+	makePlugin := func(id, name, manifestExtra, js string) *plugin.Source {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), id)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		manifest := `{"id":"` + id + `","name":"` + name + `","version":"1.0.0","main":"index.js"` + manifestExtra + `}`
+		if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "index.js"), []byte(js), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s, err := plugin.StartSource(dir, plugin.SourceOptions{DataRoot: t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		return s
+	}
+
+	kg := makePlugin("kugou-lite", "酷狗音乐 Lite", `,"qualities":[{"id":"lossless","label":"无损"},{"id":"hires","label":"Hi-Res"}]`, `
+export function search() { return { tracks: [{ id: "kg1", name: "晴天", artists: [{ name: "周杰伦" }], duration: 269000 }] }; }
+export function qualities({ id }) {
+  if (id === "kg_tie") return [{ id: "hires", bitRate: 1920000, size: 60000000 }];
+  return [{ id: "lossless", bitRate: 960000, size: 30000000 }, { id: "hires", bitRate: 1920000, size: 55000000 }];
+}
+export function stream({ id, quality }) { return { url: "https://kg.test/" + id + "/" + quality, type: "flac", quality }; }
+`)
+	ne := makePlugin("netease", "网易云音乐", `,"qualities":[{"id":"lossless","label":"无损"},{"id":"hires","label":"Hi-Res"}]`, `
+export function search() { return { tracks: [{ id: "ne1", name: "晴天", artists: [{ name: "周杰伦" }], duration: 269000 }] }; }
+export function qualities() { return [{ id: "hires", bitRate: 1920000, size: 60000000 }]; }
+export function stream({ id, quality }) { return { url: "https://ne.test/" + id + "/" + quality, type: "flac", quality }; }
+`)
+
+	pluginsMap := map[string]*plugin.Source{"kugou-lite": kg, "netease": ne}
+	chosen := "kugou-lite"
+	c := &Content{
+		Data:     &Data{Dir: t.TempDir()},
+		Plugin:   func(id string) *plugin.Source { return pluginsMap[id] },
+		Sources:  func() []*plugin.Source { return []*plugin.Source{kg, ne} },
+		Chosen:   func() string { return chosen },
+		AutoBest: func() bool { return true },
+		Post:     func(f func()) { f() },
+	}
+	var streamed []string
+	st := &Streams{
+		Audio:           cache.NewAudio(t.TempDir()),
+		Space:           c.Space,
+		Quality:         func(string) string { return "lossless" },
+		Delegate:        c.PlaybackSource,
+		OverrideQuality: c.PlaybackQualityOverride,
+		AutoBestEnabled: c.AutoBest,
+		ResolveBest:     c.ResolveBestTarget,
+		ClearBest:       c.ClearBestTarget,
+		Stream: func(src, id, q string) (*model.AudioStream, error) {
+			streamed = append(streamed, src+"/"+id+"/"+q)
+			return &model.AudioStream{URL: "https://media.test/" + src + "/" + id + "/" + q, Type: "flac", Quality: q}, nil
+		},
+	}
+
+	// Same tier (hires), NetEase has larger file (60MB > 55MB) -> picks NetEase.
+	trLarger := &model.Track{Source: "kugou-lite", ID: "kg1", Title: "晴天", Artists: []model.ArtistRef{{Name: "周杰伦"}}, Duration: 269 * time.Second}
+	got, err := st.Resolve(trLarger)
+	if err != nil || got.Quality != "hires" || len(streamed) != 1 || streamed[0] != "netease/ne1/hires" {
+		t.Fatalf("larger file auto-best: got=%+v err=%v streamed=%v", got, err, streamed)
+	}
+
+	// Same tier (hires) AND same size (60MB == 60MB) -> picks current platform (kugou-lite).
+	trTie := &model.Track{Source: "kugou-lite", ID: "kg_tie", Title: "晴天", Artists: []model.ArtistRef{{Name: "周杰伦"}}, Duration: 269 * time.Second}
+	gotTie, err := st.Resolve(trTie)
+	if err != nil || gotTie.Quality != "hires" || len(streamed) != 2 || streamed[1] != "kugou-lite/kg_tie/hires" {
+		t.Fatalf("tie auto-best: got=%+v err=%v streamed=%v", gotTie, err, streamed)
+	}
+}

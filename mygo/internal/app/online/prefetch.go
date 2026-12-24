@@ -195,9 +195,13 @@ func (p *Prefetch) pump() {
 
 		st, err := p.Streams.fresh(next.track)
 		if err == nil {
-			p.Streams.preload(next.key, st)
+			actualKey := p.Streams.Key(next.track)
+			p.mu.Lock()
+			p.running = actualKey
+			p.mu.Unlock()
+			p.Streams.preload(actualKey, st)
 			if cache.Cacheable(st) {
-				err = p.Streams.Audio.Cache(next.key, st)
+				err = p.Streams.Audio.Cache(actualKey, st)
 			} else {
 				failed[next.key] = true // found, and nothing to download
 			}

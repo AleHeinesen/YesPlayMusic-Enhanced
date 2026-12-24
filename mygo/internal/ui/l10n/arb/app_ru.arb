@@ -649,6 +649,8 @@
   "audioQualityLoading": "Проверка доступного качества…",
   "audioQualitySearchingSources": "Поиск других источников…",
   "audioQualityCurrentSource": "Текущий",
+  "audioQualityAutoBest": "Авто макс. качество",
+  "audioQualityAutoBestDesc": "Выбирать лучшее качество среди источников (больший размер, затем текущий источник)",
   "audioQualitySwitchFailed": "Не удалось переключить качество звука",
   "qualityStandard": "Стандартное",
   "qualityStandardShort": "SD",

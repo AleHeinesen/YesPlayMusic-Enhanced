@@ -154,6 +154,7 @@ func run() error {
 		Plugin:        source,
 		Sources:       func() []*plugin.Source { return extensions.Running() },
 		TrackOverride: prefs.TrackSource,
+		AutoBest:      func() bool { return prefs.On(settings.AutoBestQuality) },
 		Chosen:        prefs.Source,
 		Post:          post,
 		Account:       prefs.AccountID,
@@ -162,6 +163,9 @@ func run() error {
 	streams.Space = content.Space
 	streams.Delegate = content.PlaybackSource
 	streams.OverrideQuality = content.PlaybackQualityOverride
+	streams.AutoBestEnabled = content.AutoBest
+	streams.ResolveBest = content.ResolveBestTarget
+	streams.ClearBest = content.ClearBestTarget
 	ahead := &online.Prefetch{
 		Streams: streams,
 		Lyrics:  func(t *models.Track) { content.Lyrics(t) },
