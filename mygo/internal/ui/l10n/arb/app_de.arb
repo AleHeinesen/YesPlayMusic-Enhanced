@@ -7,7 +7,6 @@
   "navSearchPage": "Suche",
   "navSettings": "Einstellungen",
   "navProfile": "Profil",
-
   "actionPlay": "Wiedergabe",
   "actionPause": "Pause",
   "actionPlayAll": "Alle wiedergeben",
@@ -61,7 +60,6 @@
   "actionManagePlugins": "Plugins verwalten",
   "actionGoSearch": "Zur Suche",
   "actionLoadMore": "Mehr laden",
-
   "stateLoading": "Wird geladen…",
   "stateLoadingShort": "Laden…",
   "stateLoadFailed": "Laden fehlgeschlagen",
@@ -75,7 +73,6 @@
   "stateCopied": "Kopiert",
   "stateSaved": "Gespeichert",
   "stateSaveFailed": "Speichern fehlgeschlagen: {error}",
-
   "miniShuffleOn": "Zufallswiedergabe: Ein",
   "miniRepeatOn": "Alle wiederholen",
   "miniRepeatOne": "Einzeln wiederholen",
@@ -83,7 +80,6 @@
   "miniQueue": "Warteschlange",
   "miniOpenNowPlaying": "Aktuelle Wiedergabe öffnen",
   "miniMute": "Stummschalten",
-
   "npTitle": "Aktuelle Wiedergabe",
   "npComments": "Kommentare",
   "npSimilar": "Ähnliche Titel",
@@ -94,7 +90,6 @@
   "npFromPrefix": "Aus ",
   "npViewAlbum": "Zum Album",
   "npViewArtist": "Zum Künstler",
-
   "menuPlayNext": "Als Nächstes wiedergeben",
   "menuAddedNext": "Wird als Nächstes gespielt",
   "menuAddToQueue": "Zur Warteschlange hinzufügen",
@@ -108,7 +103,6 @@
   "menuRemoveFromPlaylist": "Aus Playlist entfernen",
   "menuRenamePlaylist": "Playlist umbenennen",
   "menuDeletePlaylist": "Playlist löschen",
-
   "shortcutGroupPlayback": "Wiedergabe",
   "shortcutGroupUi": "Oberfläche",
   "shortcutGroupMediaKeys": "Medientasten",
@@ -132,14 +126,12 @@
   "menuBarSettings": "Einstellungen…",
   "menuBarView": "Darstellung",
   "menuBarWindow": "Fenster",
-
   "swatchLilac": "Flieder",
   "swatchSky": "Himmel",
   "swatchMint": "Minze",
   "swatchSun": "Sonne",
   "swatchRose": "Rose",
   "swatchFlame": "Flamme",
-
   "settingsGeneral": "Allgemein",
   "settingsShortcuts": "Kurzbefehle",
   "settingsPlugins": "Plugins",
@@ -174,7 +166,6 @@
   "settingsDynamicIsland": "Dynamic Island",
   "settingsDynamicIslandHint": "Zeigt die aktuelle Wiedergabe an der Notch oben am Bildschirm; zum Aufklappen mit der Maus darüberfahren",
   "settingsDockArt": "Dock-Symbol während der Wiedergabe als Albumcover anzeigen",
-
   "aboutDownloadVersion": "{version} herunterladen",
   "aboutChecking": "Wird geprüft…",
   "aboutCheckUpdate": "Nach Updates suchen",
@@ -189,7 +180,6 @@
   "updaterNewVersion": "Neue Version {version} verfügbar",
   "updaterUpToDate": "Auf dem neuesten Stand",
   "updaterCheckFailed": "Update-Prüfung fehlgeschlagen",
-
   "storageClearTitle": "{size} Cache leeren?",
   "storageClearMessage": "API-, Audio- und Bild-Caches werden gelöscht\nund bei Bedarf neu geladen.",
   "storageCleared": "{size} Cache geleert",
@@ -208,7 +198,6 @@
   "storageCacheFolder": "Cache-Ordner",
   "storageChangeFolder": "Ändern",
   "storageFolderChanged": "Cache-Ordner aktualisiert",
-
   "sourceMusicSource": "Musikquelle",
   "sourceLocal": "Lokale Musik",
   "sourceLocalDesc": "Audiodateien auf diesem Computer abspielen",
@@ -234,7 +223,6 @@
   "sourceFolderUnreadable": "Nicht lesbar, übersprungen",
   "sourceCancelScan": "Scan abbrechen",
   "sourceNotFound": "Musikquelle nicht gefunden",
-
   "pluginsLoadedToast": "{count} Plugins geladen",
   "pluginFind": "Plugins suchen",
   "pluginInstallTitle": "Plugin installieren",
@@ -328,7 +316,6 @@
   "officialListenbrainzDesc": "Bei ListenBrainz oder eigenem Server scrobbeln",
   "officialDiscordDesc": "Zeigt auf Discord, was du hörst",
   "officialWebdavDesc": "Musik von WebDAV-Servern wie NAS, Nextcloud oder OpenList abspielen",
-
   "capSuggest": "Vorschläge",
   "capLyrics": "Songtexte",
   "capPlaylist": "Playlists",
@@ -343,7 +330,6 @@
   "capPlaybackStatus": "Wiedergabestatus",
   "capDislike": "Kein Interesse",
   "capTrackMenu": "Titelmenü",
-
   "mcpPortRangeError": "Port muss zwischen 1024 und 65535 liegen",
   "mcpPortUpdated": "Port auf {port} aktualisiert",
   "mcpCopiedLabel": "{label} kopiert",
@@ -371,7 +357,6 @@
   "mcpCopyStdioConfig": "Stdio-Bridge-Konfig kopieren",
   "mcpStdioConfigLabel": "Stdio-Bridge-Konfiguration",
   "mcpPortStartFailed": "Start auf Port {port} fehlgeschlagen: {error}",
-
   "tabFolders": "Ordner",
   "settingsLibraryFolders": "Ordner in der Bibliothek anzeigen",
   "libraryNoFolders": "Keine Ordner mit Musik",
@@ -398,7 +383,6 @@
   "libraryEarlier": "Älter",
   "libraryCreatedByMe": "Von mir erstellt",
   "libraryCollected": "Gespeichert",
-
   "countTracks": "{count} Titel",
   "countSongs": "{count} Titel",
   "countAlbums": "{count} Alben",
@@ -414,7 +398,6 @@
   "albumTracksTitle": "Titel",
   "albumReleasedIn": "Veröffentlicht {year}",
   "albumReleasedOn": "Veröffentlicht am {date}",
-
   "artistFollowed": "Sie folgen nun {name}",
   "artistUnfollowed": "Entfolgt",
   "artistFollowFailed": "Folgen fehlgeschlagen, später erneut versuchen",
@@ -424,7 +407,6 @@
   "artistLatestRelease": "Neueste Veröffentlichung",
   "artistHotTracks": "Beliebte Titel",
   "artistSinglesAndEps": "Singles & EPs",
-
   "playlistSearchPlaceholder": "In Playlist suchen",
   "playlistDeleteConfirmTitle": "„{name}“ löschen?",
   "playlistDeleteConfirmMessage": "Diese Playlist wird endgültig gelöscht.",
@@ -434,7 +416,6 @@
   "playlistEmpty": "Keine Titel in dieser Playlist",
   "playlistNoMatch": "Keine Treffer für „{query}“",
   "playlistTagCount": "„{tag}“ hat {count} Titel",
-
   "searchPlaceholder": "Titel, Alben, Künstler und Playlists suchen",
   "searchSuggestions": "Suchvorschläge",
   "searchUnsupported": "Dieses Plugin unterstützt keine Suche.",
@@ -452,7 +433,6 @@
   "searchAllCount": "Alle {count}",
   "searchQueueName": "Suche „{query}“",
   "searchMcpQueueName": "Suche: {query}",
-
   "commentSortHot": "Beliebt",
   "commentSortLatest": "Neueste",
   "commentWrite": "Kommentieren",
@@ -469,20 +449,17 @@
   "commentPost": "Posten",
   "commentPlaceholder": "Kommentar schreiben…",
   "commentReplyPlaceholder": "{name} antworten…",
-
   "profileLocalUnsupported": "Lokale Musik hat keine Profilseite.",
   "profileSourceUnsupported": "„{name}“ hat keine Profilseite.",
   "profileSignInHint": "Melden Sie sich bei „{name}“ an, um Ihr Profil zu sehen.",
   "profileTopArtists": "Meistgehörte Künstler",
   "profileMostPlayed": "Meistgehört",
   "profileMyPlaylists": "Meine Playlists",
-
   "signOutConfirmTitle": "Von „{name}“ abmelden?",
   "signOutConfirmMessage": "Mediathek, Playlists und Empfehlungen dieser Quelle werden ausgeblendet,\nbis Sie sich erneut anmelden.",
   "signInDialogTitle": "Bei {name} anmelden",
   "pluginUiFrom": "Von {name}",
   "signInQrFailed": "QR-Code konnte nicht erstellt werden",
-
   "remoteNeedSignIn": "Anmeldung erforderlich",
   "remoteErrorKind": "Fehler ({kind})",
   "remotePluginMissing": "Plugin {id} ist nicht geladen. Sie können es in den Einstellungen neu laden.",
@@ -491,17 +468,14 @@
   "remoteNoHome": "Dieses Plugin hat keine Startseite. Nutzen Sie die Suche.",
   "remoteNoContent": "Hier gibt es noch nichts.",
   "remotePlayAlbumFailed": "Album konnte nicht abgespielt werden, später erneut versuchen",
-
   "greetingLateNight": "Spät in der Nacht",
   "greetingMorning": "Guten Morgen",
   "greetingNoon": "Guten Tag",
   "greetingAfternoon": "Guten Nachmittag",
   "greetingEvening": "Guten Abend",
-
   "localRecentlyAdded": "Zuletzt hinzugefügt",
   "localArtistNotFound": "Künstler nicht gefunden",
   "localFileMovedOrDeleted": "Datei wurde verschoben oder gelöscht",
-
   "timeJustNow": "Gerade eben",
   "timeMinutesAgo": "vor {count} Min.",
   "timeHoursAgo": "vor {count} Std.",
@@ -514,7 +488,6 @@
   "dateYearMonth": "{month}.{year}",
   "dateMonthDay": "{day}.{month}.",
   "dateYearMonthDay": "{day}.{month}.{year}",
-
   "toastSignedInAs": "Angemeldet: {name}",
   "toastNotSignedIn": "Nicht angemeldet",
   "toastSignOutFailed": "Abmeldung fehlgeschlagen",
@@ -552,7 +525,6 @@
   "toastUnsavePlaylistFailed": "Playlist konnte nicht entfernt werden",
   "toastPlaylistSaved": "„{title}“ gespeichert",
   "toastPlaylistUnsaved": "Aus Mediathek entfernt",
-
   "pluginErrIdTaken": "id {id} ist bereits vergeben",
   "pluginErrMinAppVersion": "Erfordert YesPlayMusic {required} oder neuer (aktuell: {current})",
   "pluginErrEmptyLink": "Bitte einen Link eingeben",
@@ -666,5 +638,19 @@
   "pluginDiagnostics": "Diagnose",
   "pluginDiagnosticsEmpty": "Noch keine Diagnosen",
   "pluginDiagnosticsEmptySub": "Konsolenausgaben, Lebenszyklusereignisse und Aufrufergebnisse dieser App-Sitzung erscheinen hier",
-  "explicitContent": "Explizite Inhalte"
+  "explicitContent": "Explizite Inhalte",
+  "audioQuality": "Audioqualität",
+  "audioQualityCurrent": "Aktuell: {spec}",
+  "audioQualityFallback": "Zurückgefallen auf {quality}",
+  "audioQualityLoading": "Verfügbare Qualitäten werden geprüft…",
+  "audioQualitySwitchFailed": "Audioqualität konnte nicht gewechselt werden",
+  "qualityStandard": "Standard",
+  "qualityStandardShort": "SD",
+  "qualityStandardDesc": "128 kbps",
+  "qualityHigh": "Hoch",
+  "qualityHighShort": "HQ",
+  "qualityHighDesc": "320 kbps",
+  "qualityLossless": "Verlustfrei",
+  "qualityLosslessShort": "SQ",
+  "qualityLosslessDesc": "FLAC"
 }

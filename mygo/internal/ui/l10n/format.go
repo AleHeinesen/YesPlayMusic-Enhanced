@@ -172,6 +172,28 @@ func Bytes(n int64) string {
 	return fmt.Sprintf("%.0f MB", mb)
 }
 
+// BitRate formats an audio bit rate in bits per second as kbps, or "" when
+// unknown.
+func BitRate(bps int) string {
+	if bps <= 0 {
+		return ""
+	}
+	kbps := int(math.Round(float64(bps) / 1000))
+	if kbps <= 0 {
+		kbps = 1
+	}
+	return strconv.Itoa(kbps) + " kbps"
+}
+
+// SampleRate formats an audio sample rate in hertz as kHz using the language's
+// decimal mark, or "" when unknown.
+func SampleRate(hz int) string {
+	if hz <= 0 {
+		return ""
+	}
+	return decimal(float64(hz)/1000, false) + " kHz"
+}
+
 // dates holds what the home page's date line is made of in each language:
 // the CLDR MMMMEEEEd pattern (M month, D day, W weekday), the months, as
 // they stand in a date, and the weekdays from Sunday.

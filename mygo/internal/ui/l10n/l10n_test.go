@@ -193,3 +193,47 @@ func TestShortCountsMatchFlutter(t *testing.T) {
 		t.Errorf("zh: %q", got)
 	}
 }
+
+func TestAudioQualityFormatting(t *testing.T) {
+	defer Set("zh")
+	Set("zh")
+	if got := BitRate(320000); got != "320 kbps" {
+		t.Errorf("BitRate(320000) = %q", got)
+	}
+	if got := BitRate(0); got != "" {
+		t.Errorf("BitRate(0) = %q", got)
+	}
+	if got := SampleRate(96000); got != "96 kHz" {
+		t.Errorf("SampleRate(96000) = %q", got)
+	}
+	if got := SampleRate(44100); got != "44.1 kHz" {
+		t.Errorf("zh SampleRate(44100) = %q", got)
+	}
+	if got := SampleRate(0); got != "" {
+		t.Errorf("SampleRate(0) = %q", got)
+	}
+	if got := AudioQuality(); got != "音质" {
+		t.Errorf("zh AudioQuality = %q", got)
+	}
+	if got := AudioQualityFallback("FLAC"); !strings.Contains(got, "FLAC") {
+		t.Errorf("zh AudioQualityFallback = %q", got)
+	}
+
+	Set("de")
+	if got := SampleRate(44100); got != "44,1 kHz" {
+		t.Errorf("de SampleRate(44100) = %q", got)
+	}
+
+	Set("zh_Hant")
+	if got := AudioQuality(); got != "音質" {
+		t.Errorf("zh_Hant AudioQuality = %q", got)
+	}
+
+	Set("en")
+	if got := AudioQuality(); got != "Audio Quality" {
+		t.Errorf("en AudioQuality = %q", got)
+	}
+	if got := AudioQualityFallback("FLAC"); got != "Fell back to FLAC" {
+		t.Errorf("en AudioQualityFallback = %q", got)
+	}
+}

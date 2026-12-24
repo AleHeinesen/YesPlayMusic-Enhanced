@@ -297,3 +297,20 @@ func LyricDisplayContent() string  { return t("lyricDisplayContent") }
 func LyricOriginalOnly() string    { return t("lyricOriginalOnly") }
 func LyricBoth() string            { return t("lyricBoth") }
 func LyricTranslationOnly() string { return t("lyricTranslationOnly") }
+
+func AudioQuality() string                   { return t("audioQuality") }
+func AudioQualityCurrent(spec string) string { return f("audioQualityCurrent", "spec", spec) }
+func AudioQualityFallback(quality string) string {
+	return f("audioQualityFallback", "quality", quality)
+}
+func AudioQualityLoading() string      { return t("audioQualityLoading") }
+func AudioQualitySwitchFailed() string { return t("audioQualitySwitchFailed") }
+func QualityStandard() string          { return t("qualityStandard") }
+func QualityStandardShort() string     { return t("qualityStandardShort") }
+func QualityStandardDesc() string      { return t("qualityStandardDesc") }
+func QualityHigh() string              { return t("qualityHigh") }
+func QualityHighShort() string         { return t("qualityHighShort") }
+func QualityHighDesc() string          { return t("qualityHighDesc") }
+func QualityLossless() string          { return t("qualityLossless") }
+func QualityLosslessShort() string     { return t("qualityLosslessShort") }
+func QualityLosslessDesc() string      { return t("qualityLosslessDesc") }
