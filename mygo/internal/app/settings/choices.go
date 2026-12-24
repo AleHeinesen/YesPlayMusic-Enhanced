@@ -253,6 +253,50 @@ func (s *Settings) SetStreamQuality(source, quality string) {
 	})
 }
 
+// TrackSource returns a saved per-track alternate source and quality choice.
+func (s *Settings) TrackSource(trackKey string) (model.TrackSourceChoice, bool) {
+	if trackKey == "" {
+		return model.TrackSourceChoice{}, false
+	}
+	c := s.read(func(p *platform.Prefs) any { return p.TrackSources[trackKey] }).(model.TrackSourceChoice)
+	if c.Source == "" || c.Source == model.SourceLocal || c.ID == "" || !model.ValidQualityID(c.Quality) {
+		return model.TrackSourceChoice{}, false
+	}
+	return c, true
+}
+
+// SetTrackSource persists a per-track alternate source and quality choice, or
+// clears it when invalid/empty.
+func (s *Settings) SetTrackSource(trackKey string, choice model.TrackSourceChoice) {
+	if trackKey == "" {
+		return
+	}
+	valid := choice.Source != "" && choice.Source != model.SourceLocal && choice.ID != "" && model.ValidQualityID(choice.Quality)
+	if cur, ok := s.TrackSource(trackKey); (!valid && !ok) || (valid && ok && cur == choice) {
+		return
+	}
+	s.change(func(p *platform.Prefs) {
+		all := maps.Clone(p.TrackSources)
+		if !valid {
+			delete(all, trackKey)
+			if len(all) == 0 {
+				all = nil
+			}
+		} else {
+			if all == nil {
+				all = map[string]model.TrackSourceChoice{}
+			}
+			all[trackKey] = choice
+		}
+		p.TrackSources = all
+	})
+}
+
+// ClearTrackSource removes any saved per-track alternate source choice.
+func (s *Settings) ClearTrackSource(trackKey string) {
+	s.SetTrackSource(trackKey, model.TrackSourceChoice{})
+}
+
 // ResolveQuality returns the effective quality ID for a source given a saved
 // preference and the source's declared manifest qualities (if any).
 func ResolveQuality(saved string, declared []model.QualityOption) string {

@@ -643,6 +643,8 @@
   "audioQualityCurrent": "Reproduzindo: {spec}",
   "audioQualityFallback": "Alternado para {quality}",
   "audioQualityLoading": "Verificando qualidades disponíveis…",
+  "audioQualitySearchingSources": "Buscando outras fontes…",
+  "audioQualityCurrentSource": "Atual",
   "audioQualitySwitchFailed": "Não foi possível alterar a qualidade de áudio",
   "qualityStandard": "Padrão",
   "qualityStandardShort": "SD",

@@ -643,6 +643,8 @@
   "audioQualityCurrent": "재생 중: {spec}",
   "audioQualityFallback": "{quality}(으)로 대체됨",
   "audioQualityLoading": "사용 가능한 음질 확인 중…",
+  "audioQualitySearchingSources": "다른 음원 찾는 중…",
+  "audioQualityCurrentSource": "현재 음원",
   "audioQualitySwitchFailed": "음질을 전환하지 못했습니다",
   "qualityStandard": "표준",
   "qualityStandardShort": "표준",

@@ -643,6 +643,8 @@
   "audioQualityCurrent": "再生中：{spec}",
   "audioQualityFallback": "{quality} にフォールバックしました",
   "audioQualityLoading": "利用可能な音質を確認中…",
+  "audioQualitySearchingSources": "他の音源を検索中…",
+  "audioQualityCurrentSource": "現在の音源",
   "audioQualitySwitchFailed": "音質を切り替えられませんでした",
   "qualityStandard": "標準",
   "qualityStandardShort": "標準",

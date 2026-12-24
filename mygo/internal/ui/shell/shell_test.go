@@ -187,12 +187,19 @@ func launch(t *testing.T, src playlists.Source, changes ...func(*shell.App)) *wi
 		},
 	})
 	t.Cleanup(w.plugins.Close)
-	w.content = &online.Content{Data: &online.Data{Dir: contentDir}, Plugin: w.plugins.Plugin, Chosen: w.plugins.Chosen, Post: w.post}
+	w.content = &online.Content{
+		Data:    &online.Data{Dir: contentDir},
+		Plugin:  w.plugins.Plugin,
+		Sources: w.plugins.Running,
+		Chosen:  w.plugins.Chosen,
+		Post:    w.post,
+	}
 	w.content.Account = func(source string) string { return w.accounts[source] }
 	w.likes = likes.New()
 	w.playlists = playlistsOf(w, src)
 	w.prefs = platform.NewPrefsFile(t.TempDir())
 	w.settings = settings.NewLive(settings.New(w.prefs))
+	w.content.TrackOverride = w.settings.Settings.TrackSource
 	t.Cleanup(w.settings.Flush) // or it is written as its folder goes
 	w.settings.OnLang = append(w.settings.OnLang, l10n.Set)
 	t.Cleanup(func() { l10n.Set("zh") })

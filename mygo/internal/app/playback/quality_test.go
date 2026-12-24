@@ -28,6 +28,37 @@ func (q *qualityStreams) PlaybackSource(t *model.Track) string {
 	return t.Source
 }
 
+func (q *qualityStreams) PreferredQuality(t *model.Track) string {
+	return q.QualityOf(q.PlaybackSource(t))
+}
+
+func (q *qualityStreams) ResolveTarget(source, id, quality string) (*model.AudioStream, error) {
+	q.mu.Lock()
+	gate := q.gates[source+":"+quality]
+	if gate == nil {
+		gate = q.gates[quality]
+	}
+	err := q.failQ[source+":"+quality]
+	if err == nil {
+		err = q.failQ[quality]
+	}
+	st := q.streams[source+":"+id+":"+quality]
+	if st == nil {
+		st = q.streams[id+":"+quality]
+	}
+	q.mu.Unlock()
+	if gate != nil {
+		<-gate
+	}
+	if err != nil {
+		return nil, err
+	}
+	if st != nil {
+		return st, nil
+	}
+	return &model.AudioStream{URL: "stream://" + source + "/" + id + "/" + quality, Type: "flac", Quality: quality, BitRate: 960000}, nil
+}
+
 func newQualityStreams() *qualityStreams {
 	return &qualityStreams{
 		curQ:    "high",
@@ -539,5 +570,47 @@ func TestSwitchQualityFollowsDelegatedPlaybackSource(t *testing.T) {
 	qb.Handle(player.Event{Kind: player.EventOpened, ID: qb.engine.loaded})
 	if gotErr != nil || committed != 1 || got.TrackKey != "kugou-lite:kg1" || got.Quality != "jymaster" {
 		t.Fatalf("got=%+v err=%v committed=%d", got, gotErr, committed)
+	}
+}
+
+func TestSwitchTrackQualityCrossSourceAndRollback(t *testing.T) {
+	qb := startQuality(t)
+	qb.qs.ready["kg1"] = &model.AudioStream{URL: "stream://kugou-lite/kg1/high", Type: "mp3", Quality: "high", BitRate: 320000}
+	qb.qs.streams["netease:186016:jymaster"] = &model.AudioStream{URL: "stream://netease/186016/jymaster", Type: "flac", Quality: "jymaster", BitRate: 2800000}
+	tr := &model.Track{Source: "kugou-lite", ID: "kg1", Title: "晴天"}
+	qb.Play(Songs{Tracks: []*model.Track{tr}}, 0)
+	qb.Handle(player.Event{Kind: player.EventDuration, ID: qb.engine.loaded, Time: 4 * time.Minute})
+	qb.Handle(player.Event{Kind: player.EventPosition, ID: qb.engine.loaded, Time: 35 * time.Second})
+	qb.engine.calls = nil
+
+	// Cross-source switch succeeds and reports StreamInfo.Source == "netease".
+	committed := 0
+	var got StreamInfo
+	var gotErr error
+	qb.SwitchTrackQuality(tr.Key(), "netease", "186016", "jymaster", func() { committed++ }, func(info StreamInfo, err error) {
+		got, gotErr = info, err
+	})
+	qb.drain()
+	if !slices.Contains(qb.engine.calls, "load stream://netease/186016/jymaster") ||
+		!slices.Contains(qb.engine.calls, "from 35s, paused false") {
+		t.Fatalf("expected cross-source reload at 35s, got %v", qb.engine.calls)
+	}
+	qb.Handle(player.Event{Kind: player.EventOpened, ID: qb.engine.loaded})
+	if gotErr != nil || committed != 1 || got.Source != "netease" || got.Quality != "jymaster" {
+		t.Fatalf("got=%+v err=%v committed=%d", got, gotErr, committed)
+	}
+
+	// Failed cross-source switch back rolls back to netease without committing.
+	qb.engine.calls = nil
+	qb.SwitchTrackQuality(tr.Key(), "kugou-lite", "kg1", "dolby", func() { committed++ }, func(info StreamInfo, err error) {
+		got, gotErr = info, err
+	})
+	qb.drain()
+	qb.Handle(player.Event{Kind: player.EventFailed, ID: qb.engine.loaded, Err: errors.New("codec failed")})
+	if gotErr == nil || committed != 1 {
+		t.Fatalf("expected rollback without commit: err=%v committed=%d", gotErr, committed)
+	}
+	if cur := qb.Stream().Peek(); cur.Source != "netease" || cur.Quality != "jymaster" {
+		t.Fatalf("stream after rollback = %+v", cur)
 	}
 }

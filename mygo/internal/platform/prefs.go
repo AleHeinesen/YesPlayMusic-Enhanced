@@ -25,6 +25,9 @@ type Prefs struct {
 	AccountIDs map[string]string `json:"accountIds,omitempty"`
 	// StreamQualities is the user's preferred audio quality ID per plugin source.
 	StreamQualities map[string]string `json:"streamQualities,omitempty"`
+	// TrackSources remembers per-track alternate source and quality choices,
+	// keyed by Track.Key() ("<source>:<id>").
+	TrackSources map[string]model.TrackSourceChoice `json:"trackSources,omitempty"`
 	// Lang is the language code of the interface, "system" or empty to
 	// follow the system's.
 	Lang string `json:"lang,omitempty"`

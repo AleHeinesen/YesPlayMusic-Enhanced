@@ -643,6 +643,8 @@
   "audioQualityCurrent": "目前：{spec}",
   "audioQualityFallback": "已降級至 {quality}",
   "audioQualityLoading": "正在取得可用音質…",
+  "audioQualitySearchingSources": "正在尋找其他音源…",
+  "audioQualityCurrentSource": "目前來源",
   "audioQualitySwitchFailed": "無法切換音質",
   "qualityStandard": "標準",
   "qualityStandardShort": "標準",

@@ -13,6 +13,7 @@ import (
 // It is zero for local tracks or when the queue is empty.
 type StreamInfo struct {
 	TrackKey  string
+	Source    string // plugin source ID that supplied this stream
 	Requested string
 	Quality   string
 	Type      string
@@ -30,9 +31,17 @@ type QualityStreams interface {
 
 // DelegatingStreams is an optional extension of Streams that reports which
 // source plugin actually resolves playback for a track (e.g., cross-source
-// fallback).
+// fallback or per-track override).
 type DelegatingStreams interface {
 	PlaybackSource(t *model.Track) string
+}
+
+// TargetStreams is an optional extension of Streams for resolving an explicit
+// plugin source, track ID, and quality without mutating saved preferences
+// before playback opens.
+type TargetStreams interface {
+	ResolveTarget(source, id, quality string) (*model.AudioStream, error)
+	PreferredQuality(t *model.Track) string
 }
 
 func (p *Playback) playbackSource(t *model.Track) string {
@@ -45,6 +54,17 @@ func (p *Playback) playbackSource(t *model.Track) string {
 		}
 	}
 	return t.Source
+}
+
+func (p *Playback) requestedQualityFor(t *model.Track) string {
+	if t != nil {
+		if ts, ok := p.streams.(TargetStreams); ok {
+			if q := ts.PreferredQuality(t); q != "" {
+				return q
+			}
+		}
+	}
+	return p.requestedQuality(p.playbackSource(t))
 }
 
 type pendingSwitch struct {
@@ -70,12 +90,16 @@ func (p *Playback) requestedQuality(source string) string {
 	return "high"
 }
 
-func streamInfoOf(t *model.Track, requested string, st *model.AudioStream) StreamInfo {
+func streamInfoOf(t *model.Track, source, requested string, st *model.AudioStream) StreamInfo {
 	if t == nil || !online(t) || st == nil {
 		return StreamInfo{}
 	}
+	if source == "" {
+		source = t.Source
+	}
 	return StreamInfo{
 		TrackKey:  t.Key(),
+		Source:    source,
 		Requested: requested,
 		Quality:   st.Quality,
 		Type:      st.Type,
@@ -89,10 +113,11 @@ func (p *Playback) cancelSwitch() {
 	p.switching = nil
 }
 
-// SwitchQuality switches source to quality. When an online track from source
-// is currently loaded, the existing audio keeps playing while the new stream
-// resolves and only swaps once ready, committing on player.EventOpened and
-// rolling back to the previous working stream if opening fails.
+// SwitchQuality switches source to quality. When an online track whose active
+// playback source is source is currently loaded, the existing audio keeps
+// playing while the new stream resolves and only swaps once ready, committing
+// on player.EventOpened and rolling back to the previous working stream if
+// opening fails.
 func (p *Playback) SwitchQuality(source, quality string, commit func(), onResult func(StreamInfo, error)) {
 	finish := func(info StreamInfo, err error) {
 		if onResult != nil {
@@ -113,6 +138,42 @@ func (p *Playback) SwitchQuality(source, quality string, commit func(), onResult
 		finish(StreamInfo{}, nil)
 		return
 	}
+	p.switchStream(t, source, "", quality, commit, onResult)
+}
+
+// SwitchTrackQuality switches the currently playing track matching trackKey to
+// play (source, trackID, quality) seamlessly, committing on player.EventOpened
+// and rolling back if resolution or opening fails. When trackKey is not
+// currently loaded, commit runs immediately.
+func (p *Playback) SwitchTrackQuality(trackKey, source, trackID, quality string, commit func(), onResult func(StreamInfo, error)) {
+	finish := func(info StreamInfo, err error) {
+		if onResult != nil {
+			onResult(info, err)
+		}
+	}
+	doCommit := func() {
+		if commit != nil {
+			commit()
+		}
+	}
+	t := p.current.Peek()
+	if t == nil || !online(t) || t.Key() != trackKey || !p.loaded || p.streams == nil {
+		doCommit()
+		if t != nil && online(t) && t.Key() == trackKey && !p.loaded {
+			p.stream.Set(StreamInfo{})
+		}
+		finish(StreamInfo{}, nil)
+		return
+	}
+	p.switchStream(t, source, trackID, quality, commit, onResult)
+}
+
+func (p *Playback) switchStream(t *model.Track, source, trackID, quality string, commit func(), onResult func(StreamInfo, error)) {
+	finish := func(info StreamInfo, err error) {
+		if onResult != nil {
+			onResult(info, err)
+		}
+	}
 	p.switchGen++
 	gen := p.switchGen
 	entryID := p.queue.current().ID
@@ -122,6 +183,11 @@ func (p *Playback) SwitchQuality(source, quality string, commit func(), onResult
 	p.stream.Set(marked)
 
 	resolve := func() (*model.AudioStream, error) {
+		if trackID != "" {
+			if ts, ok := p.streams.(TargetStreams); ok {
+				return ts.ResolveTarget(source, trackID, quality)
+			}
+		}
 		if qs, ok := p.streams.(QualityStreams); ok {
 			return qs.ResolveQuality(t, quality)
 		}
@@ -160,7 +226,7 @@ func (p *Playback) SwitchQuality(source, quality string, commit func(), onResult
 				Gain:      p.gainOf(),
 				Resume:    false,
 			}
-			nextInfo := streamInfoOf(t, quality, st)
+			nextInfo := streamInfoOf(t, source, quality, st)
 			p.switching = &pendingSwitch{
 				gen:        gen,
 				fileID:     f.ID,

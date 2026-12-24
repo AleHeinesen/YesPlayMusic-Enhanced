@@ -643,6 +643,8 @@
   "audioQualityCurrent": "Diputar: {spec}",
   "audioQualityFallback": "Dialihkan ke {quality}",
   "audioQualityLoading": "Memeriksa kualitas tersedia…",
+  "audioQualitySearchingSources": "Mencari sumber lain…",
+  "audioQualityCurrentSource": "Saat ini",
   "audioQualitySwitchFailed": "Gagal mengganti kualitas audio",
   "qualityStandard": "Standar",
   "qualityStandardShort": "SD",

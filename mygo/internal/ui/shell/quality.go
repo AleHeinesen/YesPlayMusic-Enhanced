@@ -1,11 +1,13 @@
 package shell
 
 import (
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/qier222/YesPlayMusic/mygo/internal/app/online"
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/playback"
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/settings"
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
@@ -14,16 +16,20 @@ import (
 )
 
 // QualityController coordinates audio quality options, per-track dynamic
-// loading, and mid-track switching across the player bar, Now Playing, and
-// General Settings.
+// loading, on-demand cross-source discovery, and mid-track switching across
+// the player bar, Now Playing, and General Settings.
 type QualityController struct {
 	app   App
 	toast func(string)
 
-	trackKey *ui.Signal[string]
-	options  *ui.Signal[[]model.QualityOption]
-	loading  *ui.Signal[bool]
-	fetched  string // track key whose dynamic query was already started
+	trackKey    *ui.Signal[string]
+	sourceOpts  *ui.Signal[map[string][]model.QualityOption]
+	loading     *ui.Signal[bool]
+	alts        *ui.Signal[[]online.AlternativeSource]
+	loadingAlts *ui.Signal[bool]
+
+	fetched     string // lang|baseSrc|activeSrc|activeID|trackKey
+	altsFetched string // lang|runningIDs|exclude|trackKey
 }
 
 func newQualityController(app App, toast func(string)) *QualityController {
@@ -31,8 +37,16 @@ func newQualityController(app App, toast func(string)) *QualityController {
 		app:      app,
 		toast:    toast,
 		trackKey: ui.NewSignal(""),
-		options:  ui.NewSignalFunc([]model.QualityOption(nil), slices.Equal),
-		loading:  ui.NewSignal(false),
+		sourceOpts: ui.NewSignalFunc(map[string][]model.QualityOption(nil), func(a, b map[string][]model.QualityOption) bool {
+			return maps.EqualFunc(a, b, slices.Equal)
+		}),
+		loading: ui.NewSignal(false),
+		alts: ui.NewSignalFunc([]online.AlternativeSource(nil), func(a, b []online.AlternativeSource) bool {
+			return slices.EqualFunc(a, b, func(x, y online.AlternativeSource) bool {
+				return x.Source == y.Source && x.SourceName == y.SourceName && x.TrackID == y.TrackID && slices.Equal(x.Options, y.Options)
+			})
+		}),
+		loadingAlts: ui.NewSignal(false),
 	}
 }
 
@@ -57,6 +71,13 @@ func (q *QualityController) SourceOptions(source string) []model.QualityOption {
 	return standardQualities()
 }
 
+func (q *QualityController) sourceName(source string) string {
+	if q.app.Content != nil {
+		return q.app.Content.SourceName(source)
+	}
+	return source
+}
+
 // Preferred returns the effective preferred quality ID for source.
 func (q *QualityController) Preferred(source string) string {
 	var declared []model.QualityOption
@@ -70,69 +91,170 @@ func (q *QualityController) Preferred(source string) string {
 	return settings.ResolveQuality(saved, declared)
 }
 
-// Reset drops cached dynamic options (e.g., when accounts or plugin caches
-// change).
+// Reset drops cached dynamic options and discovered alternative sources (e.g.,
+// when accounts or plugin caches change).
 func (q *QualityController) Reset() {
 	q.fetched = ""
+	q.altsFetched = ""
 	q.trackKey.Set("")
-	q.options.Set(nil)
+	q.sourceOpts.Set(nil)
 	q.loading.Set(false)
+	q.alts.Set(nil)
+	q.loadingAlts.Set(false)
+}
+
+func (q *QualityController) basePlaybackSource(t *model.Track) (source, id string) {
+	if t == nil {
+		return "", ""
+	}
+	if q.app.Content != nil {
+		return q.app.Content.BasePlaybackSource(t)
+	}
+	return t.Source, t.ID
+}
+
+func (q *QualityController) playbackTarget(t *model.Track) (source, id, overrideQ string) {
+	if t == nil {
+		return "", "", ""
+	}
+	if q.app.Content != nil {
+		return q.app.Content.PlaybackTarget(t)
+	}
+	return t.Source, t.ID, ""
 }
 
 // playbackSource returns the source plugin ID that handles qualities and
-// streaming for t (following t.Fallback when its target plugin is running).
+// streaming for t (following any saved override or t.Fallback when running).
 func (q *QualityController) playbackSource(t *model.Track) string {
-	if t == nil {
-		return ""
-	}
-	if q.app.Content != nil {
-		if src, _ := q.app.Content.PlaybackSource(t); src != "" {
-			return src
-		}
-	}
-	return t.Source
+	src, _, _ := q.playbackTarget(t)
+	return src
 }
 
-// EnsureLoaded fetches per-track qualities for t if not already loaded in the
-// current UI language and active playback source.
+// EnsureLoaded fetches per-track qualities for t's base source (and any active
+// per-track override source) if not already loaded in the current UI language.
 func (q *QualityController) EnsureLoaded(t *model.Track) {
 	if t == nil || !t.FromPlugin() {
 		q.Reset()
 		return
 	}
 	key := t.Key()
-	src := q.playbackSource(t)
-	fetchKey := l10n.Current() + "|" + src + "|" + key
+	baseSrc, baseID := q.basePlaybackSource(t)
+	activeSrc, activeID, _ := q.playbackTarget(t)
+	fetchKey := l10n.Current() + "|" + baseSrc + "|" + activeSrc + "|" + activeID + "|" + key
 	if q.fetched == fetchKey {
 		return
 	}
+	if q.trackKey.Peek() != key {
+		q.altsFetched = ""
+		q.alts.Set(nil)
+		q.loadingAlts.Set(false)
+	}
 	q.fetched = fetchKey
 	q.trackKey.Set(key)
-	q.options.Set(nil)
-	if q.app.Content == nil || !q.app.Content.SourceCan(src, "qualities") {
+	q.sourceOpts.Set(nil)
+
+	type target struct{ src, id string }
+	var targets []target
+	if q.app.Content != nil && q.app.Content.SourceCan(baseSrc, "qualities") {
+		targets = append(targets, target{baseSrc, baseID})
+	}
+	if activeSrc != baseSrc && q.app.Content != nil && q.app.Content.SourceCan(activeSrc, "qualities") {
+		targets = append(targets, target{activeSrc, activeID})
+	}
+	if len(targets) == 0 {
 		q.loading.Set(false)
 		return
 	}
 	q.loading.Set(true)
-	q.app.Content.TrackQualities(t, func(opts []model.QualityOption, err error) {
-		if q.fetched != fetchKey {
+	remaining := len(targets)
+	hadErr := false
+	for _, tg := range targets {
+		src, tid := tg.src, tg.id
+		q.app.Content.QualitiesFor(src, tid, func(opts []model.QualityOption, err error) {
+			if q.fetched != fetchKey {
+				return
+			}
+			if err != nil {
+				hadErr = true
+			} else if len(opts) > 0 {
+				next := maps.Clone(q.sourceOpts.Peek())
+				if next == nil {
+					next = map[string][]model.QualityOption{}
+				}
+				next[src] = opts
+				q.sourceOpts.Set(next)
+			}
+			remaining--
+			if remaining == 0 {
+				q.loading.Set(false)
+				if hadErr {
+					// Allow reopening the menu to retry after a transient error.
+					q.fetched = ""
+				}
+			}
+		})
+	}
+}
+
+// EnsureAlternatives searches other enabled music source plugins on demand
+// when the user opens the quality menu.
+func (q *QualityController) EnsureAlternatives(t *model.Track) {
+	if t == nil || !t.FromPlugin() || q.app.Content == nil || q.app.Content.Sources == nil {
+		return
+	}
+	baseSrc, _ := q.basePlaybackSource(t)
+	activeSrc, _, _ := q.playbackTarget(t)
+	exclude := []string{baseSrc}
+	if t.Source != "" && !slices.Contains(exclude, t.Source) {
+		exclude = append(exclude, t.Source)
+	}
+	if activeSrc != "" && !slices.Contains(exclude, activeSrc) {
+		exclude = append(exclude, activeSrc)
+	}
+	slices.Sort(exclude)
+
+	var running []string
+	hasCandidate := false
+	for _, s := range q.app.Content.Sources() {
+		if s == nil {
+			continue
+		}
+		running = append(running, s.ID())
+		if !slices.Contains(exclude, s.ID()) && q.app.Content.SourceCan(s.ID(), "search") && q.app.Content.SourceCan(s.ID(), "stream") {
+			hasCandidate = true
+		}
+	}
+	slices.Sort(running)
+	altKey := l10n.Current() + "|" + strings.Join(running, ",") + "|" + strings.Join(exclude, ",") + "|" + t.Key()
+	if !hasCandidate {
+		q.altsFetched = altKey
+		q.alts.Set(nil)
+		q.loadingAlts.Set(false)
+		return
+	}
+	if q.altsFetched == altKey {
+		return
+	}
+	q.altsFetched = altKey
+	q.loadingAlts.Set(true)
+	q.app.Content.AlternativeQualities(t, exclude, func(alts []online.AlternativeSource, err error) {
+		if q.altsFetched != altKey {
 			return
 		}
-		q.loading.Set(false)
+		q.loadingAlts.Set(false)
+		q.alts.Set(alts)
 		if err != nil {
-			// Allow reopening the menu to retry after a transient error.
-			q.fetched = ""
-			return
-		}
-		if len(opts) > 0 {
-			q.options.Set(opts)
+			// Allow reopening to retry failed plugins (succeeded ones stay cached in Content.Data).
+			q.altsFetched = ""
 		}
 	})
 }
 
 // Open is called when the quality menu opens.
 func (q *QualityController) Open() {
-	q.EnsureLoaded(q.app.Playback.Current().Peek())
+	t := q.app.Playback.Current().Peek()
+	q.EnsureLoaded(t)
+	q.EnsureAlternatives(t)
 }
 
 // State builds the reactive state for the quality button and popover menu.
@@ -141,99 +263,264 @@ func (q *QualityController) State() widget.QualityMenuState {
 	if t == nil || !t.FromPlugin() {
 		return widget.QualityMenuState{}
 	}
-	// Subscribe to plugin/content revisions so manifest qualities stay fresh.
+	// Subscribe to plugin, content, and settings revisions so options and
+	// per-track overrides stay fresh.
 	if q.app.Plugins != nil {
 		q.app.Plugins.Watch()
 	}
 	if q.app.Content != nil {
 		q.app.Content.Revision().Get()
 	}
-	src := q.playbackSource(t)
-	opts := q.SourceOptions(src)
-	if q.trackKey.Get() == t.Key() {
-		if dyn := q.options.Get(); len(dyn) > 0 {
-			opts = dyn
+	if q.app.Settings != nil {
+		q.app.Settings.TrackSource(t.Key())
+	}
+
+	baseSrc, baseID := q.basePlaybackSource(t)
+	activeSrc, activeID, overrideQ := q.playbackTarget(t)
+
+	sameTrack := q.trackKey.Get() == t.Key()
+	var dynBySrc map[string][]model.QualityOption
+	if sameTrack {
+		dynBySrc = q.sourceOpts.Get()
+	}
+	optsFor := func(src string) []model.QualityOption {
+		if dyn := dynBySrc[src]; len(dyn) > 0 {
+			return dyn
+		}
+		return q.SourceOptions(src)
+	}
+
+	sections := []widget.QualitySection{{
+		Source:     baseSrc,
+		SourceName: q.sourceName(baseSrc),
+		TrackID:    baseID,
+		Primary:    true,
+		Options:    optsFor(baseSrc),
+	}}
+	seen := map[string]bool{baseSrc: true}
+	if activeSrc != "" && !seen[activeSrc] {
+		seen[activeSrc] = true
+		sections = append(sections, widget.QualitySection{
+			Source:     activeSrc,
+			SourceName: q.sourceName(activeSrc),
+			TrackID:    activeID,
+			Primary:    false,
+			Options:    optsFor(activeSrc),
+		})
+	}
+	if sameTrack {
+		for _, alt := range q.alts.Get() {
+			if alt.Source == "" || seen[alt.Source] {
+				continue
+			}
+			seen[alt.Source] = true
+			opts := alt.Options
+			if len(opts) == 0 {
+				opts = q.SourceOptions(alt.Source)
+			}
+			name := alt.SourceName
+			if name == "" {
+				name = q.sourceName(alt.Source)
+			}
+			sections = append(sections, widget.QualitySection{
+				Source:     alt.Source,
+				SourceName: name,
+				TrackID:    alt.TrackID,
+				Primary:    false,
+				Options:    opts,
+			})
 		}
 	}
-	preferred := q.Preferred(src)
+
+	preferred := overrideQ
+	if preferred == "" {
+		preferred = q.Preferred(activeSrc)
+	}
 	info := q.app.Playback.Stream().Get()
+	actualSource := ""
 	actual := ""
 	requested := preferred
 	if info.TrackKey == t.Key() {
+		actualSource = info.Source
+		if actualSource == "" {
+			actualSource = activeSrc
+		}
 		actual = info.Quality
 		if info.Requested != "" {
 			requested = info.Requested
 		}
 	}
-	// Pick display option: actual delivered tier when recognized, else preferred.
+
+	sectionOpts := func(src string) []model.QualityOption {
+		for _, sec := range sections {
+			if sec.Source == src {
+				return sec.Options
+			}
+		}
+		return q.SourceOptions(src)
+	}
+
+	// Pick display source and option: actual delivered tier when recognized,
+	// else active source's preferred tier.
+	displaySource := activeSrc
 	displayID := preferred
-	if actual != "" {
-		if _, ok := findQuality(opts, actual); ok {
+	if actual != "" && actualSource != "" {
+		if _, ok := findQuality(sectionOpts(actualSource), actual); ok {
+			displaySource = actualSource
 			displayID = actual
 		}
 	}
 	shortLabel, fullLabel := displayID, displayID
-	if opt, ok := findQuality(opts, displayID); ok {
+	if opt, ok := findQuality(sectionOpts(displaySource), displayID); ok {
 		shortLabel = opt.ShortLabel
 		if shortLabel == "" {
 			shortLabel = opt.Label
 		}
 		fullLabel = opt.Label
 	}
+	displaySourceName := q.sourceName(displaySource)
+	alternateSource := displaySource != "" && displaySource != t.Source
+
 	spec := formatStreamSpec(info, t.Key())
+	if displaySourceName != "" {
+		if spec != "" {
+			spec = displaySourceName + " · " + spec
+		} else if alternateSource {
+			spec = displaySourceName
+		}
+	}
 	tip := l10n.AudioQuality() + " · " + fullLabel
+	if displaySourceName != "" {
+		tip = l10n.AudioQuality() + " · " + displaySourceName + " · " + fullLabel
+	}
 	if info.TrackKey == t.Key() {
 		if br := l10n.BitRate(info.BitRate); br != "" {
 			tip += " · " + br
 		}
 	}
 	fallbackLabel := ""
-	if actual != "" && requested != "" && actual != requested {
-		if opt, ok := findQuality(opts, actual); ok {
+	if actual != "" && requested != "" && actualSource == activeSrc && actual != requested {
+		if opt, ok := findQuality(sectionOpts(actualSource), actual); ok {
 			fallbackLabel = opt.Label
 		} else {
 			fallbackLabel = actual
 		}
 	}
 	return widget.QualityMenuState{
-		ShortLabel:    shortLabel,
-		Tooltip:       tip,
-		Preferred:     preferred,
-		Actual:        actual,
-		Spec:          spec,
-		FallbackLabel: fallbackLabel,
-		Loading:       q.loading.Get(),
-		Switching:     info.TrackKey == t.Key() && info.Switching,
-		Options:       opts,
+		ShortLabel:      shortLabel,
+		AlternateSource: alternateSource,
+		ActiveSource:    activeSrc,
+		Tooltip:         tip,
+		Preferred:       preferred,
+		ActualSource:    actualSource,
+		Actual:          actual,
+		Spec:            spec,
+		FallbackLabel:   fallbackLabel,
+		Loading:         q.loading.Get(),
+		LoadingOthers:   q.loadingAlts.Get(),
+		Switching:       info.TrackKey == t.Key() && info.Switching,
+		Sections:        sections,
 	}
 }
 
-// SelectCurrent switches quality for the currently playing online track.
-func (q *QualityController) SelectCurrent(id string) {
+// SelectCurrent switches quality (and optionally playback source) for the
+// currently playing online track. Choosing the track's base source clears any
+// per-track cross-source override and updates that source's default quality;
+// choosing an alternate source persists a per-track override without changing
+// either source's global preferred quality.
+func (q *QualityController) SelectCurrent(source, trackID, qualityID string) {
 	t := q.app.Playback.Current().Peek()
-	if t == nil || !t.FromPlugin() {
+	if t == nil || !t.FromPlugin() || source == "" || source == model.SourceLocal || !model.ValidQualityID(qualityID) {
 		return
 	}
-	q.SelectSource(q.playbackSource(t), id)
+	baseSrc, baseID := q.basePlaybackSource(t)
+	activeSrc, activeID, overrideQ := q.playbackTarget(t)
+	if trackID == "" {
+		switch source {
+		case baseSrc:
+			trackID = baseID
+		case activeSrc:
+			trackID = activeID
+		default:
+			for _, alt := range q.alts.Peek() {
+				if alt.Source == source {
+					trackID = alt.TrackID
+					break
+				}
+			}
+		}
+	}
+	if trackID == "" {
+		return
+	}
+
+	curPreferred := overrideQ
+	if curPreferred == "" {
+		curPreferred = q.Preferred(activeSrc)
+	}
+	info := q.app.Playback.Stream().Peek()
+	curStreamSrc := info.Source
+	if curStreamSrc == "" {
+		curStreamSrc = activeSrc
+	}
+	if info.TrackKey == t.Key() && !info.Switching &&
+		activeSrc == source && activeID == trackID && curPreferred == qualityID &&
+		curStreamSrc == source && (info.Quality == "" || info.Quality == qualityID) {
+		return
+	}
+
+	prevSource := activeSrc
+	commit := func() {
+		if q.app.Settings != nil {
+			if source == baseSrc && trackID == baseID {
+				q.app.Settings.ClearTrackSource(t.Key())
+				q.app.Settings.SetStreamQuality(source, qualityID)
+			} else {
+				q.app.Settings.SetTrackSource(t.Key(), model.TrackSourceChoice{
+					Source:  source,
+					ID:      trackID,
+					Quality: qualityID,
+				})
+			}
+		}
+		q.refreshAhead()
+		if prevSource != source && q.app.Lyrics != nil {
+			q.app.Lyrics.Reload()
+		}
+	}
+	q.app.Playback.SwitchTrackQuality(t.Key(), source, trackID, qualityID, commit, func(_ playback.StreamInfo, err error) {
+		if err != nil && q.toast != nil {
+			q.toast(l10n.Why(err, l10n.AudioQualitySwitchFailed()))
+		}
+	})
 }
 
-// SelectSource saves and applies quality id for source, seamlessly switching
-// the current track if its playback source is source.
+// SelectSource saves and applies quality id for source (used by General
+// Settings), seamlessly switching the current track if it uses source without
+// an explicit per-track cross-source override.
 func (q *QualityController) SelectSource(source, id string) {
 	if source == "" || source == model.SourceLocal || !model.ValidQualityID(id) {
 		return
 	}
 	t := q.app.Playback.Current().Peek()
-	info := q.app.Playback.Stream().Peek()
-	if t != nil && q.playbackSource(t) == source && info.TrackKey == t.Key() && !info.Switching &&
-		q.Preferred(source) == id && (info.Quality == "" || info.Quality == id) {
-		return
-	}
 	commit := func() {
 		if q.app.Settings != nil {
 			q.app.Settings.SetStreamQuality(source, id)
 		}
 		q.refreshAhead()
+	}
+	// If the currently playing track has a pinned per-track override, update
+	// the source's global default without disturbing the pinned track.
+	if t != nil && t.FromPlugin() {
+		if _, _, overrideQ := q.playbackTarget(t); overrideQ != "" {
+			commit()
+			return
+		}
+	}
+	info := q.app.Playback.Stream().Peek()
+	if t != nil && q.playbackSource(t) == source && info.TrackKey == t.Key() && !info.Switching &&
+		q.Preferred(source) == id && (info.Quality == "" || info.Quality == id) {
+		return
 	}
 	q.app.Playback.SwitchQuality(source, id, commit, func(_ playback.StreamInfo, err error) {
 		if err != nil && q.toast != nil {

@@ -30,6 +30,29 @@ func (s *testQualityStreams) PlaybackSource(t *model.Track) string {
 	return t.Source
 }
 
+func (s *testQualityStreams) PreferredQuality(t *model.Track) string {
+	return s.QualityOf(s.PlaybackSource(t))
+}
+
+func (s *testQualityStreams) ResolveTarget(source, id, quality string) (*model.AudioStream, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.asked = append(s.asked, source+":"+id+":"+quality)
+	if st, ok := s.streams[source+":"+id+":"+quality]; ok {
+		return st, nil
+	}
+	if st, ok := s.streams[id+":"+quality]; ok {
+		return st, nil
+	}
+	return &model.AudioStream{
+		URL:     "https://stream.test/" + source + "/" + id + "/" + quality,
+		Type:    "flac",
+		Quality: quality,
+		BitRate: 960000,
+		Size:    30 << 20,
+	}, nil
+}
+
 func newTestQualityStreams() *testQualityStreams {
 	return &testQualityStreams{
 		cur:     map[string]string{},
@@ -414,5 +437,170 @@ export async function qualities() {
 	}
 	if got := w.settings.StreamQuality("kugou-lite"); got != "standard" {
 		t.Fatalf("kugou-lite quality changed to %q, want standard", got)
+	}
+}
+
+func TestQualityMenuMultiSourceBidirectionalSwitchAndRemember(t *testing.T) {
+	writeNamedPlugin := func(id, name, manifestExtra, js string) string {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), id)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		manifest := `{"id":"` + id + `","name":"` + name + `","version":"1.0.0","main":"index.js"` + manifestExtra + `}`
+		if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "index.js"), []byte(js), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+
+	kgDir := writeNamedPlugin("kugou-lite", "酷狗音乐 Lite", `,"qualities":[
+		{"id":"standard","label":"标准 128k","shortLabel":"标准","default":true},
+		{"id":"viper_tape","label":"蝰蛇母带","shortLabel":"母带"}
+	]`, `
+export async function search({ query }) {
+  return { tracks: [{ id: "kg1", name: "晴天", artists: [{ name: "周杰伦" }], duration: 269000 }] };
+}
+export async function stream({ id, quality }) { return { url: "https://kg.test/" + id + "/" + quality, type: "flac", quality }; }
+export async function qualities() {
+  return [
+    { id: "standard", bitRate: 128000, format: "mp3" },
+    { id: "viper_tape", bitRate: 2100000, format: "flac" }
+  ];
+}
+`)
+	neDir := writeNamedPlugin("netease", "网易云音乐", `,"qualities":[
+		{"id":"high","label":"极高","shortLabel":"极高","default":true},
+		{"id":"jymaster","label":"超清母带","shortLabel":"母带"}
+	]`, `
+export async function search({ query }) {
+  return { tracks: [{ id: "186016", name: "晴天", artists: [{ name: "周杰伦" }], duration: 269000 }] };
+}
+export async function stream({ id, quality }) { return { url: "https://ne.test/" + id + "/" + quality, type: "flac", quality }; }
+export async function qualities() {
+  return [
+    { id: "high", bitRate: 320000, format: "mp3" },
+    { id: "jymaster", bitRate: 2800000, format: "flac" }
+  ];
+}
+`)
+
+	qs := newTestQualityStreams()
+	qs.streams["kg1:standard"] = &model.AudioStream{URL: "https://kg.test/kg1/standard", Type: "mp3", Quality: "standard", BitRate: 128000}
+	qs.streams["netease:186016:jymaster"] = &model.AudioStream{URL: "https://ne.test/186016/jymaster", Type: "flac", Quality: "jymaster", BitRate: 2800000}
+	qs.streams["kugou-lite:kg1:viper_tape"] = &model.AudioStream{URL: "https://kg.test/kg1/viper_tape", Type: "flac", Quality: "viper_tape", BitRate: 2100000}
+	qs.streams["186016:high"] = &model.AudioStream{URL: "https://ne.test/186016/high", Type: "mp3", Quality: "high", BitRate: 320000}
+
+	w, eng := openWithOnlineQuality(t, kgDir, "kugou-lite", qs)
+	qs.delegate = func(tr *model.Track) string {
+		src, _ := w.content.PlaybackSource(tr)
+		return src
+	}
+	pkg, err := w.plugins.Installer.FromFolder(neDir)
+	if err != nil {
+		t.Fatalf("from folder netease: %v", err)
+	}
+	if err := w.plugins.Install(pkg); err != nil {
+		t.Fatalf("install netease: %v", err)
+	}
+	w.settings.SetStreamQuality("kugou-lite", "standard")
+	w.settings.SetStreamQuality("netease", "high")
+	w.step(200 * time.Millisecond)
+
+	// 1. Play a Kugou track and open the quality menu -> discovers NetEase on demand.
+	w.playback.Play(playback.Songs{Tracks: []*model.Track{{
+		Source:   "kugou-lite",
+		ID:       "kg1",
+		Title:    "晴天",
+		Artists:  []model.ArtistRef{{Name: "周杰伦"}},
+		Duration: 269 * time.Second,
+	}}}, 0)
+	w.step(300 * time.Millisecond)
+
+	name, ok := hasQualityButton(w)
+	if !ok {
+		t.Fatalf("expected quality button; texts=%q", w.Texts())
+	}
+	if err := w.Click(name); err != nil {
+		t.Fatalf("click quality button: %v", err)
+	}
+	// Both source headers and NetEase's 超清母带 must appear.
+	w.until(func() bool {
+		return w.HasText("酷狗音乐 Lite") && w.HasText("网易云音乐") && w.HasText("超清母带")
+	})
+
+	// 2. Switch to NetEase 超清母带 -> swaps stream, persists per-track override, leaves global preferences intact.
+	if err := w.Click("超清母带 · 网易云音乐"); err != nil {
+		t.Fatalf("click NetEase 超清母带: %v", err)
+	}
+	w.until(func() bool { return eng.loaded == "https://ne.test/186016/jymaster" })
+	w.playback.Handle(player.Event{Kind: player.EventOpened, ID: eng.load})
+	w.step(200 * time.Millisecond)
+
+	choice, ok := w.settings.TrackSource("kugou-lite:kg1")
+	if !ok || choice.Source != "netease" || choice.ID != "186016" || choice.Quality != "jymaster" {
+		t.Fatalf("TrackSource = (%+v, %v), want netease/186016/jymaster", choice, ok)
+	}
+	if got := w.settings.StreamQuality("kugou-lite"); got != "standard" {
+		t.Fatalf("kugou-lite global quality changed to %q", got)
+	}
+	if got := w.settings.StreamQuality("netease"); got != "high" {
+		t.Fatalf("netease global quality changed to %q", got)
+	}
+	if btnName, ok := hasQualityButton(w); !ok || !strings.Contains(btnName, "网易云音乐") {
+		t.Fatalf("expected button tooltip to label 网易云音乐, got %q", btnName)
+	}
+
+	// 3. Switch back to Kugou's 蝰蛇母带 -> clears per-track override and updates Kugou preference.
+	btnName, _ := hasQualityButton(w)
+	if err := w.Click(btnName); err != nil {
+		t.Fatalf("reopen quality menu: %v", err)
+	}
+	w.until(func() bool { return w.HasText("蝰蛇母带") })
+	if err := w.Click("蝰蛇母带"); err != nil {
+		t.Fatalf("click 蝰蛇母带: %v", err)
+	}
+	w.until(func() bool { return eng.loaded == "https://kg.test/kg1/viper_tape" })
+	w.playback.Handle(player.Event{Kind: player.EventOpened, ID: eng.load})
+	w.step(200 * time.Millisecond)
+
+	if _, ok := w.settings.TrackSource("kugou-lite:kg1"); ok {
+		t.Fatal("expected per-track override cleared when switching back to primary source")
+	}
+	if got := w.settings.StreamQuality("kugou-lite"); got != "viper_tape" {
+		t.Fatalf("kugou-lite quality = %q, want viper_tape", got)
+	}
+
+	// 4. Reverse direction: NetEase track discovers Kugou on demand and switches to Kugou 蝰蛇母带.
+	w.playback.Play(playback.Songs{Tracks: []*model.Track{{
+		Source:   "netease",
+		ID:       "186016",
+		Title:    "晴天",
+		Artists:  []model.ArtistRef{{Name: "周杰伦"}},
+		Duration: 269 * time.Second,
+	}}}, 0)
+	w.step(300 * time.Millisecond)
+
+	btnName, ok = hasQualityButton(w)
+	if !ok {
+		t.Fatalf("expected quality button for netease track; texts=%q", w.Texts())
+	}
+	if err := w.Click(btnName); err != nil {
+		t.Fatalf("open quality menu for netease track: %v", err)
+	}
+	w.until(func() bool { return w.HasText("酷狗音乐 Lite") && w.HasText("蝰蛇母带") })
+	if err := w.Click("蝰蛇母带 · 酷狗音乐 Lite"); err != nil {
+		t.Fatalf("click Kugou 蝰蛇母带: %v", err)
+	}
+	w.until(func() bool { return eng.loaded == "https://kg.test/kg1/viper_tape" })
+	w.playback.Handle(player.Event{Kind: player.EventOpened, ID: eng.load})
+	w.step(200 * time.Millisecond)
+
+	revChoice, ok := w.settings.TrackSource("netease:186016")
+	if !ok || revChoice.Source != "kugou-lite" || revChoice.ID != "kg1" || revChoice.Quality != "viper_tape" {
+		t.Fatalf("reverse TrackSource = (%+v, %v), want kugou-lite/kg1/viper_tape", revChoice, ok)
 	}
 }

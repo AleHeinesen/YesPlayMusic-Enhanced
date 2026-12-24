@@ -303,14 +303,16 @@ func AudioQualityCurrent(spec string) string { return f("audioQualityCurrent", "
 func AudioQualityFallback(quality string) string {
 	return f("audioQualityFallback", "quality", quality)
 }
-func AudioQualityLoading() string      { return t("audioQualityLoading") }
-func AudioQualitySwitchFailed() string { return t("audioQualitySwitchFailed") }
-func QualityStandard() string          { return t("qualityStandard") }
-func QualityStandardShort() string     { return t("qualityStandardShort") }
-func QualityStandardDesc() string      { return t("qualityStandardDesc") }
-func QualityHigh() string              { return t("qualityHigh") }
-func QualityHighShort() string         { return t("qualityHighShort") }
-func QualityHighDesc() string          { return t("qualityHighDesc") }
-func QualityLossless() string          { return t("qualityLossless") }
-func QualityLosslessShort() string     { return t("qualityLosslessShort") }
-func QualityLosslessDesc() string      { return t("qualityLosslessDesc") }
+func AudioQualityLoading() string          { return t("audioQualityLoading") }
+func AudioQualitySearchingSources() string { return t("audioQualitySearchingSources") }
+func AudioQualityCurrentSource() string    { return t("audioQualityCurrentSource") }
+func AudioQualitySwitchFailed() string     { return t("audioQualitySwitchFailed") }
+func QualityStandard() string              { return t("qualityStandard") }
+func QualityStandardShort() string         { return t("qualityStandardShort") }
+func QualityStandardDesc() string          { return t("qualityStandardDesc") }
+func QualityHigh() string                  { return t("qualityHigh") }
+func QualityHighShort() string             { return t("qualityHighShort") }
+func QualityHighDesc() string              { return t("qualityHighDesc") }
+func QualityLossless() string              { return t("qualityLossless") }
+func QualityLosslessShort() string         { return t("qualityLosslessShort") }
+func QualityLosslessDesc() string          { return t("qualityLosslessDesc") }

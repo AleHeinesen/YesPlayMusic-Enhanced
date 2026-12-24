@@ -158,3 +158,36 @@ func TestResolveQuality(t *testing.T) {
 		t.Errorf("noDefNoHigh = %q, want flac", got)
 	}
 }
+
+func TestTrackSourcePersistenceAndClearing(t *testing.T) {
+	file := platform.NewPrefsFile(t.TempDir())
+	s := New(file)
+	if _, ok := s.TrackSource("kugou-lite:kg1"); ok {
+		t.Fatal("expected no initial TrackSource")
+	}
+	want := model.TrackSourceChoice{Source: "netease", ID: "186016", Quality: "jymaster"}
+	s.SetTrackSource("kugou-lite:kg1", want)
+	// Invalid entries must be ignored.
+	s.SetTrackSource("kugou-lite:kg2", model.TrackSourceChoice{Source: "local", ID: "x", Quality: "high"})
+	s.SetTrackSource("kugou-lite:kg3", model.TrackSourceChoice{Source: "netease", ID: "1", Quality: "../bad"})
+	s.Flush()
+
+	r := New(file)
+	got, ok := r.TrackSource("kugou-lite:kg1")
+	if !ok || got != want {
+		t.Fatalf("TrackSource = (%+v, %v), want (%+v, true)", got, ok, want)
+	}
+	if _, ok := r.TrackSource("kugou-lite:kg2"); ok {
+		t.Error("local TrackSource should be rejected")
+	}
+	if _, ok := r.TrackSource("kugou-lite:kg3"); ok {
+		t.Error("invalid quality TrackSource should be rejected")
+	}
+
+	r.ClearTrackSource("kugou-lite:kg1")
+	r.Flush()
+	r2 := New(file)
+	if _, ok := r2.TrackSource("kugou-lite:kg1"); ok {
+		t.Fatal("expected TrackSource to be cleared")
+	}
+}

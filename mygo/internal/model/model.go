@@ -45,6 +45,14 @@ type TrackRef struct {
 	ID     string `json:"id,omitempty"`
 }
 
+// TrackSourceChoice is a user-chosen alternate source plugin and quality tier
+// for playing a specific track.
+type TrackSourceChoice struct {
+	Source  string `json:"source"`
+	ID      string `json:"id"`
+	Quality string `json:"quality"`
+}
+
 // Track is a song of some source. Tracks are shared between goroutines and
 // views, so nothing changes one after it was made.
 type Track struct {

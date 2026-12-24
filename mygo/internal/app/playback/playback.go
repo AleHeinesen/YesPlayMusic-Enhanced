@@ -405,7 +405,8 @@ func (p *Playback) load(from time.Duration) {
 	} else {
 		p.activeFile = player.File{}
 		p.stream.Set(StreamInfo{})
-		requested := p.requestedQuality(p.playbackSource(t))
+		source := p.playbackSource(t)
+		requested := p.requestedQualityFor(t)
 		p.engine.Stop() // the song before must not play on while this one is found
 		go func() {
 			st, err := p.streams.Resolve(t)
@@ -423,7 +424,7 @@ func (p *Playback) load(from time.Duration) {
 				}
 				f.Path, f.Headers, f.ExpiresAt = st.Path(), st.Headers, st.ExpiresAt
 				p.activeFile = f
-				p.stream.Set(streamInfoOf(t, requested, st))
+				p.stream.Set(streamInfoOf(t, source, requested, st))
 				p.engine.Load(f, from, !p.playing.Peek())
 				p.tellState(true)
 			})
@@ -455,7 +456,7 @@ func (p *Playback) newFile(t *model.Track) (player.File, StreamInfo, bool) {
 		return f, StreamInfo{}, false
 	}
 	f.Path, f.Headers, f.ExpiresAt = st.Path(), st.Headers, st.ExpiresAt
-	return f, streamInfoOf(t, p.requestedQuality(p.playbackSource(t)), st), ok
+	return f, streamInfoOf(t, p.playbackSource(t), p.requestedQualityFor(t), st), ok
 }
 
 // show makes the entry at an index the current one, at its beginning. back
