@@ -306,6 +306,8 @@ func AudioQualityFallback(quality string) string {
 func AudioQualityLoading() string          { return t("audioQualityLoading") }
 func AudioQualitySearchingSources() string { return t("audioQualitySearchingSources") }
 func AudioQualityCurrentSource() string    { return t("audioQualityCurrentSource") }
+func AudioQualityAutoBest() string         { return t("audioQualityAutoBest") }
+func AudioQualityAutoBestDesc() string     { return t("audioQualityAutoBestDesc") }
 func AudioQualitySwitchFailed() string     { return t("audioQualitySwitchFailed") }
 func QualityStandard() string              { return t("qualityStandard") }
 func QualityStandardShort() string         { return t("qualityStandardShort") }

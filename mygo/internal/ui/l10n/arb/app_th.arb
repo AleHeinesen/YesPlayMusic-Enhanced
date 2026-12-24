@@ -645,6 +645,8 @@
   "audioQualityLoading": "กำลังตรวจสอบคุณภาพเสียงที่ใช้ได้…",
   "audioQualitySearchingSources": "กำลังค้นหาแหล่งเสียงอื่น…",
   "audioQualityCurrentSource": "แหล่งปัจจุบัน",
+  "audioQualityAutoBest": "คุณภาพสูงสุดอัตโนมัติ",
+  "audioQualityAutoBestDesc": "เลือกคุณภาพสูงสุดข้ามแหล่งเสียงอัตโนมัติ (ไฟล์ใหญ่สุดก่อน จากนั้นแหล่งปัจจุบัน)",
   "audioQualitySwitchFailed": "ไม่สามารถเปลี่ยนคุณภาพเสียงได้",
   "qualityStandard": "มาตรฐาน",
   "qualityStandardShort": "SD",

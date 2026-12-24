@@ -405,8 +405,6 @@ func (p *Playback) load(from time.Duration) {
 	} else {
 		p.activeFile = player.File{}
 		p.stream.Set(StreamInfo{})
-		source := p.playbackSource(t)
-		requested := p.requestedQualityFor(t)
 		p.engine.Stop() // the song before must not play on while this one is found
 		go func() {
 			st, err := p.streams.Resolve(t)
@@ -424,7 +422,7 @@ func (p *Playback) load(from time.Duration) {
 				}
 				f.Path, f.Headers, f.ExpiresAt = st.Path(), st.Headers, st.ExpiresAt
 				p.activeFile = f
-				p.stream.Set(streamInfoOf(t, source, requested, st))
+				p.stream.Set(streamInfoOf(t, p.playbackSource(t), p.requestedQualityFor(t), st))
 				p.engine.Load(f, from, !p.playing.Peek())
 				p.tellState(true)
 			})

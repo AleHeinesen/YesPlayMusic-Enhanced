@@ -34,7 +34,15 @@ type Streams struct {
 	// OverrideQuality, if set, returns a per-track quality override (empty to
 	// use the playback source's global preferred quality).
 	OverrideQuality func(t *model.Track) string
-	Now             func() time.Time
+	// AutoBestEnabled reports whether multi-source auto-best quality selection
+	// is active.
+	AutoBestEnabled func() bool
+	// ResolveBest resolves the highest available quality target across enabled
+	// plugins off the main thread when AutoBestEnabled is true.
+	ResolveBest func(t *model.Track) (source, id, quality string, ok bool)
+	// ClearBest drops a cached auto-best target if streaming from it fails.
+	ClearBest func(t *model.Track)
+	Now       func() time.Time
 
 	mu        sync.Mutex
 	preloaded map[string]preloaded // by cache key
@@ -135,8 +143,20 @@ func (s *Streams) cached(key string) (*model.AudioStream, bool) {
 	return st, ok
 }
 
-// fresh asks the plugin once at the song's active quality.
+// fresh asks the plugin once at the song's active quality, resolving
+// multi-source auto-best when enabled.
 func (s *Streams) fresh(t *model.Track) (*model.AudioStream, error) {
+	if s.AutoBestEnabled != nil && s.AutoBestEnabled() && s.ResolveBest != nil {
+		if src, id, q, ok := s.ResolveBest(t); ok {
+			st, err := s.freshTarget(src, id, q)
+			if err == nil {
+				return st, nil
+			}
+			if s.ClearBest != nil {
+				s.ClearBest(t)
+			}
+		}
+	}
 	return s.freshFor(t, s.PreferredQuality(t))
 }
 
@@ -197,6 +217,23 @@ func (s *Streams) Reopen(t *model.Track) (*model.AudioStream, error) {
 // source when need be, and keeps it in the cache as it plays. Off the main
 // thread only.
 func (s *Streams) Resolve(t *model.Track) (*model.AudioStream, error) {
+	if s.AutoBestEnabled != nil && s.AutoBestEnabled() && s.ResolveBest != nil {
+		if src, id, q, ok := s.ResolveBest(t); ok {
+			st, err := s.ResolveTarget(src, id, q)
+			if err == nil {
+				return st, nil
+			}
+			if s.ClearBest != nil {
+				s.ClearBest(t)
+			}
+			// Fall back to the track's base source if the auto-picked target failed.
+			baseSrc, baseID := s.target(t)
+			if baseSrc != src || baseID != id || s.QualityOf(baseSrc) != q {
+				return s.ResolveTarget(baseSrc, baseID, s.QualityOf(baseSrc))
+			}
+			return nil, err
+		}
+	}
 	return s.ResolveQuality(t, s.PreferredQuality(t))
 }
 

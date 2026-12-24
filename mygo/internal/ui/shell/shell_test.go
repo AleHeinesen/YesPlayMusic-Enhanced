@@ -200,6 +200,7 @@ func launch(t *testing.T, src playlists.Source, changes ...func(*shell.App)) *wi
 	w.prefs = platform.NewPrefsFile(t.TempDir())
 	w.settings = settings.NewLive(settings.New(w.prefs))
 	w.content.TrackOverride = w.settings.Settings.TrackSource
+	w.content.AutoBest = func() bool { return w.settings.Settings.On(settings.AutoBestQuality) }
 	t.Cleanup(w.settings.Flush) // or it is written as its folder goes
 	w.settings.OnLang = append(w.settings.OnLang, l10n.Set)
 	t.Cleanup(func() { l10n.Set("zh") })

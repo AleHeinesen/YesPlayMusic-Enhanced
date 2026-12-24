@@ -273,7 +273,12 @@ func (q *QualityController) State() widget.QualityMenuState {
 	}
 	if q.app.Settings != nil {
 		q.app.Settings.TrackSource(t.Key())
+		q.app.Settings.On(settings.AutoBestQuality)
 	}
+
+	autoBestOn := q.autoBestEnabled()
+	hasOverride := q.app.Content != nil && q.app.Content.HasTrackOverride(t)
+	autoBestActive := autoBestOn && !hasOverride
 
 	baseSrc, baseID := q.basePlaybackSource(t)
 	activeSrc, activeID, overrideQ := q.playbackTarget(t)
@@ -407,30 +412,41 @@ func (q *QualityController) State() widget.QualityMenuState {
 		}
 	}
 	return widget.QualityMenuState{
-		ShortLabel:      shortLabel,
-		AlternateSource: alternateSource,
-		ActiveSource:    activeSrc,
-		Tooltip:         tip,
-		Preferred:       preferred,
-		ActualSource:    actualSource,
-		Actual:          actual,
-		Spec:            spec,
-		FallbackLabel:   fallbackLabel,
-		Loading:         q.loading.Get(),
-		LoadingOthers:   q.loadingAlts.Get(),
-		Switching:       info.TrackKey == t.Key() && info.Switching,
-		Sections:        sections,
+		ShortLabel:        shortLabel,
+		AlternateSource:   alternateSource,
+		AutoBestAvailable: q.app.Settings != nil,
+		AutoBestActive:    autoBestActive,
+		ActiveSource:      activeSrc,
+		Tooltip:           tip,
+		Preferred:         preferred,
+		ActualSource:      actualSource,
+		Actual:            actual,
+		Spec:              spec,
+		FallbackLabel:     fallbackLabel,
+		Loading:           q.loading.Get(),
+		LoadingOthers:     q.loadingAlts.Get(),
+		Switching:         info.TrackKey == t.Key() && info.Switching,
+		Sections:          sections,
 	}
 }
 
+func (q *QualityController) autoBestEnabled() bool {
+	return q.app.Settings != nil && q.app.Settings.On(settings.AutoBestQuality)
+}
+
 // SelectCurrent switches quality (and optionally playback source) for the
-// currently playing online track. Choosing the track's base source clears any
-// per-track cross-source override and updates that source's default quality;
-// choosing an alternate source persists a per-track override without changing
-// either source's global preferred quality.
+// currently playing online track. Passing source=="" and qualityID=="auto"
+// enables automatic multi-platform highest-quality selection for the track.
 func (q *QualityController) SelectCurrent(source, trackID, qualityID string) {
 	t := q.app.Playback.Current().Peek()
-	if t == nil || !t.FromPlugin() || source == "" || source == model.SourceLocal || !model.ValidQualityID(qualityID) {
+	if t == nil || !t.FromPlugin() {
+		return
+	}
+	if source == "" && qualityID == "auto" {
+		q.selectAutoBest(t)
+		return
+	}
+	if source == "" || source == model.SourceLocal || !model.ValidQualityID(qualityID) {
 		return
 	}
 	baseSrc, baseID := q.basePlaybackSource(t)
@@ -454,6 +470,8 @@ func (q *QualityController) SelectCurrent(source, trackID, qualityID string) {
 		return
 	}
 
+	autoBestOn := q.autoBestEnabled()
+	hasOverride := q.app.Content != nil && q.app.Content.HasTrackOverride(t)
 	curPreferred := overrideQ
 	if curPreferred == "" {
 		curPreferred = q.Preferred(activeSrc)
@@ -463,7 +481,10 @@ func (q *QualityController) SelectCurrent(source, trackID, qualityID string) {
 	if curStreamSrc == "" {
 		curStreamSrc = activeSrc
 	}
-	if info.TrackKey == t.Key() && !info.Switching &&
+	// If auto-best is currently active and the user explicitly clicks the
+	// currently playing tier, allow pinning it as a per-track override.
+	alreadyPinned := !autoBestOn || hasOverride
+	if alreadyPinned && info.TrackKey == t.Key() && !info.Switching &&
 		activeSrc == source && activeID == trackID && curPreferred == qualityID &&
 		curStreamSrc == source && (info.Quality == "" || info.Quality == qualityID) {
 		return
@@ -472,7 +493,7 @@ func (q *QualityController) SelectCurrent(source, trackID, qualityID string) {
 	prevSource := activeSrc
 	commit := func() {
 		if q.app.Settings != nil {
-			if source == baseSrc && trackID == baseID {
+			if !autoBestOn && source == baseSrc && trackID == baseID {
 				q.app.Settings.ClearTrackSource(t.Key())
 				q.app.Settings.SetStreamQuality(source, qualityID)
 			} else {
@@ -495,6 +516,54 @@ func (q *QualityController) SelectCurrent(source, trackID, qualityID string) {
 	})
 }
 
+func (q *QualityController) selectAutoBest(t *model.Track) {
+	if t == nil || !t.FromPlugin() {
+		return
+	}
+	key := t.Key()
+	prevSource, _, _ := q.playbackTarget(t)
+	if q.app.Settings != nil {
+		q.app.Settings.ClearTrackSource(key)
+		q.app.Settings.Set(settings.AutoBestQuality, true)
+	}
+	if q.app.Content == nil {
+		q.refreshAhead()
+		return
+	}
+	go func() {
+		src, tid, qid, ok := q.app.Content.ResolveBestTarget(t)
+		q.app.System.Post(func() {
+			cur := q.app.Playback.Current().Peek()
+			if cur == nil || cur.Key() != key {
+				return
+			}
+			if !ok {
+				src, tid = q.app.Content.BasePlaybackSource(cur)
+				qid = q.Preferred(src)
+			}
+			info := q.app.Playback.Stream().Peek()
+			curSrc := info.Source
+			if curSrc == "" {
+				curSrc = prevSource
+			}
+			if info.TrackKey == key && !info.Switching && curSrc == src && info.Quality == qid {
+				q.refreshAhead()
+				return
+			}
+			q.app.Playback.SwitchTrackQuality(key, src, tid, qid, func() {
+				q.refreshAhead()
+				if prevSource != src && q.app.Lyrics != nil {
+					q.app.Lyrics.Reload()
+				}
+			}, func(_ playback.StreamInfo, err error) {
+				if err != nil && q.toast != nil {
+					q.toast(l10n.Why(err, l10n.AudioQualitySwitchFailed()))
+				}
+			})
+		})
+	}()
+}
+
 // SelectSource saves and applies quality id for source (used by General
 // Settings), seamlessly switching the current track if it uses source without
 // an explicit per-track cross-source override.
@@ -509,13 +578,12 @@ func (q *QualityController) SelectSource(source, id string) {
 		}
 		q.refreshAhead()
 	}
-	// If the currently playing track has a pinned per-track override, update
-	// the source's global default without disturbing the pinned track.
-	if t != nil && t.FromPlugin() {
-		if _, _, overrideQ := q.playbackTarget(t); overrideQ != "" {
-			commit()
-			return
-		}
+	// If auto-best is active or the currently playing track has a pinned
+	// per-track override, update the source's fallback quality without
+	// disturbing the active track.
+	if t != nil && t.FromPlugin() && (q.autoBestEnabled() || (q.app.Content != nil && q.app.Content.HasTrackOverride(t))) {
+		commit()
+		return
 	}
 	info := q.app.Playback.Stream().Peek()
 	if t != nil && q.playbackSource(t) == source && info.TrackKey == t.Key() && !info.Switching &&

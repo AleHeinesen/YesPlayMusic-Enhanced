@@ -306,6 +306,8 @@ func (p *Pages) playbackChoices() {
 		}
 		ui.Show(func() bool { return onlineSource() != "" }, func() {
 			settingsRule()
+			toggle(l10n.AudioQualityAutoBest(), l10n.AudioQualityAutoBestDesc(), settings.AutoBestQuality)
+			settingsRule()
 			settingsRow(64, l10n.AudioQuality(), "", nil, func() {
 				pick(l10n.AudioQuality(), func() string {
 					src := onlineSource()

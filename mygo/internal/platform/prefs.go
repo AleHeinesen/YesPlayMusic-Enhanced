@@ -53,6 +53,7 @@ type Prefs struct {
 	IslandPrimaryDisplay    bool  `json:"islandPrimaryDisplay,omitempty"`
 	DynamicIsland           *bool `json:"dynamicIsland,omitempty"`
 	DockArt                 *bool `json:"dockArt,omitempty"`
+	AutoBestQuality         *bool `json:"autoBestQuality,omitempty"`
 	// Shortcuts are the user's own key combinations, as Flutter keeps them.
 	Shortcuts json.RawMessage `json:"shortcuts,omitempty"`
 	// MCP is how the MCP server is set up, as Flutter keeps it.

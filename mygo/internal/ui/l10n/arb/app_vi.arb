@@ -645,6 +645,8 @@
   "audioQualityLoading": "Đang kiểm tra chất lượng khả dụng…",
   "audioQualitySearchingSources": "Đang tìm nguồn khác…",
   "audioQualityCurrentSource": "Nguồn hiện tại",
+  "audioQualityAutoBest": "Tự động chất lượng cao nhất",
+  "audioQualityAutoBestDesc": "Tự chọn chất lượng cao nhất giữa các nguồn (tệp lớn hơn, sau đó nguồn hiện tại)",
   "audioQualitySwitchFailed": "Không thể chuyển chất lượng âm thanh",
   "qualityStandard": "Tiêu chuẩn",
   "qualityStandardShort": "SD",

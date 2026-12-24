@@ -37,19 +37,21 @@ type QualitySection struct {
 
 // QualityMenuState is the live state shown by the quality button and its popup.
 type QualityMenuState struct {
-	ShortLabel      string
-	AlternateSource bool
-	ActiveSource    string
-	Tooltip         string
-	Preferred       string
-	ActualSource    string
-	Actual          string
-	Spec            string
-	FallbackLabel   string
-	Loading         bool
-	LoadingOthers   bool
-	Switching       bool
-	Sections        []QualitySection
+	ShortLabel        string
+	AlternateSource   bool
+	AutoBestAvailable bool
+	AutoBestActive    bool
+	ActiveSource      string
+	Tooltip           string
+	Preferred         string
+	ActualSource      string
+	Actual            string
+	Spec              string
+	FallbackLabel     string
+	Loading           bool
+	LoadingOthers     bool
+	Switching         bool
+	Sections          []QualitySection
 }
 
 // QualityButton renders the player-bar quality pill button and attaches the
@@ -128,6 +130,13 @@ func qualityMenuPanel(panel ui.Element, menu *ui.MenuParts, state func() Quality
 				key := func() string {
 					st := state()
 					var b strings.Builder
+					if st.AutoBestAvailable {
+						b.WriteByte('A')
+					}
+					if st.AutoBestActive {
+						b.WriteByte('1')
+					}
+					b.WriteByte('|')
 					b.WriteString(st.ActiveSource)
 					b.WriteByte('|')
 					b.WriteString(st.Preferred)
@@ -168,6 +177,12 @@ func qualityMenuPanel(panel ui.Element, menu *ui.MenuParts, state func() Quality
 				}
 				ui.DynamicOn(key, func(string) {
 					st := state()
+					if st.AutoBestAvailable {
+						qualityAutoBestRow(menu, st.AutoBestActive, onSelect)
+						if len(st.Sections) > 0 {
+							MenuLine(menu.Separator())
+						}
+					}
 					multiSource := len(st.Sections) > 1
 					for si, sec := range st.Sections {
 						if si > 0 {
@@ -185,7 +200,7 @@ func qualityMenuPanel(panel ui.Element, menu *ui.MenuParts, state func() Quality
 								qualityGroupHeader(opt.Group)
 								lastGroup = opt.Group
 							}
-							qualityOptionRow(menu, sec, opt, st.ActiveSource, st.Preferred, st.ActualSource, st.Actual, multiSource, onSelect)
+							qualityOptionRow(menu, sec, opt, st.AutoBestActive, st.ActiveSource, st.Preferred, st.ActualSource, st.Actual, multiSource, onSelect)
 						}
 					}
 				})
@@ -244,9 +259,33 @@ func qualityGroupHeader(title string) {
 	})
 }
 
-func qualityOptionRow(menu *ui.MenuParts, sec QualitySection, opt model.QualityOption, activeSource, preferred, actualSource, actual string, multiSource bool, onSelect func(source, trackID, qualityID string)) {
-	selected := sec.Source == activeSource && opt.ID == preferred
-	activeFallback := !selected && sec.Source == actualSource && actual != "" && opt.ID == actual
+func qualityAutoBestRow(menu *ui.MenuParts, active bool, onSelect func(source, trackID, qualityID string)) {
+	lit := s.Background(s.Hex("#232327"))
+	item := menu.Item()
+	item.OnClick(func() {
+		if onSelect != nil {
+			onSelect("", "", "auto")
+		}
+	})
+	item.Label(l10n.AudioQualityAutoBest()).Style(
+		s.Direction(s.Horizontal), s.Height(48), s.NoShrink(true),
+		s.Margin(1, rowMargin), s.PaddingX(10), s.Radius(8), s.Align(s.Center), s.Gap(8),
+		s.Background(theme.Clear(theme.Raised)), s.Focused(lit),
+		ui.Animate(&ui.Transition{Colors: true, Animation: theme.Curve(80*time.Millisecond, ui.Linear)}),
+	).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			ui.Text(l10n.AudioQualityAutoBest()).Style(s.MinWidth(0), theme.Text(14, 600, theme.Body), s.TextColor(theme.Ink))
+			ui.Text(l10n.AudioQualityAutoBestDesc()).Style(theme.Text(11, 500, theme.Body), s.TextColor(theme.Muted))
+		})
+		if active {
+			Icon("check", 16, theme.Accent).Style(s.NoShrink(true))
+		}
+	})
+}
+
+func qualityOptionRow(menu *ui.MenuParts, sec QualitySection, opt model.QualityOption, autoBestActive bool, activeSource, preferred, actualSource, actual string, multiSource bool, onSelect func(source, trackID, qualityID string)) {
+	selected := !autoBestActive && sec.Source == activeSource && opt.ID == preferred
+	activeDot := !selected && ((actual != "" && sec.Source == actualSource && opt.ID == actual) || (autoBestActive && actual == "" && sec.Source == activeSource && opt.ID == preferred))
 	sub := qualityOptionSubtitle(opt)
 	rowHeight := float32(36)
 	if sub != "" {
@@ -299,7 +338,7 @@ func qualityOptionRow(menu *ui.MenuParts, sec QualitySection, opt model.QualityO
 		switch {
 		case selected:
 			Icon("check", 16, theme.Accent).Style(s.NoShrink(true))
-		case activeFallback:
+		case activeDot:
 			ui.Box().Style(s.Size(6), s.Radius(3), s.NoShrink(true), s.Background(theme.Accent))
 		}
 	})

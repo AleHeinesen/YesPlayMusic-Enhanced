@@ -2062,6 +2062,14 @@
   "@audioQualityCurrentSource": {
     "description": "Short badge labeling the track's primary music source when multiple sources are listed"
   },
+  "audioQualityAutoBest": "自动最高音质",
+  "@audioQualityAutoBest": {
+    "description": "Option label for automatically playing the highest audio quality across enabled sources"
+  },
+  "audioQualityAutoBestDesc": "跨平台自动播放最高音质（同级优先最大文件，其次当前平台）",
+  "@audioQualityAutoBestDesc": {
+    "description": "Subtitle explaining how automatic cross-source highest quality ranks tiers, file size, and current source"
+  },
   "audioQualitySwitchFailed": "切换音质失败",
   "@audioQualitySwitchFailed": {
     "description": "Fallback toast message when switching audio quality fails"

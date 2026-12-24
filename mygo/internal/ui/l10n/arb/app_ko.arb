@@ -645,6 +645,8 @@
   "audioQualityLoading": "사용 가능한 음질 확인 중…",
   "audioQualitySearchingSources": "다른 음원 찾는 중…",
   "audioQualityCurrentSource": "현재 음원",
+  "audioQualityAutoBest": "자동 최고 음질",
+  "audioQualityAutoBestDesc": "여러 음원 중 최고 음질 자동 재생 (동일 등급은 최대 용량, 그다음 현재 음원 우선)",
   "audioQualitySwitchFailed": "음질을 전환하지 못했습니다",
   "qualityStandard": "표준",
   "qualityStandardShort": "표준",
