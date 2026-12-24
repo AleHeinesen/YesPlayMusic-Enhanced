@@ -842,3 +842,120 @@ export function stream({ id }) { return { url: "https://ne.test/" + id + ".mp3",
 		t.Fatalf("received external track = %+v", got)
 	}
 }
+
+func TestMultiSourceSearchShowsAllSourcesWithBadgesAndCrossSourceAdd(t *testing.T) {
+	kgDir := filepath.Join(t.TempDir(), "kugou-lite")
+	if err := os.MkdirAll(kgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(kgDir, "plugin.json"), []byte(`{
+		"id":"kugou-lite","name":"酷狗音乐 Lite","version":"1.0.0","main":"index.js",
+		"acceptExternalTracks":true
+	}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(kgDir, "index.js"), []byte(`
+let added = [];
+export function playlists() {
+  return [{ id: "kg_pl_1", name: "ACG", mine: true, fixed: false }];
+}
+export function playlist({ id }) {
+  return { id, name: "ACG", tracks: added };
+}
+export function addToPlaylist({ id, trackIds, externalTracks }) {
+  for (const tid of trackIds || []) {
+    added.push({ id: tid, name: "kg:" + tid });
+  }
+  for (const e of externalTracks || []) {
+    added.push({ id: e.source + ":" + e.id, name: e.name });
+  }
+}
+export function search({ query }) {
+  return { tracks: [{
+    id: "kg_unavail_1",
+    name: "酷狗无版权歌",
+    artists: [{ name: "歌手甲" }],
+    duration: 210000,
+    unavailable: true
+  }] };
+}
+export function stream() { return { url: "https://kg.test/1.mp3", type: "mp3" }; }
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	neDir := filepath.Join(t.TempDir(), "netease")
+	if err := os.MkdirAll(neDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(neDir, "plugin.json"), []byte(`{
+		"id":"netease","name":"网易云音乐","version":"1.0.0","main":"index.js"
+	}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(neDir, "index.js"), []byte(`
+export function playlists() {
+  return [{ id: "ne_pl_1", name: "我的云歌单", mine: true, fixed: false }];
+}
+export function addToPlaylist() {}
+export function search({ query }) {
+  return { tracks: [{
+    id: "837937",
+    name: "仅网易云有的歌",
+    artists: [{ name: "歌手乙" }],
+    album: { name: "专辑乙", imageUrl: "https://p1.music.126.net/b.jpg" },
+    duration: 194000
+  }] };
+}
+export function stream({ id }) { return { url: "https://ne.test/" + id + ".mp3", type: "mp3" }; }
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	w := openSources(t)
+	for _, dir := range []string{kgDir, neDir} {
+		pkg, err := w.plugins.Installer.FromFolder(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := w.plugins.Install(pkg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Active source is Kugou.
+	w.use("kugou-lite")
+	w.step(200 * time.Millisecond)
+
+	// Open Search and type a query: results from BOTH Kugou (even unavailable!) and NetEase appear with source badges.
+	w.app.Navigation.Go(navigation.Route{Page: navigation.Search})
+	w.step(200 * time.Millisecond)
+	w.Type("歌")
+	w.until(func() bool {
+		return w.HasText("酷狗无版权歌") && w.HasText("仅网易云有的歌") &&
+			w.HasText("酷狗音乐 Lite") && w.HasText("网易云音乐")
+	})
+
+	// Right-click the NetEase-only song right inside Kugou mode's search results and add it into Kugou's "ACG" playlist!
+	w.rightClick("仅网易云有的歌")
+	w.choose("添加到歌单")
+	w.until(func() bool { return w.HasText("ACG · 酷狗音乐 Lite") })
+	w.choose("ACG · 酷狗音乐 Lite")
+	w.until(func() bool { return strings.Contains(strings.Join(w.Texts(), " "), "已添加到") })
+
+	// Right-click the uncopyrighted Kugou song and add it into Kugou's "ACG" playlist as well!
+	w.rightClick("酷狗无版权歌")
+	w.choose("添加到歌单")
+	w.until(func() bool { return w.HasText("ACG") })
+	w.choose("ACG")
+	w.until(func() bool {
+		detail, err := w.plugins.Plugin("kugou-lite").Playlist("kg_pl_1")
+		return err == nil && len(detail.Tracks) == 2
+	})
+	detail, err := w.plugins.Plugin("kugou-lite").Playlist("kg_pl_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.Tracks[0].ID != "netease:837937" || detail.Tracks[1].ID != "kg_unavail_1" {
+		t.Fatalf("kugou playlist tracks = %+v", detail.Tracks)
+	}
+}
