@@ -2109,5 +2109,26 @@
   "qualityLosslessDesc": "FLAC",
   "@qualityLosslessDesc": {
     "description": "Subtitle describing lossless audio quality"
+  },
+  "commentSortRecommend": "推荐",
+  "@commentSortRecommend": {
+    "description": "Recommended comment sort tab"
+  },
+  "commentViewReplies": "展开 {count} 条回复",
+  "@commentViewReplies": {
+    "description": "Button to expand floor replies under a comment",
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
+  "commentMoreReplies": "查看更多回复",
+  "@commentMoreReplies": {
+    "description": "Button to load more floor replies"
+  },
+  "commentHideReplies": "收起回复",
+  "@commentHideReplies": {
+    "description": "Button to collapse floor replies"
   }
 }

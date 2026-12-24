@@ -345,7 +345,7 @@ func TestARightClickOpensNoLink(t *testing.T) {
 	}}})
 	w.app.Navigation.OpenNowPlaying(navigation.Queue)
 	w.step(time.Second)
-	at := w.middle("在放的")
+	at := w.middle("专辑")
 	w.RightClickAt(at)
 	w.step(time.Second)
 	if !w.app.Navigation.NowPlaying().Peek() {

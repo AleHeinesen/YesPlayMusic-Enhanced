@@ -656,5 +656,9 @@
   "qualityHighDesc": "320 kbps",
   "qualityLossless": "Без потерь",
   "qualityLosslessShort": "SQ",
-  "qualityLosslessDesc": "FLAC"
+  "qualityLosslessDesc": "FLAC",
+  "commentSortRecommend": "Рекомендуемые",
+  "commentViewReplies": "Показать {count} ответов",
+  "commentMoreReplies": "Ещё ответы",
+  "commentHideReplies": "Скрыть ответы"
 }

@@ -19,14 +19,16 @@ const commentLimit = 1000
 // draft is a comment being written: on the song, or a reply to a comment.
 type draft struct {
 	track   *model.Track
+	source  string
+	trackID string
 	feed    *feed
 	replyTo *model.Comment
 }
 
 // compose opens the composer over the whole window.
-func (n *Page) compose(t *model.Track, f *feed, replyTo *model.Comment) {
+func (n *Page) compose(t *model.Track, source, trackID string, f *feed, replyTo *model.Comment) {
 	if n.drafting != nil {
-		n.drafting.Set(&draft{t, f, replyTo})
+		n.drafting.Set(&draft{t, source, trackID, f, replyTo})
 	}
 }
 
@@ -54,7 +56,7 @@ func (n *Page) writing(d *draft) {
 		if r != nil {
 			replyTo = r.ID
 		}
-		n.Content.PostComment(t, strings.TrimSpace(text.Peek()), replyTo, func(c *model.Comment, err error) {
+		n.Content.PostCommentOf(d.source, d.trackID, strings.TrimSpace(text.Peek()), replyTo, func(c *model.Comment, err error) {
 			if err != nil {
 				n.notify(l10n.Why(err, l10n.CommentPostFailed()))
 				sending.Set(false)

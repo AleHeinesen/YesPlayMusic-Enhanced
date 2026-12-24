@@ -38,9 +38,16 @@ func (l Links) Title(t *model.Track) []widget.LinkPart {
 	return []widget.LinkPart{l.part(t.Title, navigation.Album, "album", t.Source, t.Album.ID)}
 }
 
-// Album is the name of a song's album, which opens it.
+// Album is the name of a song's album, which opens it. When t carries an
+// explicit Fallback whose target source supports album pages, open the album
+// on that fallback source so delegated/external tracks link to their real
+// album.
 func (l Links) Album(t *model.Track) []widget.LinkPart {
-	return []widget.LinkPart{l.part(t.Album.Name, navigation.Album, "album", t.Source, t.Album.ID)}
+	src := t.Source
+	if t.Fallback != nil && t.Fallback.Source != "" && t.Fallback.Source != model.SourceLocal && l.Can(t.Fallback.Source, "album") {
+		src = t.Fallback.Source
+	}
+	return []widget.LinkPart{l.part(t.Album.Name, navigation.Album, "album", src, t.Album.ID)}
 }
 
 // Artists are a song's artists, each opening their own page.

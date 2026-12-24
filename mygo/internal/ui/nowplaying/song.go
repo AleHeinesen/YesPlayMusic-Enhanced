@@ -23,21 +23,9 @@ func (n *Page) from(gap float32, style s.Attr) {
 	})
 }
 
-// artistAlbumParts combines clickable artist links and an optional clickable
-// album link on one metadata line.
-func (n *Page) artistAlbumParts(t *model.Track) []widget.LinkPart {
-	parts := n.links().Artists(t)
-	if t.Album.Name != "" {
-		if len(parts) > 0 {
-			parts = append(parts, widget.LinkPart{Text: " · "})
-		}
-		parts = append(parts, n.links().Album(t)...)
-	}
-	return parts
-}
-
-// song names the current song over the lyrics and the queue. Title, artists,
-// and album are selectable for easy copying while single clicks still navigate.
+// song names the current song over the lyrics and the queue. Title and
+// artists are plain selectable text (so dragging or double-clicking copies
+// effortlessly), while the album name beside them opens the album page.
 func (n *Page) song() {
 	ui.Column().Style(s.Align(s.Start)).Children(func() {
 		n.from(4, theme.Text(13, 700, theme.Semi))
@@ -45,9 +33,20 @@ func (n *Page) song() {
 			if t == nil {
 				return
 			}
+			artists := t.ArtistNames()
 			ui.Column().Selectable().Style(s.Align(s.Start), s.SelectionColor(white(0.28))).Children(func() {
-				widget.Links(n.links().Title(t), theme.White, theme.White, theme.Text(22, 900, theme.Wide))
-				widget.Links(n.artistAlbumParts(t), white(0.65), theme.White, s.MarginTop(6), theme.Text(13, 600, theme.Body))
+				ui.Text(t.Title).Style(theme.Text(22, 900, theme.Wide), s.TextColor(theme.White))
+				ui.Row().Style(s.MarginTop(6), s.Align(s.Center), s.Wrap(true)).Children(func() {
+					if artists != "" {
+						ui.Text(artists).Style(theme.Text(13, 600, theme.Body), s.TextColor(white(0.65)))
+					}
+					if t.Album.Name != "" {
+						if artists != "" {
+							ui.Text(" · ").Style(theme.Text(13, 600, theme.Body), s.TextColor(white(0.45)))
+						}
+						widget.Links(n.links().Album(t), white(0.65), theme.White, theme.Text(13, 600, theme.Body))
+					}
+				})
 			})
 		})
 		ui.Box().Style(s.MarginTop(22), s.Width(48), s.Height(3), s.Radius(1.5), s.Background(white(0.35)))
@@ -74,13 +73,17 @@ func (n *Page) largeWords(song *model.Track) {
 	}
 	ui.Column().Selectable().Style(s.Align(s.Start), s.SelectionColor(white(0.28))).Children(func() {
 		fadeIn(60*time.Millisecond, s.Of(s.Align(s.Start), s.MarginBottom(14))).Children(func() {
-			widget.Links(n.links().Title(song), theme.White, theme.White,
-				theme.Text(64, 900, theme.Wide), s.SingleLine(false), s.MaxLines(2), theme.Heading(song.Title, 64, 1.05, 0))
+			ui.Text(song.Title).Style(
+				theme.Text(64, 900, theme.Wide), s.TextColor(theme.White),
+				s.SingleLine(false), s.MaxLines(2), theme.Heading(song.Title, 64, 1.05, 0),
+			)
 			widget.ExplicitBadge(song.ContentRating)
 		})
-		fadeIn(120*time.Millisecond, s.Align(s.Start)).Children(func() {
-			widget.Links(n.links().Artists(song), white(0.75), theme.White, theme.Text(24, 700, theme.Semi))
-		})
+		if artists := song.ArtistNames(); artists != "" {
+			fadeIn(120*time.Millisecond, s.Align(s.Start)).Children(func() {
+				ui.Text(artists).Style(theme.Text(24, 700, theme.Semi), s.TextColor(white(0.75)))
+			})
+		}
 		if song.Album.Name != "" {
 			fadeIn(160*time.Millisecond, s.Of(s.Align(s.Start), s.MarginTop(8))).Children(func() {
 				widget.Links(n.links().Album(song), white(0.55), theme.White, theme.Text(15, 600, theme.Body))

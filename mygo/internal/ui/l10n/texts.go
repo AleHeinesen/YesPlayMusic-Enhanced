@@ -119,8 +119,11 @@ func RemoteNoHome() string                    { return t("remoteNoHome") }
 func RemoteNoContent() string                 { return t("remoteNoContent") }
 func NpSimilar() string                       { return t("npSimilar") }
 func NpNoSimilar() string                     { return t("npNoSimilar") }
+func CommentSortRecommend() string            { return t("commentSortRecommend") }
 func CommentSortHot() string                  { return t("commentSortHot") }
 func CommentSortLatest() string               { return t("commentSortLatest") }
+func CommentMoreReplies() string              { return t("commentMoreReplies") }
+func CommentHideReplies() string              { return t("commentHideReplies") }
 func CommentEmpty() string                    { return t("commentEmpty") }
 func CommentLoadFailed() string               { return t("commentLoadFailed") }
 func CommentLikeFailed() string               { return t("commentLikeFailed") }
@@ -356,6 +359,7 @@ func StorageAudio(size string) string             { return f("storageAudio", "si
 func StorageImage(size string) string             { return f("storageImage", "size", size) }
 func StorageCleared(size string) string           { return f("storageCleared", "size", size) }
 func CommentReplyPlaceholder(name string) string  { return f("commentReplyPlaceholder", "name", name) }
+func CommentViewReplies(count int) string         { return f("commentViewReplies", "count", ShortCount(count)) }
 func SourceFolderAlbums(folders int, albums int) string {
 	return f("sourceFolderAlbums", "folders", num(folders), "albums", num(albums))
 }

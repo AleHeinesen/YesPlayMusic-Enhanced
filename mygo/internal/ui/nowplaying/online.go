@@ -8,6 +8,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/qier222/YesPlayMusic/mygo/internal/app/online"
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/l10n"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/theme"
@@ -89,30 +90,51 @@ type feed struct {
 	more    *ui.Signal[bool]
 	loading *ui.Signal[bool]
 	err     *ui.Signal[error]
+	sorts   *ui.Signal[[]string]
+	cursor  string
 }
 
-// shownComment is a comment with what a click on its thumb did to it.
+// shownComment is a comment with live like state and expandable floor replies.
 type shownComment struct {
 	*model.Comment
-	liked *ui.Signal[bool]
-	likes *ui.Signal[int]
+	liked          *ui.Signal[bool]
+	likes          *ui.Signal[int]
+	expanded       *ui.Signal[bool]
+	replies        *ui.Signal[[]*shownComment]
+	repliesTotal   *ui.Signal[int]
+	repliesMore    *ui.Signal[bool]
+	repliesLoading *ui.Signal[bool]
+	repliesErr     *ui.Signal[error]
+	repliesCursor  string
+	repliesLoaded  bool
 }
 
 func shown(c *model.Comment) *shownComment {
-	return &shownComment{c, ui.NewSignal(c.Liked), ui.NewSignal(c.Likes)}
+	previews := make([]*shownComment, 0, len(c.Replies))
+	for _, r := range c.Replies {
+		previews = append(previews, shown(r))
+	}
+	total := max(c.ReplyCount, len(previews))
+	return &shownComment{
+		Comment:        c,
+		liked:          ui.NewSignal(c.Liked),
+		likes:          ui.NewSignal(c.Likes),
+		expanded:       ui.NewSignal(false),
+		replies:        ui.NewSignalFunc(previews, nil),
+		repliesTotal:   ui.NewSignal(total),
+		repliesMore:    ui.NewSignal(total > len(previews)),
+		repliesLoading: ui.NewSignal(false),
+		repliesErr:     ui.NewSignal[error](nil),
+	}
 }
 
 // keptFeeds is how many feeds are remembered, the ones shown last.
-const keptFeeds = 12
+const keptFeeds = 18
 
-// feedOf is the comments on t in an order: those read before, if it was
-// shown lately, or the first page, which it asks for.
-func (n *Page) feedOf(t *model.Track, sort string) *feed {
-	src, id := n.Content.CommentsSource(t)
-	if src == "" {
-		src, id = t.Source, t.ID
-	}
-	key := [3]string{src, id, sort}
+// feedOf is the comments on (source, trackID) in an order: those read before,
+// if it was shown lately, or the first page, which it asks for.
+func (n *Page) feedOf(t *model.Track, source, trackID, sort string) *feed {
+	key := [3]string{source, trackID, sort}
 	i := slices.Index(n.feedKeys, key)
 	if i >= 0 {
 		n.feedKeys = append(slices.Delete(n.feedKeys, i, i+1), key)
@@ -123,92 +145,236 @@ func (n *Page) feedOf(t *model.Track, sort string) *feed {
 		n.feedKeys = slices.Delete(n.feedKeys, 0, 1)
 	}
 	f := &feed{
-		items: ui.NewSignalFunc[[]*shownComment](nil, nil), total: ui.NewSignal(0),
-		more: ui.NewSignal(true), loading: ui.NewSignal(true), err: ui.NewSignal[error](nil),
+		items:   ui.NewSignalFunc[[]*shownComment](nil, nil),
+		total:   ui.NewSignal(0),
+		more:    ui.NewSignal(true),
+		loading: ui.NewSignal(true),
+		err:     ui.NewSignal[error](nil),
+		sorts:   ui.NewSignalFunc([]string{"hot", "new"}, slices.Equal),
 	}
 	if n.feeds == nil {
 		n.feeds = map[[3]string]*feed{}
 	}
 	n.feeds[key], n.feedKeys = f, append(n.feedKeys, key)
-	n.askComments(t, sort, f)
+	n.askComments(t, source, trackID, sort, f)
 	return f
 }
 
-func (n *Page) loadComments(t *model.Track, sort string, f *feed) {
+func (n *Page) loadComments(t *model.Track, source, trackID, sort string, f *feed) {
 	if f.loading.Peek() || !f.more.Peek() {
 		return
 	}
 	f.loading.Set(true)
-	n.askComments(t, sort, f)
+	n.askComments(t, source, trackID, sort, f)
 }
 
 // askComments asks for the next page of f, which tells already that it loads.
-func (n *Page) askComments(t *model.Track, sort string, f *feed) {
-	n.Content.Comments(t, sort, len(f.items.Peek()), func(page *model.CommentPage, err error) {
+func (n *Page) askComments(t *model.Track, source, trackID, sort string, f *feed) {
+	n.Content.CommentsOf(source, trackID, sort, len(f.items.Peek()), f.cursor, func(page *model.CommentPage, err error) {
 		f.loading.Set(false)
 		if err != nil || page == nil {
 			f.more.Set(false)
 			f.err.Set(err)
 			return
 		}
+		if len(page.Sorts) > 0 {
+			f.sorts.Set(page.Sorts)
+		}
 		items := slices.Clone(f.items.Peek())
 		seen := map[string]bool{}
 		for _, c := range items {
 			seen[c.ID] = true
 		}
+		added := 0
 		for _, c := range page.Comments {
 			if !seen[c.ID] {
 				seen[c.ID] = true
 				items = append(items, shown(c))
+				added++
 			}
 		}
-		f.more.Set(page.More && len(page.Comments) > 0)
+		f.cursor = page.Cursor
+		f.more.Set(page.More && added > 0)
 		f.total.Set(page.Total)
 		if n.cmtTotal != nil && page.Total > 0 {
 			if cur := n.Playback.Current().Peek(); cur != nil && cur.Key() == t.Key() {
-				n.cmtTotal.Set(page.Total)
+				if primSrc, _ := n.Content.CommentsSource(cur); primSrc == "" || primSrc == source {
+					n.cmtTotal.Set(page.Total)
+				}
 			}
 		}
 		f.items.Set(items)
 	})
 }
 
-// comments are what listeners wrote of the song playing, the hot or the
-// latest first.
+func (n *Page) loadFloorReplies(source, trackID string, parent *shownComment, more bool) {
+	if parent.repliesLoading.Peek() {
+		return
+	}
+	if !n.Content.SourceCan(source, "commentReplies") {
+		parent.repliesLoaded = true
+		parent.repliesMore.Set(false)
+		return
+	}
+	offset := 0
+	cursor := ""
+	if more {
+		offset = len(parent.replies.Peek())
+		cursor = parent.repliesCursor
+	}
+	parent.repliesLoading.Set(true)
+	parent.repliesErr.Set(nil)
+	n.Content.CommentRepliesOf(source, trackID, parent.ID, cursor, offset, parent.Context, func(page *model.CommentPage, err error) {
+		parent.repliesLoading.Set(false)
+		if err != nil || page == nil {
+			parent.repliesErr.Set(err)
+			parent.repliesMore.Set(false)
+			return
+		}
+		parent.repliesLoaded = true
+		var items []*shownComment
+		if more {
+			items = slices.Clone(parent.replies.Peek())
+		}
+		seen := map[string]bool{}
+		for _, r := range items {
+			seen[r.ID] = true
+		}
+		added := 0
+		for _, r := range page.Comments {
+			if !seen[r.ID] {
+				seen[r.ID] = true
+				items = append(items, shown(r))
+				added++
+			}
+		}
+		// Keep inline previews if the endpoint returned empty on first expand.
+		if !more && len(items) == 0 && len(parent.Replies) > 0 {
+			for _, r := range parent.Replies {
+				items = append(items, shown(r))
+			}
+		}
+		parent.repliesCursor = page.Cursor
+		if page.Total > 0 {
+			parent.repliesTotal.Set(max(page.Total, len(items)))
+		}
+		parent.repliesMore.Set(page.More && added > 0)
+		parent.replies.Set(items)
+	})
+}
+
+func sortOrderLabel(key string) string {
+	switch key {
+	case "recommend":
+		return l10n.CommentSortRecommend()
+	case "new":
+		return l10n.CommentSortLatest()
+	default:
+		return l10n.CommentSortHot()
+	}
+}
+
+// comments are what listeners wrote of the song playing, with optional
+// multi-platform switching, NetEase-style sort tabs (推荐/热门/最新), and
+// expandable floor replies.
 func (n *Page) comments() {
 	t := ui.Untrack(n.Playback.Current().Get)
-	sort := ui.NewSignal("hot")
-	cmtSrc, _ := n.Content.CommentsSource(t)
-	if cmtSrc == "" {
-		cmtSrc = t.Source
+	primSrc, primID := n.Content.CommentsSource(t)
+	if primSrc == "" {
+		primSrc, primID = t.Source, t.ID
 	}
-	canLike := n.Content.SourceCan(cmtSrc, "likeComment")
-	canPost := n.Content.SourceCan(cmtSrc, "postComment")
+	initial := online.CommentTarget{
+		Source:     primSrc,
+		SourceName: n.Content.SourceName(primSrc),
+		TrackID:    primID,
+	}
+	targets := ui.NewSignalFunc([]online.CommentTarget{initial}, nil)
+	activeTarget := ui.NewSignal(initial)
+	sort := ui.NewSignal("hot")
+
+	n.Content.CommentSources(t, func(list []online.CommentTarget) {
+		if len(list) > 0 {
+			targets.Set(list)
+		}
+	})
+
 	ui.Column().PassThrough(true).Style(
 		s.Position(s.Absolute), s.Left(0), s.Top(queueTop), s.Bottom(0), s.Width(commentsWidth),
 	).Children(func() {
-		ui.DynamicOn(sort.Get, func(order string) {
-			f := n.feedOf(t, order)
-			ui.Row().Style(s.Height(32), s.Align(s.Center), s.Gap(16), s.NoShrink(true)).Children(func() {
-				for _, o := range []struct{ key, label string }{{"hot", l10n.CommentSortHot()}, {"new", l10n.CommentSortLatest()}} {
-					on := o.key == order
-					ui.ButtonBase().Label(o.label).AccessSelected(func() bool { return on }).OnClick(func() { sort.Set(o.key) }).Group().Children(func() {
-						look := s.Of(s.TextColor(white(0.5)), s.GroupHover(s.TextColor(white(0.75))))
-						if on {
-							look = s.TextColor(theme.White)
+		// Platform switcher pills when comments exist on 2+ enabled platforms.
+		ui.Show(func() bool { return len(targets.Get()) > 1 }, func() {
+			ui.Row().Style(s.MarginBottom(12), s.Gap(8), s.Wrap(true), s.NoShrink(true)).Children(func() {
+				ui.For(targets.Get, func(ct online.CommentTarget) string { return ct.Source }, func(ct online.CommentTarget) {
+					on := func() bool { return activeTarget.Get().Source == ct.Source }
+					ui.ButtonBase().Label(ct.SourceName).AccessSelected(on).OnClick(func() {
+						if activeTarget.Peek().Source != ct.Source {
+							activeTarget.Set(ct)
 						}
-						ui.Text(o.label).Style(theme.Text(14, 700, theme.Body), look, theme.FadeColors)
+					}).Group().Style(widget.Press(0.95)).Children(func() {
+						ui.Row().Style(
+							s.Height(28), s.PaddingX(12), s.Radius(14), s.Align(s.Center),
+							s.Background(white(0.08)), s.GroupHover(s.Background(white(0.14))),
+							s.When(on, s.Background(theme.White)), theme.FadeColors,
+						).Children(func() {
+							ui.Text(ct.SourceName).Style(
+								theme.Text(12, 700, theme.Semi),
+								s.TextColor(white(0.8)), s.When(on, s.TextColor(theme.Ground)),
+							)
+						})
 					})
+				})
+			})
+		})
+
+		ui.DynamicOn(func() [3]string {
+			ct := activeTarget.Get()
+			return [3]string{ct.Source, ct.TrackID, sort.Get()}
+		}, func(state [3]string) {
+			source, trackID, order := state[0], state[1], state[2]
+			canLike := n.Content.SourceCan(source, "likeComment")
+			canPost := n.Content.SourceCan(source, "postComment")
+			f := n.feedOf(t, source, trackID, order)
+			// Remember known sorts across sort tabs of the same (source, trackID).
+			hotFeed := n.feeds[[3]string{source, trackID, "hot"}]
+			sortsList := func() []string {
+				if v := f.sorts.Get(); len(v) > 2 {
+					return v
 				}
+				if hotFeed != nil {
+					if v := hotFeed.sorts.Get(); len(v) > 0 {
+						return v
+					}
+				}
+				return f.sorts.Get()
+			}
+			ui.Row().Style(s.Height(32), s.Align(s.Center), s.Gap(16), s.NoShrink(true)).Children(func() {
 				ui.Dynamic(func() {
-					if n := f.total.Get(); n > 0 {
-						ui.Text(l10n.CountCommentsShort(n)).Style(s.Grow(1), s.TextAlign(s.End), theme.Text(13, 500, theme.Body), s.TextColor(white(0.5)))
+					orders := sortsList()
+					if len(orders) == 0 {
+						orders = []string{"hot", "new"}
+					}
+					for _, key := range orders {
+						k := key
+						label := sortOrderLabel(k)
+						on := k == order
+						ui.ButtonBase().Label(label).AccessSelected(func() bool { return on }).OnClick(func() { sort.Set(k) }).Group().Children(func() {
+							look := s.Of(s.TextColor(white(0.5)), s.GroupHover(s.TextColor(white(0.75))))
+							if on {
+								look = s.TextColor(theme.White)
+							}
+							ui.Text(label).Style(theme.Text(14, 700, theme.Body), look, theme.FadeColors)
+						})
+					}
+				})
+				ui.Dynamic(func() {
+					if total := f.total.Get(); total > 0 {
+						ui.Text(l10n.CountCommentsShort(total)).Style(s.Grow(1), s.TextAlign(s.End), theme.Text(13, 500, theme.Body), s.TextColor(white(0.5)))
 					} else {
 						ui.Box().Style(s.Grow(1))
 					}
 				})
 				if canPost {
-					widget.Btn(l10n.CommentWrite(), "edit", widget.BtnS, widget.Secondary, nil, false, func() { n.compose(t, f, nil) })
+					widget.Btn(l10n.CommentWrite(), "edit", widget.BtnS, widget.Secondary, nil, false, func() { n.compose(t, source, trackID, f, nil) })
 				}
 			})
 			ui.Show(func() bool { return len(f.items.Get()) == 0 }, func() {
@@ -232,10 +398,10 @@ func (n *Page) comments() {
 					return 0
 				}, func(near, _ int) {
 					if near > 0 {
-						n.loadComments(t, order, f)
+						n.loadComments(t, source, trackID, order, f)
 					}
 				})
-				list.Style(s.MarginTop(24), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+				list.Style(s.MarginTop(20), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 					ui.Column().Style(s.PaddingBottom(80)).Children(func() {
 						opening, i := true, 0
 						ui.Current().Post(func() { opening = false })
@@ -245,7 +411,9 @@ func (n *Page) comments() {
 								widget.ComeIn(row, time.Duration(min(i, 8))*30*time.Millisecond)
 								i++
 							}
-							row.Children(func() { n.comment(t, c, canLike, func() { n.compose(t, f, c.Comment) }, canPost) })
+							row.Children(func() {
+								n.comment(source, trackID, c, canLike, func() { n.compose(t, source, trackID, f, c.Comment) }, canPost)
+							})
 						})
 						ui.Show(f.more.Get, func() {
 							ui.Text(l10n.StateLoading()).Style(s.MarginLeft(44), s.MarginTop(4), theme.Text(13, 500, theme.Body), s.TextColor(white(0.45)))
@@ -274,9 +442,20 @@ func avatarSized(n *Page, c *model.Comment, side float32) {
 		Children(func() { ui.Text(first).Style(theme.Text(side*0.42, 700, theme.Body), s.TextColor(white(0.85))) })
 }
 
-func (n *Page) comment(t *model.Track, c *shownComment, canLike bool, reply func(), canReply bool) {
+func commentMetaTime(c *model.Comment) string {
+	tm := l10n.CommentTime(c.Time, time.Now())
+	if c.Location != "" {
+		if tm != "" {
+			return tm + " · " + c.Location
+		}
+		return c.Location
+	}
+	return tm
+}
+
+func (n *Page) comment(source, trackID string, c *shownComment, canLike bool, reply func(), canReply bool) {
 	liked, likes := c.liked, c.likes
-	ui.Row().Style(s.PaddingBottom(28), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
+	ui.Row().Style(s.PaddingBottom(26), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
 		avatarOf(n, c.Comment)
 		ui.Column().Style(s.MarginLeft(12), s.Grow(1), s.MinWidth(0)).Children(func() {
 			name := c.UserName
@@ -292,51 +471,153 @@ func (n *Page) comment(t *model.Track, c *shownComment, canLike bool, reply func
 				})
 			}
 			ui.Row().Style(s.MarginTop(8), s.Align(s.Center)).Children(func() {
-				ui.Text(l10n.CommentTime(c.Time, time.Now())).Style(s.Grow(1), theme.Text(12, 500, theme.Body), s.TextColor(white(0.45)))
-				like := func() {
-					if !canLike {
-						return
-					}
-					on, before := !liked.Peek(), likes.Peek()
-					liked.Set(on)
-					likes.Set(max(likes.Peek()+map[bool]int{true: 1, false: -1}[on], 0))
-					n.Content.LikeComment(t, c.ID, on, func(err error) {
-						if err != nil {
-							liked.Set(!on)
-							likes.Set(before)
-							if n.Notify != nil {
-								n.Notify(l10n.Why(err, l10n.CommentLikeFailed()))
-							}
-						}
-					})
-				}
-				b := ui.ButtonBase().Label(l10n.ActionLike()).OnClick(like).Style(s.Opacity(0.9))
-				if canLike {
-					b.Style(s.Hover(s.Opacity(1)))
-				} else {
-					b.TabStop(false).Style(s.Cursor(s.CursorDefault))
-				}
-				b.Children(func() {
-					ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
-						color := func() s.Color {
-							if liked.Get() {
-								return theme.Accent
-							}
-							return white(0.55)
-						}
-						ui.Dynamic(func() { widget.Icon("thumbs-up", 16, color()) })
-						ui.Show(func() bool { return likes.Get() > 0 }, func() {
-							ui.Dynamic(func() {
-								ui.Text(l10n.ShortCount(likes.Get())).Style(theme.Text(12, 600, theme.Body), s.TextColor(color()))
-							})
-						})
-					})
-				})
+				ui.Text(commentMetaTime(c.Comment)).Style(s.Grow(1), theme.Text(12, 500, theme.Body), s.TextColor(white(0.45)))
+				n.commentLikeButton(source, trackID, c.ID, liked, likes, canLike)
 				if canReply {
 					ui.ButtonBase().Label(l10n.CommentReply()).OnClick(reply).Style(s.MarginLeft(20)).Group().Children(func() {
 						ui.Text(l10n.CommentReply()).Style(theme.Text(12, 600, theme.Body), s.TextColor(white(0.55)), s.GroupHover(s.TextColor(white(0.85))), theme.FadeColors)
 					})
 				}
+			})
+			n.commentRepliesSection(source, trackID, c, canLike)
+		})
+	})
+}
+
+func (n *Page) commentLikeButton(source, trackID, commentID string, liked *ui.Signal[bool], likes *ui.Signal[int], canLike bool) {
+	like := func() {
+		if !canLike {
+			return
+		}
+		on, before := !liked.Peek(), likes.Peek()
+		liked.Set(on)
+		likes.Set(max(likes.Peek()+map[bool]int{true: 1, false: -1}[on], 0))
+		n.Content.LikeCommentOf(source, trackID, commentID, on, func(err error) {
+			if err != nil {
+				liked.Set(!on)
+				likes.Set(before)
+				if n.Notify != nil {
+					n.Notify(l10n.Why(err, l10n.CommentLikeFailed()))
+				}
+			}
+		})
+	}
+	b := ui.ButtonBase().Label(l10n.ActionLike()).OnClick(like).Style(s.Opacity(0.9))
+	if canLike {
+		b.Style(s.Hover(s.Opacity(1)))
+	} else {
+		b.TabStop(false).Style(s.Cursor(s.CursorDefault))
+	}
+	b.Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+			color := func() s.Color {
+				if liked.Get() {
+					return theme.Accent
+				}
+				return white(0.55)
+			}
+			ui.Dynamic(func() { widget.Icon("thumbs-up", 16, color()) })
+			ui.Show(func() bool { return likes.Get() > 0 }, func() {
+				ui.Dynamic(func() {
+					ui.Text(l10n.ShortCount(likes.Get())).Style(theme.Text(12, 600, theme.Body), s.TextColor(color()))
+				})
+			})
+		})
+	})
+}
+
+// commentRepliesSection displays inline preview replies and an expandable
+// nested floor reply list (supporting replies and replies-to-replies).
+func (n *Page) commentRepliesSection(source, trackID string, parent *shownComment, canLike bool) {
+	hasReplies := func() bool {
+		return parent.repliesTotal.Get() > 0 || len(parent.replies.Get()) > 0
+	}
+	ui.Show(hasReplies, func() {
+		ui.Column().Style(
+			s.MarginTop(10), s.Padding(10, 12), s.Radius(12), s.Width(s.Fill),
+			s.Align(s.Start), s.Background(white(0.05)), s.Gap(10),
+		).Children(func() {
+			ui.Show(parent.expanded.Get, func() {
+				ui.For(parent.replies.Get, func(r *shownComment) string { return r.ID }, func(r *shownComment) {
+					n.floorReplyRow(source, trackID, parent.Comment, r, canLike)
+				})
+				ui.Show(parent.repliesLoading.Get, func() {
+					ui.Text(l10n.StateLoading()).Style(theme.Text(12, 500, theme.Body), s.TextColor(white(0.45)))
+				})
+				ui.Row().Style(s.Align(s.Center), s.Gap(16)).Children(func() {
+					ui.Show(func() bool { return parent.repliesMore.Get() && !parent.repliesLoading.Get() }, func() {
+						ui.ButtonBase().Label(l10n.CommentMoreReplies()).OnClick(func() {
+							n.loadFloorReplies(source, trackID, parent, true)
+						}).Group().Style(s.Height(24), s.Align(s.Center)).Children(func() {
+							ui.Text(l10n.CommentMoreReplies()).Style(
+								theme.Text(12, 600, theme.Body), s.TextColor(theme.Accent),
+								s.GroupHover(s.TextColor(theme.White)), theme.FadeColors,
+							)
+						})
+					})
+					ui.ButtonBase().Label(l10n.CommentHideReplies()).OnClick(func() {
+						parent.expanded.Set(false)
+					}).Group().Style(s.Height(24), s.Align(s.Center)).Children(func() {
+						ui.Text(l10n.CommentHideReplies()).Style(
+							theme.Text(12, 600, theme.Body), s.TextColor(white(0.5)),
+							s.GroupHover(s.TextColor(white(0.85))), theme.FadeColors,
+						)
+					})
+				})
+			}, func() {
+				// Collapsed view: show inline preview replies (if any) + expand trigger.
+				if len(parent.Replies) > 0 {
+					for _, preview := range parent.Replies[:min(2, len(parent.Replies))] {
+						quoteText(preview.UserName, preview.Text, 12)
+					}
+				}
+				label := func() string { return l10n.CommentViewReplies(max(parent.repliesTotal.Get(), len(parent.Replies))) }
+				ui.ButtonBase().Label(label).OnClick(func() {
+					parent.expanded.Set(true)
+					if !parent.repliesLoaded {
+						n.loadFloorReplies(source, trackID, parent, false)
+					}
+				}).Group().Style(s.Height(24), s.Align(s.Center)).Children(func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
+						ui.Text(label).Style(
+							theme.Text(12, 600, theme.Semi), s.TextColor(theme.Accent),
+							s.GroupHover(s.TextColor(theme.White)), theme.FadeColors,
+						)
+						widget.Icon("chevron-right", 16, theme.Accent).Style(s.Size(12))
+					})
+				})
+			})
+		})
+	})
+}
+
+func (n *Page) floorReplyRow(source, trackID string, parent *model.Comment, r *shownComment, canLike bool) {
+	ui.Row().Style(s.Align(s.Start), s.Width(s.Fill)).Children(func() {
+		avatarSized(n, r.Comment, 24)
+		ui.Column().Style(s.MarginLeft(10), s.Grow(1), s.MinWidth(0)).Children(func() {
+			name := r.UserName
+			if name == "" {
+				name = l10n.CommentAnonymous()
+			}
+			// Show "@被回复人" explicitly when this is a reply to another reply in the floor.
+			nestedReply := r.ReplyTo != nil && r.ReplyTo.UserName != "" &&
+				r.ReplyTo.ID != parent.ID && r.ReplyTo.UserName != parent.UserName
+			ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
+				ui.Text(name).Style(theme.Text(12, 700, theme.Body), s.TextColor(theme.White))
+				if nestedReply {
+					ui.Text("▸ @"+r.ReplyTo.UserName).Style(theme.Text(12, 600, theme.Body), s.TextColor(white(0.55)))
+				}
+			})
+			ui.Text(r.Text).Selectable().Style(s.MarginTop(3), theme.Text(13, 500, theme.Body), s.SingleLine(false), s.LineHeight(1.5), s.TextColor(white(0.85)), s.SelectionColor(white(0.25)))
+			if nestedReply && r.ReplyTo.Text != "" {
+				ui.Row().Style(s.MarginTop(5), s.Align(s.Stretch)).Children(func() {
+					ui.Box().Style(s.Width(2), s.Radius(1), s.Background(white(0.18)), s.NoShrink(true))
+					quoteText(r.ReplyTo.UserName, r.ReplyTo.Text, 12)
+				})
+			}
+			ui.Row().Style(s.MarginTop(5), s.Align(s.Center)).Children(func() {
+				ui.Text(commentMetaTime(r.Comment)).Style(s.Grow(1), theme.Text(11, 500, theme.Body), s.TextColor(white(0.42)))
+				n.commentLikeButton(source, trackID, r.ID, r.liked, r.likes, canLike)
 			})
 		})
 	})
