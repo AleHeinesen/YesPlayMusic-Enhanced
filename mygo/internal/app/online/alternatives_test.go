@@ -28,6 +28,32 @@ func TestMatchTrackConfidence(t *testing.T) {
 	if got == nil || got.ID != "closest" {
 		t.Fatalf("matchTrack = %+v, want closest", got)
 	}
+
+	// Doujin/ACG track: vocalist ("玖閖アカネ") vs circle ("surreacheese"),
+	// same title + album ("NATURAL") + duration within 1s, even with stale search Unavailable.
+	acg := &model.Track{
+		Title:    "Flower rain",
+		Artists:  []model.ArtistRef{{Name: "玖閖アカネ"}},
+		Album:    model.AlbumRef{Name: "NATURAL"},
+		Duration: 193 * time.Second,
+	}
+	acgCands := []*model.Track{
+		{ID: "wrong-dur", Title: "Flower Rain", Artists: []model.ArtistRef{{Name: "YOUHA"}}, Album: model.AlbumRef{Name: "love you more"}, Duration: 228 * time.Second},
+		{ID: "837937", Title: "Flower rain", Artists: []model.ArtistRef{{Name: "surreacheese"}}, Album: model.AlbumRef{Name: "NATURAL"}, Duration: 194 * time.Second, Unavailable: true},
+	}
+	if got := matchTrack(acg, acgCands); got == nil || got.ID != "837937" {
+		t.Fatalf("ACG album+duration match = %+v, want 837937", got)
+	}
+
+	// Missing album on one side: exact title (>=4 runes) + tight duration (<=2s) still matches.
+	acgNoAlbum := &model.Track{
+		Title:    "Flower rain",
+		Artists:  []model.ArtistRef{{Name: "玖閖アカネ"}},
+		Duration: 193 * time.Second,
+	}
+	if got := matchTrack(acgNoAlbum, acgCands); got == nil || got.ID != "837937" {
+		t.Fatalf("ACG tight-duration match = %+v, want 837937", got)
+	}
 }
 
 func TestAlternativeQualitiesSearchesOtherPluginsAndCaches(t *testing.T) {
@@ -276,5 +302,87 @@ export function stream({ id, quality }) { return { url: "https://ne.test/" + id 
 	gotTie, err := st.Resolve(trTie)
 	if err != nil || gotTie.Quality != "hires" || len(streamed) != 2 || streamed[1] != "kugou-lite/kg_tie/hires" {
 		t.Fatalf("tie auto-best: got=%+v err=%v streamed=%v", gotTie, err, streamed)
+	}
+}
+
+func TestAlternativeStaleSearchUnavailableVerifiedByQualities(t *testing.T) {
+	makePlugin := func(id, name, manifestExtra, js string) *plugin.Source {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), id)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		manifest := `{"id":"` + id + `","name":"` + name + `","version":"1.0.0","main":"index.js"` + manifestExtra + `}`
+		if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "index.js"), []byte(js), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s, err := plugin.StartSource(dir, plugin.SourceOptions{DataRoot: t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		return s
+	}
+
+	kg := makePlugin("kugou-lite", "酷狗音乐 Lite", `,"qualities":[{"id":"standard","label":"标准"},{"id":"high","label":"极高"}]`, `
+export function qualities() { return [{ id: "standard", size: 3000000 }, { id: "high", size: 7400000 }]; }
+export function stream({ id, quality }) { return { url: "https://kg.test/" + id + "/" + quality, type: "mp3", quality }; }
+`)
+	// NetEase search returns stale unavailable:true (cloudsearch st=-1) and different circle artist,
+	// while qualities() proves lossless (18MB FLAC) is playable; track "999" is truly unplayable.
+	ne := makePlugin("netease", "网易云音乐", `,"qualities":[{"id":"high","label":"极高"},{"id":"lossless","label":"无损"}]`, `
+export function search({ query }) {
+  if (query.includes("NoRights")) {
+    return { tracks: [{ id: "999", name: "NoRights Song", artists: [{ name: "Artist" }], duration: 200000, unavailable: true }] };
+  }
+  return { tracks: [{ id: "837937", name: "Flower rain", artists: [{ name: "surreacheese" }], album: { name: "NATURAL" }, duration: 194000, unavailable: true }] };
+}
+export function qualities({ id }) {
+  if (id === "999") {
+    return [{ id: "high", available: false }, { id: "lossless", available: false }];
+  }
+  return [{ id: "high", bitRate: 320000, size: 7760000, available: true }, { id: "lossless", bitRate: 938000, size: 18034414, available: true }];
+}
+export function stream({ id, quality }) { return { url: "https://ne.test/" + id + "/" + quality, type: "flac", quality }; }
+`)
+
+	pluginsMap := map[string]*plugin.Source{"kugou-lite": kg, "netease": ne}
+	c := &Content{
+		Data:     &Data{Dir: t.TempDir()},
+		Plugin:   func(id string) *plugin.Source { return pluginsMap[id] },
+		Sources:  func() []*plugin.Source { return []*plugin.Source{kg, ne} },
+		Chosen:   func() string { return "kugou-lite" },
+		AutoBest: func() bool { return true },
+		Post:     func(f func()) { f() },
+	}
+
+	// Stale unavailable search result with playable lossless in qualities() wins AutoBest!
+	tr := &model.Track{
+		Source:   "kugou-lite",
+		ID:       "kg_flower",
+		Title:    "Flower rain",
+		Artists:  []model.ArtistRef{{Name: "玖閖アカネ"}},
+		Album:    model.AlbumRef{Name: "NATURAL"},
+		Duration: 193 * time.Second,
+	}
+	src, id, q, ok := c.ResolveBestTarget(tr)
+	if !ok || src != "netease" || id != "837937" || q != "lossless" {
+		t.Fatalf("Flower rain ResolveBestTarget = (%q, %q, %q, %v), want (netease, 837937, lossless, true)", src, id, q, ok)
+	}
+
+	// Truly uncopyrighted track on NetEase (all qualities unavailable) must NOT be picked or returned.
+	trNoRights := &model.Track{
+		Source:   "kugou-lite",
+		ID:       "kg_norights",
+		Title:    "NoRights Song",
+		Artists:  []model.ArtistRef{{Name: "Artist"}},
+		Duration: 200 * time.Second,
+	}
+	src, id, q, ok = c.ResolveBestTarget(trNoRights)
+	if !ok || src != "kugou-lite" || q != "high" {
+		t.Fatalf("NoRights ResolveBestTarget = (%q, %q, %q, %v), want (kugou-lite, kg_norights, high, true)", src, id, q, ok)
 	}
 }
