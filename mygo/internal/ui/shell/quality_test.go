@@ -963,3 +963,93 @@ export function stream({ id }) { return { url: "https://ne.test/" + id + ".mp3",
 		t.Fatalf("kugou playlist tracks = %+v", detail.Tracks)
 	}
 }
+
+func TestNowPlayingShowsAlbumLinkTrackStatsAndDelegatedComments(t *testing.T) {
+	kgDir := filepath.Join(t.TempDir(), "kugou-lite")
+	if err := os.MkdirAll(kgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(kgDir, "plugin.json"), []byte(`{
+		"id":"kugou-lite","name":"酷狗音乐 Lite","version":"1.0.0","main":"index.js"
+	}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(kgDir, "index.js"), []byte(`
+export function stream() { return { url: "https://kg.test/1.mp3", type: "mp3" }; }
+export function album({ id }) { return { album: { id, name: "叶惠美" }, tracks: [] }; }
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	neDir := filepath.Join(t.TempDir(), "netease")
+	if err := os.MkdirAll(neDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(neDir, "plugin.json"), []byte(`{
+		"id":"netease","name":"网易云音乐","version":"1.0.0","main":"index.js"
+	}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(neDir, "index.js"), []byte(`
+export function stream() { return { url: "https://ne.test/186016.mp3", type: "mp3" }; }
+export function comments({ id }) {
+  return {
+    total: 714706,
+    more: false,
+    comments: [{ id: "c1", user: { name: "热评用户" }, text: "这是一条热评", likes: 122576, time: 1700000000000 }]
+  };
+}
+export function trackStats({ id }) {
+  return { likes: 6843436, comments: 714706 };
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	qs := newTestQualityStreams()
+	w, _ := openWithOnlineQuality(t, kgDir, "kugou-lite", qs)
+	pkgNE, err := w.plugins.Installer.FromFolder(neDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.plugins.Install(pkgNE); err != nil {
+		t.Fatal(err)
+	}
+	w.step(200 * time.Millisecond)
+
+	// Play a Kugou track with Album info and Fallback to NetEase:
+	// Now Playing must show the clickable album name ("叶惠美"), track likes count ("684 万"),
+	// comments tab with count ("71 万"), and NetEase comments + comment likes ("12 万").
+	w.playback.Play(playback.Songs{Tracks: []*model.Track{{
+		Source:   "kugou-lite",
+		ID:       "kg_ext_1",
+		Title:    "晴天",
+		Artists:  []model.ArtistRef{{ID: "6452", Name: "周杰伦"}},
+		Album:    model.AlbumRef{ID: "966846", Name: "叶惠美"},
+		Duration: 269 * time.Second,
+		Fallback: &model.TrackRef{Source: "netease", ID: "186016"},
+	}}}, 0)
+	w.step(200 * time.Millisecond)
+
+	w.app.Navigation.OpenNowPlaying(navigation.Lyrics)
+	w.until(func() bool {
+		return w.HasText("叶惠美") && w.HasText("评论") && w.HasText("71 万") && w.HasText("684 万")
+	})
+
+	// Open Comments tab -> delegated NetEase comment and its like count appear.
+	if err := w.Click("评论"); err != nil {
+		t.Fatalf("click comments tab: %v", err)
+	}
+	w.until(func() bool {
+		return w.HasText("这是一条热评") && w.HasText("12 万")
+	})
+
+	// Clicking the album name in Now Playing closes Now Playing and navigates to the Album page.
+	if err := w.Click("叶惠美"); err != nil {
+		t.Fatalf("click album name: %v", err)
+	}
+	w.until(func() bool {
+		r := w.app.Navigation.Route().Peek()
+		return !w.app.Navigation.NowPlaying().Peek() && r.Page == navigation.Album && r.ID == "966846"
+	})
+}

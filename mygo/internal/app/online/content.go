@@ -454,15 +454,64 @@ func (c *Content) Similar(t *model.Track) *Result[[]*model.Track] {
 		}))
 }
 
+// featureSource resolves which plugin source and track ID handle an optional
+// track feature op (such as comments or trackStats). Tracks with an explicit
+// Fallback prefer their delegated playback source when it supports op;
+// otherwise t's own source is preferred, falling back to its playback source.
+func (c *Content) featureSource(t *model.Track, op string) (source, id string) {
+	if t == nil || !t.FromPlugin() {
+		return "", ""
+	}
+	pbSrc, pbID := c.PlaybackSource(t)
+	if t.Fallback != nil && pbSrc != "" && pbID != "" && pbSrc != t.Source && c.SourceCan(pbSrc, op) {
+		return pbSrc, pbID
+	}
+	if c.SourceCan(t.Source, op) {
+		return t.Source, t.ID
+	}
+	if pbSrc != "" && pbID != "" && c.SourceCan(pbSrc, op) {
+		return pbSrc, pbID
+	}
+	return "", ""
+}
+
+// CanTrackOp reports whether t can perform an optional track feature op via
+// either its own source or its active playback source.
+func (c *Content) CanTrackOp(t *model.Track, op string) bool {
+	src, id := c.featureSource(t, op)
+	return src != "" && id != ""
+}
+
+// CommentsSource returns the plugin source ID and track ID that serve
+// comments for t.
+func (c *Content) CommentsSource(t *model.Track) (source, id string) {
+	return c.featureSource(t, plugin.OpComments)
+}
+
+// TrackStats loads optional social counts (likes/favorites and comments) for
+// t, cached in memory. Returns nil when no plugin serves trackStats for t.
+func (c *Content) TrackStats(t *model.Track) *Result[model.TrackStats] {
+	src, id := c.featureSource(t, plugin.OpTrackStats)
+	if src == "" || id == "" {
+		return nil
+	}
+	return Load(c.Data, c.Post, c.key(src, "stats/"+url.PathEscape(id)), PolicyQualities,
+		on(c, src, func(s *plugin.Source) (*model.TrackStats, error) { return s.TrackStats(id) }))
+}
+
 // Comments finds a page of comments on a song, and gives it to done on the
 // main thread. They are never kept: they change as people write.
 func (c *Content) Comments(t *model.Track, sort string, offset int, done func(*model.CommentPage, error)) {
+	src, id := c.CommentsSource(t)
+	if src == "" {
+		src, id = t.Source, t.ID
+	}
 	go func() {
 		var page *model.CommentPage
-		s := c.Plugin(t.Source)
-		err := error(&model.SourceMissing{ID: t.Source})
+		s := c.Plugin(src)
+		err := error(&model.SourceMissing{ID: src})
 		if s != nil {
-			page, err = s.Comments(t.ID, sort, offset)
+			page, err = s.Comments(id, sort, offset)
 		}
 		c.Post(func() { done(page, err) })
 	}()
@@ -472,11 +521,15 @@ func (c *Content) Comments(t *model.Track, sort string, offset int, done func(*m
 // gives done what the source made of it on the main thread: nil when the
 // source doesn't tell.
 func (c *Content) PostComment(t *model.Track, text, replyTo string, done func(*model.Comment, error)) {
+	src, id := c.CommentsSource(t)
+	if src == "" {
+		src, id = t.Source, t.ID
+	}
 	go func() {
 		var made *model.Comment
-		err := error(&model.SourceMissing{ID: t.Source})
-		if s := c.Plugin(t.Source); s != nil {
-			made, err = s.PostComment(t.ID, text, replyTo)
+		err := error(&model.SourceMissing{ID: src})
+		if s := c.Plugin(src); s != nil {
+			made, err = s.PostComment(id, text, replyTo)
 		}
 		c.Post(func() { done(made, err) })
 	}()
@@ -485,10 +538,14 @@ func (c *Content) PostComment(t *model.Track, text, replyTo string, done func(*m
 // LikeComment likes a comment on a song, or stops, and tells done how it
 // went on the main thread.
 func (c *Content) LikeComment(t *model.Track, id string, on bool, done func(error)) {
+	src, tid := c.CommentsSource(t)
+	if src == "" {
+		src, tid = t.Source, t.ID
+	}
 	go func() {
-		err := error(&model.SourceMissing{ID: t.Source})
-		if s := c.Plugin(t.Source); s != nil {
-			err = s.LikeComment(t.ID, id, on)
+		err := error(&model.SourceMissing{ID: src})
+		if s := c.Plugin(src); s != nil {
+			err = s.LikeComment(tid, id, on)
 		}
 		c.Post(func() { done(err) })
 	}()
