@@ -43,10 +43,12 @@ type Audio struct {
 	// others; without it the cache trims itself.
 	Grew func()
 
-	dirMu    sync.RWMutex
-	mu       sync.Mutex
-	inflight map[string]*download
-	trimming atomic.Bool
+	dirMu     sync.RWMutex
+	mu        sync.Mutex
+	inflight  map[string]*download
+	trimming  atomic.Bool
+	proxyOnce sync.Once
+	proxy     *streamProxy
 	// gen counts invalidations: a download started before one is not kept.
 	gen uint64
 	// dropped are the invalidations since adopting began: what they match is
@@ -57,6 +59,7 @@ type Audio struct {
 type download struct {
 	done   chan struct{}
 	cancel context.CancelFunc
+	live   *liveStream
 	err    error // set before done closes
 }
 
@@ -347,6 +350,9 @@ func (a *Audio) download(ctx context.Context, key string, s *model.AudioStream, 
 	}), buf)
 	if cerr := f.Close(); err == nil {
 		err = cerr
+	}
+	if err == nil && resp.ContentLength > 0 && written != resp.ContentLength {
+		err = fmt.Errorf("audio cache: truncated download (%d of %d bytes)", written, resp.ContentLength)
 	}
 	if err == nil {
 		err = os.Rename(tmp, audio)

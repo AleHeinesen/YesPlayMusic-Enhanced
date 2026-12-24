@@ -221,8 +221,16 @@ func TestAPlayingSongIsKeptAndPlaysFromTheCacheNextTime(t *testing.T) {
 	g := newRig(t)
 	s := songs("a")[0]
 	st, err := g.streams.Resolve(s)
-	if err != nil || !strings.HasSuffix(st.Path(), "/a.mp3") || st.Headers["X-Id"] != "a" {
+	if err != nil || !strings.HasPrefix(st.Path(), "http://127.0.0.1:") || !strings.HasSuffix(st.Path(), ".mp3") {
 		t.Fatalf("%+v %v", st, err)
+	}
+	resp, err := http.Get(st.Path())
+	if err != nil {
+		t.Fatalf("GET proxied stream: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("proxied status = %d", resp.StatusCode)
 	}
 	until(t, "a cached", func() bool { return g.cached("a") })
 	st, ok := g.streams.Ready(s)
