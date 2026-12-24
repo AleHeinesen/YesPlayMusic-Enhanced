@@ -14,6 +14,7 @@ import (
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/playback"
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/settings"
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
+	"github.com/qier222/YesPlayMusic/mygo/internal/ui/l10n"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/shell"
 )
 
@@ -193,12 +194,13 @@ func TestQueueButtonOpensTheQueue(t *testing.T) {
 	w := playing(t)
 	w.ClickAt(w.middle("播放队列"))
 	w.step(time.Second)
-	w.wants("接下来", true)
+	w.wants(l10n.TrackCount(songs), true)
+	w.wants("Song 2", true)
 	if err := w.Click("正在播放"); err != nil {
 		t.Fatal(err)
 	}
 	w.step(time.Second)
-	w.wants("接下来", false)
+	w.wants(l10n.TrackCount(songs), false)
 	w.wants("Line 1", true)
 }
 
@@ -376,14 +378,22 @@ func TestQueueIsReordered(t *testing.T) {
 	w.ClickAt(w.middle("播放队列"))
 	w.step(time.Second)
 	row := func(i int) ui.Point { return ui.Point{X: 400, Y: 270 + float32(i)*65} }
+	// Full queue is numbered 1..N and includes the current song (Song 1 at row 0).
+	if !w.HasExactText("1") || !w.HasExactText("2") || !w.HasExactText("3") || !w.HasExactText("4") {
+		t.Fatalf("expected 1-based queue numbering; texts=%q", w.Texts())
+	}
 	// A double click, as the desktop sends it: the first press counts one.
 	double := func(p ui.Point) { w.ClickCount(p, 1); w.ClickCount(p, 2) }
-	double(row(2)) // Song 4, after which Song 5 and on play
+	double(row(3)) // Song 4 (number 4); Song 1..3 remain visible above it!
 	w.step(time.Second)
 	if w.engine.loaded != "/music/004.m4a" {
 		t.Fatalf("a double click played %q", w.engine.loaded)
 	}
-	from := row(1)
+	if !w.HasText("Song 1") || !w.HasText("Song 2") || !w.HasText("Song 3") {
+		t.Fatalf("expected songs before current to remain visible in full queue; texts=%q", w.Texts())
+	}
+	// Drag Song 6 (row 5) down 3 rows past Song 8.
+	from := row(5)
 	w.Drag(from, ui.Point{X: from.X, Y: from.Y + 3*65})
 	w.step(time.Second)
 	var order []string
@@ -393,10 +403,16 @@ func TestQueueIsReordered(t *testing.T) {
 	if got := fmt.Sprint(order); got != "[Song 5 Song 7 Song 8 Song 6 Song 9]" {
 		t.Errorf("the queue is %v", got)
 	}
-	double(row(2))
+	double(row(6)) // Song 8 is now at index 6 (number 7)
 	w.step(time.Second)
 	if w.engine.loaded != "/music/008.m4a" {
 		t.Errorf("a double click played %q", w.engine.loaded)
+	}
+	// Double-clicking a song before the current one (Song 2 at row 1) jumps back to it.
+	double(row(1))
+	w.step(time.Second)
+	if w.engine.loaded != "/music/002.m4a" {
+		t.Errorf("a double click on earlier song played %q, want /music/002.m4a", w.engine.loaded)
 	}
 }
 

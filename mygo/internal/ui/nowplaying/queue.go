@@ -1,6 +1,7 @@
 package nowplaying
 
 import (
+	"strconv"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/playback"
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
+	"github.com/qier222/YesPlayMusic/mygo/internal/ui/assets"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/l10n"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/theme"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/widget"
@@ -15,44 +17,68 @@ import (
 
 const (
 	queueRow   = 65
-	queueInset = 10 // from the edge of a row to its cover, which lines up with the label
+	queueInset = 10 // from the edge of a row to its leading number, lined up with the label
 	queueCover = 45
 )
 
-// queue is the list of what plays next. A double click plays a song of it,
-// and a drag puts it elsewhere.
+// queue is the complete playback queue (including songs before, at, and after
+// the current one), with 1-based numbering. A double click plays any song of
+// it, and a drag reorders upcoming songs.
 func (n *Page) queue() {
-	next := n.Playback.UpNext()
+	entries := n.Playback.Entries()
 	ui.Column().PassThrough(true).Style(
 		s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(queueTop), s.Bottom(0),
 	).Children(func() {
-		ui.Text(l10n.UpNext()).Style(s.MarginBottom(14), theme.Text(13, 700, theme.Semi), s.TextColor(white(0.6)))
-		ui.Show(func() bool { return len(next.Get()) == 0 }, func() {
+		ui.Row().Style(s.Width(leftWidth), s.MarginBottom(14), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+			ui.Text(l10n.Queue()).Style(theme.Text(13, 700, theme.Semi), s.TextColor(white(0.6)))
+			ui.Text(func() string {
+				if total := len(entries.Get()); total > 0 {
+					return l10n.TrackCount(total)
+				}
+				return ""
+			}).Style(theme.Text(12, 600, theme.Body), theme.Digits, s.TextColor(white(0.45)))
+		})
+		ui.Show(func() bool { return len(entries.Get()) == 0 }, func() {
 			ui.Text(l10n.QueueEmpty()).Style(s.MarginTop(12), theme.Text(15, 600, theme.Body), s.TextColor(white(0.5)))
-		}, func() { n.queueList(next) })
+		}, func() { n.queueList(entries) })
 	})
 }
 
-func (n *Page) queueList(next ui.Reader[[]playback.Entry]) {
+func (n *Page) queueList(entries ui.Reader[[]playback.Entry]) {
 	place := ui.NewScrollState()
+	curIdx := n.Playback.CurrentIndex()
 	opening := true
-	ui.Current().Post(func() { opening = false })
-	list := ui.List(next.Get, func(e playback.Entry) uint64 { return e.ID }, func(e playback.Entry, at ui.ListRow) {
+	ui.Current().Post(func() {
+		opening = false
+		if idx := curIdx.Peek(); idx > 2 {
+			place.ScrollTo(0, float32(idx-2)*queueRow)
+		}
+	})
+	list := ui.List(entries.Get, func(e playback.Entry) uint64 { return e.ID }, func(e playback.Entry, at ui.ListRow) {
 		if opening {
 			widget.ComeIn(at.Element(), time.Duration(min(ui.Untrack(at.Index), 8))*30*time.Millisecond)
 		}
-		n.queued(e)
+		n.queued(e, at, curIdx)
 	})
-	list.RowHeight(queueRow).OnActivate(func(e playback.Entry) { n.Playback.PlayEntry(e.ID) }).
+	list.RowHeight(queueRow).OnActivate(func(e playback.Entry) {
+		if idx := curIdx.Peek(); idx >= 0 {
+			all := entries.Peek()
+			if idx < len(all) && all[idx].ID == e.ID {
+				n.Playback.Toggle()
+				return
+			}
+		}
+		n.Playback.PlayEntry(e.ID)
+	}).
 		MoveAnimation(theme.Curve(220*time.Millisecond, theme.EaseOutCubic)).
 		Reorder(func(rows []int, to int) {
-			entries := next.Peek()
+			all := entries.Peek()
 			var before uint64 // the end
-			if to < len(entries) {
-				before = entries[to].ID
+			if to < len(all) {
+				before = all[to].ID
 			}
 			for _, i := range rows {
-				n.Playback.Move(entries[i].ID, before)
+				n.Playback.Move(all[i].ID, before)
 			}
 		}).
 		Label(l10n.Queue()).
@@ -61,26 +87,78 @@ func (n *Page) queueList(next ui.Reader[[]playback.Entry]) {
 	widget.FadeEdges(list.Element, place, 24)
 }
 
-func (n *Page) queued(e playback.Entry) {
+func (n *Page) queued(e playback.Entry, at ui.ListRow, curIdx ui.Reader[int]) {
 	t := e.Track
-	play := func() { n.Playback.PlayEntry(e.ID) }
+	isCurrent := func() bool { return at.Index() == curIdx.Get() }
+	isPlayed := func() bool {
+		ci := curIdx.Get()
+		return ci >= 0 && at.Index() < ci
+	}
+	playingCurrent := func() bool { return isCurrent() && n.Playback.Playing().Get() }
+	play := func() {
+		if isCurrent() {
+			n.Playback.Toggle()
+			return
+		}
+		n.Playback.PlayEntry(e.ID)
+	}
 	row := ui.Row().Group()
 	held := n.SongMenu(row, func() *model.Track { return t })
 	row.Style(
-		s.Width(s.Fill), s.Height(queueRow), s.PaddingX(queueInset), s.Gap(16), s.Align(s.Center), s.Radius(14),
-		s.Background(black(0)), s.Hover(s.Background(black(0.16))), s.When(held, s.Background(black(0.16))), theme.FadeColors,
+		s.Width(s.Fill), s.Height(queueRow), s.PaddingX(queueInset), s.Gap(12), s.Align(s.Center), s.Radius(14),
+		s.Background(black(0)), s.When(isCurrent, s.Background(white(0.08))),
+		s.Hover(s.Background(black(0.16))), s.When(held, s.Background(black(0.16))), theme.FadeColors,
 	).Children(func() {
+		ui.Text(func() string { return strconv.Itoa(at.Index() + 1) }).Style(
+			s.Width(28), s.NoShrink(true), s.TextAlign(s.End),
+			theme.Text(13, 600, theme.Body), theme.Digits,
+			s.TextColor(white(0.55)),
+			s.When(isPlayed, s.TextColor(white(0.32))),
+			s.When(isCurrent, s.Of(theme.Text(13, 700, theme.Body), s.TextColor(theme.Accent))),
+		)
 		ui.Box().Style(s.Size(queueCover), s.NoShrink(true)).Children(func() {
-			widget.Cover(n.Artwork, t.Cover, queueCover, 8)
-			ui.ButtonBase().Label(l10n.ActionPlay()).OnClick(play).Style(
+			ui.Box().Style(s.Size(queueCover), s.When(isPlayed, s.Opacity(0.6))).Children(func() {
+				widget.Cover(n.Artwork, t.Cover, queueCover, 8)
+			})
+			ui.Show(playingCurrent, func() {
+				ui.Box().IgnoreInput(true).Style(
+					s.Position(s.Absolute), s.Left(0), s.Top(0), s.Size(queueCover), s.Radius(8),
+					s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center),
+					s.Background(black(0.45)), s.GroupHover(s.Opacity(0)), s.When(held, s.Opacity(0)), theme.FadeOpacity,
+				).Children(func() { widget.PlayingBars(n.Playback.Playing(), n.Playback.Levels) })
+			})
+			ui.ButtonBase().Label(func() string {
+				if playingCurrent() {
+					return l10n.ActionPause()
+				}
+				return l10n.ActionPlay()
+			}).OnClick(play).Style(
 				s.Position(s.Absolute), s.Left(0), s.Top(0), s.Size(queueCover), s.Radius(8), s.Background(black(0.4)),
 				s.Opacity(0), s.GroupHover(s.Opacity(1)), s.When(held, s.Opacity(1)), theme.FadeOpacity,
-			).Children(func() { widget.Icon("play", 20, theme.White) })
+			).Children(func() {
+				ui.Icon(func() *ui.SVG {
+					if playingCurrent() {
+						return assets.Icon("pause", 20)
+					}
+					return assets.Icon("play", 20)
+				}).Style(s.Size(20), s.TextColor(theme.White))
+			})
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(5)).Children(func() {
-			widget.RatedTitle(t.Title, t.ContentRating, theme.Text(15, 700, theme.Body), s.TextColor(theme.White))
-			widget.Links(n.links().Artists(t), white(0.6), theme.White, theme.Text(12, 600, theme.Body))
+			widget.RatedTitle(t.Title, t.ContentRating,
+				theme.Text(15, 700, theme.Body),
+				s.TextColor(theme.White),
+				s.When(isPlayed, s.TextColor(white(0.58))),
+				s.When(isCurrent, s.TextColor(theme.Accent)),
+			)
+			widget.Links(n.links().Artists(t), white(0.6), theme.White,
+				theme.Text(12, 600, theme.Body),
+				s.When(isPlayed, s.Opacity(0.65)),
+			)
 		})
-		ui.Text(l10n.Clock(t.Duration)).Style(theme.Text(13, 600, theme.Body), theme.Digits, s.TextColor(white(0.55)))
+		ui.Text(l10n.Clock(t.Duration)).Style(
+			theme.Text(13, 600, theme.Body), theme.Digits,
+			s.TextColor(white(0.55)), s.When(isPlayed, s.TextColor(white(0.32))),
+		)
 	})
 }
