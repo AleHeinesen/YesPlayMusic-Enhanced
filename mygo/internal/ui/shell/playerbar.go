@@ -58,7 +58,7 @@ func hasBar(app App) bool { return app.Playback.Current().Get() != nil || full(a
 
 // playerBar floats over the bottom of the page while there is a song. In
 // Coverflow it begins with a way back, which stays without a song.
-func playerBar(app App, menu songMenu) {
+func playerBar(app App, menu songMenu, quality *QualityController) {
 	pb := app.Playback
 	empty := func() bool { return pb.Current().Get() == nil }
 	ui.Show(func() bool { return hasBar(app) }, func() {
@@ -96,6 +96,9 @@ func playerBar(app App, menu songMenu) {
 					controlsSegment(pb)
 					repeatSegment(pb)
 					volumeSegment(pb, app.NaturalScrolling)
+					ui.Show(func() bool { return pb.Current().Get().FromPlugin() && quality != nil }, func() {
+						qualitySegment(quality)
+					})
 					queueSegment(app.Navigation)
 				})
 			})
@@ -256,6 +259,13 @@ func queueSegment(nav *navigation.Navigation) {
 	widget.Segment(button, 24, func() { nav.OpenNowPlaying(navigation.Queue) }, func() widget.SegmentState {
 		return widget.SegmentState{Icon: "queue", Label: l10n.Queue(), Color: theme.Ink}
 	})
+}
+
+func qualitySegment(q *QualityController) {
+	widget.QualityButton(widget.QualityLook{
+		MinWidth: 52, MaxWidth: 96, Height: segmentHeight, Radius: segmentRadius, PadX: 12,
+		Box: s.Shadow(segmentShadow), Rest: theme.Floating, Hover: theme.Hover, Text: theme.Ink, Accent: theme.Accent,
+	}, q.State, q.Open, q.SelectCurrent)
 }
 
 func volumeSegment(pb *playback.Playback, natural func() bool) {

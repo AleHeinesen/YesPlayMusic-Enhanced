@@ -125,6 +125,31 @@ func run() error {
 	colors := cache.NewColors(caching)
 	streams := &online.Streams{
 		Audio: audio,
+		Quality: func(src string) string {
+			s := source(src)
+			var declared []models.QualityOption
+			if s != nil {
+				declared = s.Info().Qualities
+			}
+			saved := prefs.StreamQuality(src)
+			if saved == "" && s != nil {
+				// Migrate a legacy plugin-setting quality choice once.
+				if legacy := strings.TrimSpace(s.Setting("quality")); legacy != "" && models.ValidQualityID(legacy) {
+					valid := len(declared) == 0 && (legacy == "standard" || legacy == "high" || legacy == "lossless")
+					for _, opt := range declared {
+						if opt.ID == legacy {
+							valid = true
+							break
+						}
+					}
+					if valid {
+						prefs.SetStreamQuality(src, legacy)
+						saved = legacy
+					}
+				}
+			}
+			return settings.ResolveQuality(saved, declared)
+		},
 		Stream: func(src, id, quality string) (*models.AudioStream, error) {
 			if s := source(src); s != nil {
 				return s.Stream(id, quality)

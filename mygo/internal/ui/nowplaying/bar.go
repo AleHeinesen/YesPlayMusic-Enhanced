@@ -67,6 +67,12 @@ func (n *Page) bar(c *controls) {
 				}, fixed("exit-full-screen", l10n.ActionExitFullScreen(), theme.White))
 			})
 		}
+		ui.Show(func() bool { return pb.Current().Get().FromPlugin() && n.QualityState != nil }, func() {
+			widget.QualityButton(widget.QualityLook{
+				MinWidth: button.Width, MaxWidth: 108, Height: barHeight, Radius: barRadius, PadX: 14,
+				Box: s.Of(), Rest: black(0.22), Hover: black(0.42), Text: theme.White, Accent: theme.Accent,
+			}, n.QualityState, n.QualityOpen, n.QualitySelect)
+		})
 		n.more(widget.Segment(button, 24, nil, fixed("more", l10n.ActionMore(), theme.White)))
 	})
 }

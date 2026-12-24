@@ -299,6 +299,50 @@ func (p *Pages) playbackChoices() {
 		})
 		toggle(l10n.SettingsDockArt(), "", settings.DockArt)
 	}
+	if p.Plugins != nil && p.QualityOptions != nil && p.QualitySelected != nil && p.SelectQuality != nil {
+		onlineSource := func() string {
+			p.Plugins.Watch()
+			src := p.Plugins.Chosen()
+			if src == "" || src == model.SourceLocal {
+				return ""
+			}
+			return src
+		}
+		ui.Show(func() bool { return onlineSource() != "" }, func() {
+			settingsRule()
+			settingsRow(64, l10n.AudioQuality(), "", nil, func() {
+				pick(l10n.AudioQuality(), func() string {
+					src := onlineSource()
+					if src == "" {
+						return ""
+					}
+					sel := p.QualitySelected(src)
+					for _, opt := range p.QualityOptions(src) {
+						if opt.ID == sel {
+							return opt.Label
+						}
+					}
+					return sel
+				}, func() []widget.Option {
+					src := onlineSource()
+					if src == "" {
+						return nil
+					}
+					sel := p.QualitySelected(src)
+					var items []widget.Option
+					for _, opt := range p.QualityOptions(src) {
+						id := opt.ID
+						items = append(items, widget.Option{
+							Label:  opt.Label,
+							Chosen: id == sel,
+							Choose: func() { p.SelectQuality(src, id) },
+						})
+					}
+					return items
+				})
+			})
+		})
+	}
 	settingsRule()
 	if p.Playback == nil {
 		return
