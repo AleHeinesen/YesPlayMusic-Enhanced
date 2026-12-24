@@ -28,6 +28,25 @@ type QualityStreams interface {
 	QualityOf(source string) string
 }
 
+// DelegatingStreams is an optional extension of Streams that reports which
+// source plugin actually resolves playback for a track (e.g., cross-source
+// fallback).
+type DelegatingStreams interface {
+	PlaybackSource(t *model.Track) string
+}
+
+func (p *Playback) playbackSource(t *model.Track) string {
+	if t == nil {
+		return ""
+	}
+	if ds, ok := p.streams.(DelegatingStreams); ok {
+		if src := ds.PlaybackSource(t); src != "" {
+			return src
+		}
+	}
+	return t.Source
+}
+
 type pendingSwitch struct {
 	gen        uint64
 	fileID     uint64
@@ -86,9 +105,9 @@ func (p *Playback) SwitchQuality(source, quality string, commit func(), onResult
 		}
 	}
 	t := p.current.Peek()
-	if t == nil || !online(t) || t.Source != source || !p.loaded || p.streams == nil {
+	if t == nil || !online(t) || p.playbackSource(t) != source || !p.loaded || p.streams == nil {
 		doCommit()
-		if t != nil && online(t) && t.Source == source && !p.loaded {
+		if t != nil && online(t) && p.playbackSource(t) == source && !p.loaded {
 			p.stream.Set(StreamInfo{})
 		}
 		finish(StreamInfo{}, nil)

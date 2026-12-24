@@ -39,6 +39,12 @@ type AlbumRef struct {
 	ContentRating ContentRating `json:",omitempty"`
 }
 
+// TrackRef points to an equivalent song in another source plugin.
+type TrackRef struct {
+	Source string `json:"source,omitempty"`
+	ID     string `json:"id,omitempty"`
+}
+
 // Track is a song of some source. Tracks are shared between goroutines and
 // views, so nothing changes one after it was made.
 type Track struct {
@@ -59,6 +65,10 @@ type Track struct {
 	ContentRating ContentRating `json:",omitempty"`
 	Unavailable   bool          // the source can't play it
 	URL           string        `json:",omitempty"` // its page on the service, empty when unknown
+	// Fallback, when set, names an equivalent track in another source plugin.
+	// When that plugin is running and can stream, playback (stream, qualities,
+	// and lyrics) delegates to it while playlist identity stays on Source/ID.
+	Fallback *TrackRef `json:",omitempty"`
 }
 
 // Album is the songs of a source that share an album.

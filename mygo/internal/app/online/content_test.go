@@ -166,3 +166,81 @@ func TestTrackQualitiesFallsBackOnError(t *testing.T) {
 		t.Fatalf("expected static manifest fallback on error, got %+v", got)
 	}
 }
+
+func TestContentFallbackDelegatesQualitiesAndLyrics(t *testing.T) {
+	makePlugin := func(id, manifest, js string) *plugin.Source {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), id)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "index.js"), []byte(js), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s, err := plugin.StartSource(dir, plugin.SourceOptions{DataRoot: t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		return s
+	}
+
+	kg := makePlugin("kugou-lite",
+		`{"id":"kugou-lite","name":"KG","version":"1.0.0","main":"index.js","qualities":[{"id":"standard","label":"标准"},{"id":"high","label":"极高"}]}`,
+		`export function stream() { return { url: "https://kg.test/1.mp3", type: "mp3", quality: "high" }; }
+		 export function qualities() { return [{ id: "standard" }, { id: "high" }]; }
+		 export function lyrics() { return { lrc: "[00:01.00]KG lyric" }; }`,
+	)
+	ne := makePlugin("netease",
+		`{"id":"netease","name":"NE","version":"1.0.0","main":"index.js","qualities":[{"id":"standard","label":"标准"},{"id":"high","label":"极高"},{"id":"jymaster","label":"超清母带"}]}`,
+		`export function stream({ id, quality }) { return { url: "https://ne.test/" + id + ".flac", type: "flac", quality }; }
+		 export function qualities({ id }) { return [{ id: "standard" }, { id: "high" }, { id: "jymaster", bitRate: 2800000, description: "id=" + id }]; }
+		 export function lyrics({ id }) { return { lrc: "[00:01.00]NE lyric " + id }; }`,
+	)
+
+	pluginsMap := map[string]*plugin.Source{"kugou-lite": kg, "netease": ne}
+	c := &Content{
+		Data:   &Data{Dir: t.TempDir()},
+		Plugin: func(id string) *plugin.Source { return pluginsMap[id] },
+		Post:   func(f func()) { f() },
+	}
+	tr := &model.Track{Source: "kugou-lite", ID: "hash1|0|0|200", Fallback: &model.TrackRef{Source: "netease", ID: "186016"}}
+
+	src, id := c.PlaybackSource(tr)
+	if src != "netease" || id != "186016" {
+		t.Fatalf("PlaybackSource = (%q, %q), want (netease, 186016)", src, id)
+	}
+	ch := make(chan []model.QualityOption, 1)
+	c.TrackQualities(tr, func(opts []model.QualityOption, err error) {
+		if err != nil {
+			t.Errorf("TrackQualities err: %v", err)
+		}
+		ch <- opts
+	})
+	opts := <-ch
+	if len(opts) != 3 || opts[2].ID != "jymaster" || opts[2].Label != "超清母带" || opts[2].Description != "id=186016" {
+		t.Fatalf("delegated TrackQualities = %+v", opts)
+	}
+	if lyr := c.Lyrics(tr); lyr == nil || len(lyr.Lines) == 0 || lyr.Lines[0].Text != "NE lyric 186016" {
+		t.Fatalf("delegated Lyrics = %+v", lyr)
+	}
+
+	// When netease plugin is absent, PlaybackSource falls back to kugou-lite.
+	delete(pluginsMap, "netease")
+	src, id = c.PlaybackSource(tr)
+	if src != "kugou-lite" || id != "hash1|0|0|200" {
+		t.Fatalf("without netease: PlaybackSource = (%q, %q)", src, id)
+	}
+	c.TrackQualities(tr, func(opts []model.QualityOption, err error) {
+		if err != nil {
+			t.Errorf("fallback TrackQualities err: %v", err)
+		}
+		ch <- opts
+	})
+	if fbOpts := <-ch; len(fbOpts) != 2 {
+		t.Fatalf("fallback TrackQualities = %+v, want 2 kugou tiers", fbOpts)
+	}
+}

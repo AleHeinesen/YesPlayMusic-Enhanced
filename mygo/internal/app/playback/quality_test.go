@@ -12,12 +12,20 @@ import (
 )
 
 type qualityStreams struct {
-	mu      sync.Mutex
-	curQ    string
-	gates   map[string]chan struct{}
-	failQ   map[string]error
-	streams map[string]*model.AudioStream // key: id + ":" + q
-	ready   map[string]*model.AudioStream // key: id
+	mu       sync.Mutex
+	curQ     string
+	delegate func(*model.Track) string
+	gates    map[string]chan struct{}
+	failQ    map[string]error
+	streams  map[string]*model.AudioStream // key: id + ":" + q
+	ready    map[string]*model.AudioStream // key: id
+}
+
+func (q *qualityStreams) PlaybackSource(t *model.Track) string {
+	if q.delegate != nil {
+		return q.delegate(t)
+	}
+	return t.Source
 }
 
 func newQualityStreams() *qualityStreams {
@@ -499,5 +507,37 @@ func TestSwitchQualityWhenUnloadedOrOtherSourceCommitsImmediately(t *testing.T) 
 	qb.SwitchQuality("test.src", "hires", func() { committed++ }, func(_ StreamInfo, err error) { gotErr = err })
 	if committed != 2 || gotErr != nil || len(qb.engine.calls) != 0 {
 		t.Fatalf("local track: committed=%d err=%v calls=%v", committed, gotErr, qb.engine.calls)
+	}
+}
+
+func TestSwitchQualityFollowsDelegatedPlaybackSource(t *testing.T) {
+	qb := startQuality(t)
+	qb.qs.delegate = func(tr *model.Track) string {
+		if tr.Fallback != nil {
+			return tr.Fallback.Source
+		}
+		return tr.Source
+	}
+	qb.qs.ready["kg1"] = &model.AudioStream{URL: "stream://ne/high", Type: "mp3", Quality: "high", BitRate: 320000}
+	qb.qs.streams["kg1:jymaster"] = &model.AudioStream{URL: "stream://ne/jymaster", Type: "flac", Quality: "jymaster", BitRate: 2800000}
+	tr := &model.Track{Source: "kugou-lite", ID: "kg1", Title: "Song", Fallback: &model.TrackRef{Source: "netease", ID: "186016"}}
+	qb.Play(Songs{Tracks: []*model.Track{tr}}, 0)
+	qb.Handle(player.Event{Kind: player.EventDuration, ID: qb.engine.loaded, Time: 3 * time.Minute})
+	qb.Handle(player.Event{Kind: player.EventPosition, ID: qb.engine.loaded, Time: 40 * time.Second})
+	qb.engine.calls = nil
+
+	committed := 0
+	var got StreamInfo
+	var gotErr error
+	qb.SwitchQuality("netease", "jymaster", func() { committed++ }, func(info StreamInfo, err error) {
+		got, gotErr = info, err
+	})
+	qb.drain()
+	if !slices.Contains(qb.engine.calls, "load stream://ne/jymaster") {
+		t.Fatalf("expected delegated switch reload, got %v", qb.engine.calls)
+	}
+	qb.Handle(player.Event{Kind: player.EventOpened, ID: qb.engine.loaded})
+	if gotErr != nil || committed != 1 || got.TrackKey != "kugou-lite:kg1" || got.Quality != "jymaster" {
+		t.Fatalf("got=%+v err=%v committed=%d", got, gotErr, committed)
 	}
 }

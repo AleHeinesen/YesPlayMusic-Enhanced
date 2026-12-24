@@ -79,22 +79,37 @@ func (q *QualityController) Reset() {
 	q.loading.Set(false)
 }
 
+// playbackSource returns the source plugin ID that handles qualities and
+// streaming for t (following t.Fallback when its target plugin is running).
+func (q *QualityController) playbackSource(t *model.Track) string {
+	if t == nil {
+		return ""
+	}
+	if q.app.Content != nil {
+		if src, _ := q.app.Content.PlaybackSource(t); src != "" {
+			return src
+		}
+	}
+	return t.Source
+}
+
 // EnsureLoaded fetches per-track qualities for t if not already loaded in the
-// current UI language.
+// current UI language and active playback source.
 func (q *QualityController) EnsureLoaded(t *model.Track) {
 	if t == nil || !t.FromPlugin() {
 		q.Reset()
 		return
 	}
 	key := t.Key()
-	fetchKey := l10n.Current() + "|" + key
+	src := q.playbackSource(t)
+	fetchKey := l10n.Current() + "|" + src + "|" + key
 	if q.fetched == fetchKey {
 		return
 	}
 	q.fetched = fetchKey
 	q.trackKey.Set(key)
 	q.options.Set(nil)
-	if q.app.Content == nil || !q.app.Content.SourceCan(t.Source, "qualities") {
+	if q.app.Content == nil || !q.app.Content.SourceCan(src, "qualities") {
 		q.loading.Set(false)
 		return
 	}
@@ -133,13 +148,14 @@ func (q *QualityController) State() widget.QualityMenuState {
 	if q.app.Content != nil {
 		q.app.Content.Revision().Get()
 	}
-	opts := q.SourceOptions(t.Source)
+	src := q.playbackSource(t)
+	opts := q.SourceOptions(src)
 	if q.trackKey.Get() == t.Key() {
 		if dyn := q.options.Get(); len(dyn) > 0 {
 			opts = dyn
 		}
 	}
-	preferred := q.Preferred(t.Source)
+	preferred := q.Preferred(src)
 	info := q.app.Playback.Stream().Get()
 	actual := ""
 	requested := preferred
@@ -198,18 +214,18 @@ func (q *QualityController) SelectCurrent(id string) {
 	if t == nil || !t.FromPlugin() {
 		return
 	}
-	q.SelectSource(t.Source, id)
+	q.SelectSource(q.playbackSource(t), id)
 }
 
 // SelectSource saves and applies quality id for source, seamlessly switching
-// the current track if it belongs to source.
+// the current track if its playback source is source.
 func (q *QualityController) SelectSource(source, id string) {
 	if source == "" || source == model.SourceLocal || !model.ValidQualityID(id) {
 		return
 	}
 	t := q.app.Playback.Current().Peek()
 	info := q.app.Playback.Stream().Peek()
-	if t != nil && t.Source == source && info.TrackKey == t.Key() && !info.Switching &&
+	if t != nil && q.playbackSource(t) == source && info.TrackKey == t.Key() && !info.Switching &&
 		q.Preferred(source) == id && (info.Quality == "" || info.Quality == id) {
 		return
 	}

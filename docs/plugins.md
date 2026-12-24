@@ -584,6 +584,10 @@ type Track = {
   duration?: number;          // Milliseconds
   url?: string;               // Track URL on the service, for sharing
   unavailable?: boolean;      // Unavailable (rights, subscription, etc.): grayed out and cannot be double-clicked to play
+  fallback?: {                // Optional equivalent track in another installed source plugin; when that plugin is enabled, stream, qualities, and lyrics delegate to it (using that plugin's login/VIP) while playlist identity stays on this source
+    source: string;
+    id: string;
+  };
   added?: string;
 };
 

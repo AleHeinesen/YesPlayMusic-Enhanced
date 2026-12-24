@@ -582,6 +582,10 @@ type Track = {
   duration?: number;          // 毫秒
   url?: string;               // 歌曲在服务上的网页，用于分享
   unavailable?: boolean;      // 放不了（版权、VIP…）：显示成灰色、不能双击播放
+  fallback?: {                // 可选的跨源播放引用：指向另一个已安装音乐源插件中的同一首歌；目标插件启用时，取流、音质列表与歌词会自动委托给该插件（复用其登录态与会员），同时保留当前源的歌单与收藏归属
+    source: string;
+    id: string;
+  };
   added?: string;
 };
 

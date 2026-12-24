@@ -106,7 +106,13 @@ func (p *Prefetch) targets(current *model.Track, upcoming []*model.Track) (audio
 				audio = append(audio, target{t, k})
 			}
 		}
-		if len(lyrics) < AheadMeta && online(t) && (p.Can == nil || p.Can(t.Source, "lyrics")) && !seenL[id] {
+		canLyrics := p.Can == nil || p.Can(t.Source, "lyrics")
+		if !canLyrics && p.Streams != nil {
+			if src := p.Streams.PlaybackSource(t); src != "" && src != t.Source {
+				canLyrics = p.Can(src, "lyrics")
+			}
+		}
+		if len(lyrics) < AheadMeta && online(t) && canLyrics && !seenL[id] {
 			seenL[id] = true
 			lyrics = append(lyrics, t)
 		}

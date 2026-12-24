@@ -134,3 +134,42 @@ func TestStreamsCacheIsolatedByQuality(t *testing.T) {
 	}
 	waitCached(s.KeyFor(tr, "hires"))
 }
+
+func TestStreamsDelegateRoutesKeyAndStream(t *testing.T) {
+	var calls []string
+	s := &Streams{
+		Audio: cache.NewAudio(t.TempDir()),
+		Space: func(src string) string { return src + "@vip" },
+		Quality: func(src string) string {
+			if src == "netease" {
+				return "jymaster"
+			}
+			return "high"
+		},
+		Delegate: func(tr *model.Track) (string, string) {
+			if tr.Fallback != nil {
+				return tr.Fallback.Source, tr.Fallback.ID
+			}
+			return tr.Source, tr.ID
+		},
+		Stream: func(src, id, q string) (*model.AudioStream, error) {
+			calls = append(calls, src+"/"+id+"/"+q)
+			return &model.AudioStream{URL: "https://media.test/" + src + "/" + id + "/" + q, Type: "flac", Quality: q}, nil
+		},
+	}
+
+	fbTrack := &model.Track{Source: "kugou-lite", ID: "kg1", Fallback: &model.TrackRef{Source: "netease", ID: "186016"}}
+	if got := s.PlaybackSource(fbTrack); got != "netease" {
+		t.Fatalf("PlaybackSource = %q, want netease", got)
+	}
+	if got := s.Key(fbTrack); got != "netease@vip/jymaster/186016" {
+		t.Fatalf("Key = %q, want netease@vip/jymaster/186016", got)
+	}
+	st, err := s.Resolve(fbTrack)
+	if err != nil || st.Quality != "jymaster" {
+		t.Fatalf("Resolve = %+v, %v", st, err)
+	}
+	if len(calls) != 1 || calls[0] != "netease/186016/jymaster" {
+		t.Fatalf("calls = %v, want [netease/186016/jymaster]", calls)
+	}
+}
