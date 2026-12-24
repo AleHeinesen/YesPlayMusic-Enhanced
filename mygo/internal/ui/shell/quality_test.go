@@ -977,6 +977,13 @@ func TestNowPlayingShowsAlbumLinkTrackStatsAndDelegatedComments(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(kgDir, "index.js"), []byte(`
 export function stream() { return { url: "https://kg.test/1.mp3", type: "mp3" }; }
 export function album({ id }) { return { album: { id, name: "叶惠美" }, tracks: [] }; }
+export function comments({ id }) {
+  return {
+    total: 520,
+    more: false,
+    comments: [{ id: "kg_c1", user: { name: "酷狗热评" }, text: "这是酷狗平台的评论", likes: 88, time: 1700000000000 }]
+  };
+}
 `), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -992,11 +999,38 @@ export function album({ id }) { return { album: { id, name: "叶惠美" }, track
 	}
 	if err := os.WriteFile(filepath.Join(neDir, "index.js"), []byte(`
 export function stream() { return { url: "https://ne.test/186016.mp3", type: "mp3" }; }
-export function comments({ id }) {
+export function album({ id }) { return { album: { id, name: "叶惠美" }, tracks: [] }; }
+export function comments({ id, sort }) {
+  if (sort === "recommend") {
+    return {
+      total: 714706,
+      more: false,
+      sorts: ["recommend", "hot", "new"],
+      comments: [{ id: "c_rec", user: { name: "推荐用户" }, text: "这是网易云推荐评论", likes: 999, time: 1700000000000 }]
+    };
+  }
   return {
     total: 714706,
     more: false,
-    comments: [{ id: "c1", user: { name: "热评用户" }, text: "这是一条热评", likes: 122576, time: 1700000000000 }]
+    sorts: ["recommend", "hot", "new"],
+    comments: [{
+      id: "c1",
+      user: { name: "热评用户" },
+      text: "这是一条热评",
+      likes: 122576,
+      replyCount: 352,
+      time: 1700000000000
+    }]
+  };
+}
+export function commentReplies({ id, commentId }) {
+  return {
+    total: 352,
+    more: false,
+    comments: [
+      { id: "r1", user: { name: "回复者A" }, text: "一级楼层回复", likes: 478, time: 1700000001000 },
+      { id: "r2", user: { name: "回复者B" }, text: "回复的回复内容", likes: 12, time: 1700000002000, replyTo: { id: "r1", user: { name: "回复者A" }, text: "一级楼层回复" } }
+    ]
   };
 }
 export function trackStats({ id }) {
@@ -1019,13 +1053,13 @@ export function trackStats({ id }) {
 
 	// Play a Kugou track with Album info and Fallback to NetEase:
 	// Now Playing must show the clickable album name ("叶惠美"), track likes count ("684 万"),
-	// comments tab with count ("71 万"), and NetEase comments + comment likes ("12 万").
+	// comments tab with count ("71 万"), NetEase comments + floor replies + platform switcher!
 	w.playback.Play(playback.Songs{Tracks: []*model.Track{{
 		Source:   "kugou-lite",
 		ID:       "kg_ext_1",
 		Title:    "晴天",
 		Artists:  []model.ArtistRef{{ID: "6452", Name: "周杰伦"}},
-		Album:    model.AlbumRef{ID: "966846", Name: "叶惠美"},
+		Album:    model.AlbumRef{ID: "18905", Name: "叶惠美"},
 		Duration: 269 * time.Second,
 		Fallback: &model.TrackRef{Source: "netease", ID: "186016"},
 	}}}, 0)
@@ -1036,20 +1070,43 @@ export function trackStats({ id }) {
 		return w.HasText("叶惠美") && w.HasText("评论") && w.HasText("71 万") && w.HasText("684 万")
 	})
 
-	// Open Comments tab -> delegated NetEase comment and its like count appear.
+	// Open Comments tab -> NetEase hot comment, 推荐 sort tab, and 展开 352 条回复 appear.
 	if err := w.Click("评论"); err != nil {
 		t.Fatalf("click comments tab: %v", err)
 	}
+	w.step(500 * time.Millisecond)
 	w.until(func() bool {
-		return w.HasText("这是一条热评") && w.HasText("12 万")
+		return w.HasText("这是一条热评") && w.HasText("12 万") && w.HasText("推荐") &&
+			w.HasText("展开 352 条回复") && w.HasText("网易云音乐") && w.HasText("酷狗音乐 Lite")
+	})
+	w.step(400 * time.Millisecond)
+
+	// Expand floor replies -> both level-1 reply and nested reply-to-reply ("▸ @回复者A") appear.
+	if err := w.Click("展开 352 条回复"); err != nil {
+		t.Fatalf("click expand replies: %v", err)
+	}
+	w.until(func() bool {
+		return w.HasText("一级楼层回复") && w.HasText("回复的回复内容") && w.HasText("▸ @回复者A")
 	})
 
-	// Clicking the album name in Now Playing closes Now Playing and navigates to the Album page.
+	// Switch to 推荐 sort tab -> NetEase recommended comments appear.
+	if err := w.Click("推荐"); err != nil {
+		t.Fatalf("click 推荐 tab: %v", err)
+	}
+	w.until(func() bool { return w.HasText("这是网易云推荐评论") })
+
+	// Switch comment platform to 酷狗音乐 Lite -> Kugou comments appear!
+	if err := w.Click("酷狗音乐 Lite"); err != nil {
+		t.Fatalf("click 酷狗音乐 Lite comment pill: %v", err)
+	}
+	w.until(func() bool { return w.HasText("这是酷狗平台的评论") })
+
+	// Clicking the album name in Now Playing closes Now Playing and navigates to the fallback NetEase Album page.
 	if err := w.Click("叶惠美"); err != nil {
 		t.Fatalf("click album name: %v", err)
 	}
 	w.until(func() bool {
 		r := w.app.Navigation.Route().Peek()
-		return !w.app.Navigation.NowPlaying().Peek() && r.Page == navigation.Album && r.ID == "966846"
+		return !w.app.Navigation.NowPlaying().Peek() && r.Page == navigation.Album && r.ID == "18905" && r.Source == "netease"
 	})
 }

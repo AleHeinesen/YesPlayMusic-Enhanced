@@ -661,5 +661,9 @@
   "qualityHighDesc": "320 kbps",
   "qualityLossless": "Bezstratna",
   "qualityLosslessShort": "SQ",
-  "qualityLosslessDesc": "FLAC"
+  "qualityLosslessDesc": "FLAC",
+  "commentSortRecommend": "Polecane",
+  "commentViewReplies": "Pokaż odpowiedzi ({count})",
+  "commentMoreReplies": "Więcej odpowiedzi",
+  "commentHideReplies": "Ukryj odpowiedzi"
 }

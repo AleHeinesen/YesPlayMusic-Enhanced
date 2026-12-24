@@ -499,6 +499,94 @@ func (c *Content) TrackStats(t *model.Track) *Result[model.TrackStats] {
 		on(c, src, func(s *plugin.Source) (*model.TrackStats, error) { return s.TrackStats(id) }))
 }
 
+// CommentTarget identifies a source plugin and matching track ID whose
+// comment section can be viewed for the current track.
+type CommentTarget struct {
+	Source     string
+	SourceName string
+	TrackID    string
+}
+
+// CommentSources resolves all enabled source plugins that support comments
+// for t: the primary comment source first, followed by any other enabled
+// searchable source where t is matched (reusing the cross-source match cache).
+func (c *Content) CommentSources(t *model.Track, done func([]CommentTarget)) {
+	if t == nil || !t.FromPlugin() {
+		c.Post(func() { done(nil) })
+		return
+	}
+	var base []CommentTarget
+	seen := map[string]bool{}
+	add := func(src, id string) {
+		if src == "" || id == "" || seen[src] || !c.SourceCan(src, plugin.OpComments) {
+			return
+		}
+		seen[src] = true
+		base = append(base, CommentTarget{Source: src, SourceName: c.SourceName(src), TrackID: id})
+	}
+	primSrc, primID := c.CommentsSource(t)
+	add(primSrc, primID)
+	add(t.Source, t.ID)
+	if pbSrc, pbID := c.PlaybackSource(t); pbSrc != "" && pbID != "" {
+		add(pbSrc, pbID)
+	}
+
+	var searchOthers []*plugin.Source
+	if c.Sources != nil && t.Title != "" {
+		for _, s := range c.Sources() {
+			if s == nil || seen[s.ID()] {
+				continue
+			}
+			if s.Can(plugin.OpComments) && s.Can(plugin.OpSearch) {
+				searchOthers = append(searchOthers, s)
+			}
+		}
+		slices.SortFunc(searchOthers, func(a, b *plugin.Source) int {
+			return cmp.Compare(a.ID(), b.ID())
+		})
+	}
+	if len(searchOthers) == 0 {
+		c.Post(func() { done(base) })
+		return
+	}
+	trackKey := t.Key()
+	go func() {
+		type found struct {
+			idx    int
+			target CommentTarget
+			ok     bool
+		}
+		ch := make(chan found, len(searchOthers))
+		for i, s := range searchOthers {
+			idx, src := i, s
+			go func() {
+				tid, ok := c.matchTrackIDInSource(src, t, trackKey)
+				if ok && tid != "" {
+					ch <- found{idx: idx, target: CommentTarget{Source: src.ID(), SourceName: c.SourceName(src.ID()), TrackID: tid}, ok: true}
+					return
+				}
+				ch <- found{idx: idx}
+			}()
+		}
+		extras := make([]CommentTarget, len(searchOthers))
+		has := make([]bool, len(searchOthers))
+		for range len(searchOthers) {
+			f := <-ch
+			if f.ok {
+				extras[f.idx] = f.target
+				has[f.idx] = true
+			}
+		}
+		out := slices.Clone(base)
+		for i, ok := range has {
+			if ok {
+				out = append(out, extras[i])
+			}
+		}
+		c.Post(func() { done(out) })
+	}()
+}
+
 // Comments finds a page of comments on a song, and gives it to done on the
 // main thread. They are never kept: they change as people write.
 func (c *Content) Comments(t *model.Track, sort string, offset int, done func(*model.CommentPage, error)) {
@@ -506,12 +594,32 @@ func (c *Content) Comments(t *model.Track, sort string, offset int, done func(*m
 	if src == "" {
 		src, id = t.Source, t.ID
 	}
+	c.CommentsOf(src, id, sort, offset, "", done)
+}
+
+// CommentsOf loads a page of comments for an explicit plugin source and track
+// ID, passing an optional opaque cursor for cursor-based pagination.
+func (c *Content) CommentsOf(source, trackID, sort string, offset int, cursor string, done func(*model.CommentPage, error)) {
 	go func() {
 		var page *model.CommentPage
-		s := c.Plugin(src)
-		err := error(&model.SourceMissing{ID: src})
+		s := c.Plugin(source)
+		err := error(&model.SourceMissing{ID: source})
 		if s != nil {
-			page, err = s.Comments(id, sort, offset)
+			page, err = s.Comments(trackID, sort, offset, cursor)
+		}
+		c.Post(func() { done(page, err) })
+	}()
+}
+
+// CommentRepliesOf loads floor replies under a parent comment on an explicit
+// plugin source and track ID.
+func (c *Content) CommentRepliesOf(source, trackID, commentID, cursor string, offset int, ctx string, done func(*model.CommentPage, error)) {
+	go func() {
+		var page *model.CommentPage
+		s := c.Plugin(source)
+		err := error(&model.SourceMissing{ID: source})
+		if s != nil {
+			page, err = s.CommentReplies(trackID, commentID, cursor, offset, ctx)
 		}
 		c.Post(func() { done(page, err) })
 	}()
@@ -525,11 +633,16 @@ func (c *Content) PostComment(t *model.Track, text, replyTo string, done func(*m
 	if src == "" {
 		src, id = t.Source, t.ID
 	}
+	c.PostCommentOf(src, id, text, replyTo, done)
+}
+
+// PostCommentOf posts a comment to an explicit plugin source and track ID.
+func (c *Content) PostCommentOf(source, trackID, text, replyTo string, done func(*model.Comment, error)) {
 	go func() {
 		var made *model.Comment
-		err := error(&model.SourceMissing{ID: src})
-		if s := c.Plugin(src); s != nil {
-			made, err = s.PostComment(id, text, replyTo)
+		err := error(&model.SourceMissing{ID: source})
+		if s := c.Plugin(source); s != nil {
+			made, err = s.PostComment(trackID, text, replyTo)
 		}
 		c.Post(func() { done(made, err) })
 	}()
@@ -542,10 +655,16 @@ func (c *Content) LikeComment(t *model.Track, id string, on bool, done func(erro
 	if src == "" {
 		src, tid = t.Source, t.ID
 	}
+	c.LikeCommentOf(src, tid, id, on, done)
+}
+
+// LikeCommentOf likes or unlikes a comment on an explicit plugin source and
+// track ID.
+func (c *Content) LikeCommentOf(source, trackID, commentID string, on bool, done func(error)) {
 	go func() {
-		err := error(&model.SourceMissing{ID: src})
-		if s := c.Plugin(src); s != nil {
-			err = s.LikeComment(tid, id, on)
+		err := error(&model.SourceMissing{ID: source})
+		if s := c.Plugin(source); s != nil {
+			err = s.LikeComment(trackID, commentID, on)
 		}
 		c.Post(func() { done(err) })
 	}()

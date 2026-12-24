@@ -243,8 +243,13 @@ func (s *Source) searchResult(j obj) *model.SearchResult {
 func (s *Source) comment(j obj) *model.Comment {
 	u := asObj(j["user"])
 	icon, _ := imageOf(u)
-	c := &model.Comment{ID: str(j["id"]), Text: str(j["text"]), UserID: str(u["id"]),
-		UserName: str(u["name"]), UserIcon: icon, Likes: intOf(j["likes"]), Liked: j["liked"] == true}
+	c := &model.Comment{
+		ID: str(j["id"]), Text: str(j["text"]), UserID: str(u["id"]),
+		UserName: str(u["name"]), UserIcon: icon, Likes: intOf(j["likes"]), Liked: j["liked"] == true,
+		ReplyCount: max(intOf(j["replyCount"]), 0),
+		Location:   str(j["location"]),
+		Context:    str(j["context"]),
+	}
 	if ms := intOf(j["time"]); ms > 0 {
 		c.Time = time.UnixMilli(int64(ms))
 	}
@@ -254,6 +259,12 @@ func (s *Source) comment(j obj) *model.Comment {
 			name = r["userName"]
 		}
 		c.ReplyTo = &model.CommentQuote{ID: str(r["id"]), UserName: str(name), Text: str(r["text"])}
+	}
+	for _, sub := range objs(j["replies"]) {
+		c.Replies = append(c.Replies, s.comment(sub))
+	}
+	if c.ReplyCount < len(c.Replies) {
+		c.ReplyCount = len(c.Replies)
 	}
 	return c
 }

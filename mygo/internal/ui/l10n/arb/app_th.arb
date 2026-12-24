@@ -661,5 +661,9 @@
   "qualityHighDesc": "320 kbps",
   "qualityLossless": "ไม่สูญเสียรายละเอียด",
   "qualityLosslessShort": "SQ",
-  "qualityLosslessDesc": "FLAC"
+  "qualityLosslessDesc": "FLAC",
+  "commentSortRecommend": "แนะนำ",
+  "commentViewReplies": "ดูการตอบกลับ {count} รายการ",
+  "commentMoreReplies": "ดูการตอบกลับเพิ่มเติม",
+  "commentHideReplies": "ซ่อนการตอบกลับ"
 }

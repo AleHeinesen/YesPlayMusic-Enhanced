@@ -120,6 +120,10 @@ type Comment struct {
 	Likes                      int
 	Liked                      bool
 	ReplyTo                    *CommentQuote
+	ReplyCount                 int        // total floor replies under this comment
+	Replies                    []*Comment // optional preview replies returned inline
+	Location                   string     // optional IP/region label
+	Context                    string     // optional opaque plugin context for loading floor replies
 }
 
 // CommentQuote is the comment a comment replies to.
@@ -132,6 +136,8 @@ type CommentPage struct {
 	Comments []*Comment
 	Total    int
 	More     bool
+	Cursor   string   // optional opaque pagination cursor for the next page
+	Sorts    []string // optional supported sort orders (e.g. ["recommend","hot","new"])
 }
 
 // TrackStats holds optional social counts for a track (favorites/likes and

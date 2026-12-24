@@ -64,6 +64,7 @@ const (
 	OpTrackMenu          Op = "trackMenu"
 	OpMenuAction         Op = "menuAction"
 	OpComments           Op = "comments"
+	OpCommentReplies     Op = "commentReplies"
 	OpPostComment        Op = "postComment"
 	OpLikeComment        Op = "likeComment"
 	OpTrackStats         Op = "trackStats"
@@ -80,7 +81,7 @@ var KnownOps = []Op{OpSignIn, OpSignOut, OpAccount, OpTestConnection, OpProfile,
 	OpAlbum, OpArtist, OpSaveAlbum, OpFollowedArtists, OpFollowArtist, OpSavedAlbums, OpPlaylists, OpPlaylist,
 	OpSavePlaylist, OpCreatePlaylist, OpRenamePlaylist, OpDeletePlaylist, OpAddToPlaylist,
 	OpRemoveFromPlaylist, OpMovePlaylistTrack, OpLyrics, OpLookupLyrics, OpQualities, OpStream, OpSimilar, OpStation, OpDislike,
-	OpTrackMenu, OpMenuAction, OpComments, OpPostComment, OpLikeComment, OpTrackStats, OpNowPlaying, OpScrobble,
+	OpTrackMenu, OpMenuAction, OpComments, OpCommentReplies, OpPostComment, OpLikeComment, OpTrackStats, OpNowPlaying, OpScrobble,
 	OpPlayEnded, OpPlayback, OpLyricsChanged}
 
 // CallTrace is one call for the diagnostics page: never its arguments or
@@ -790,6 +791,7 @@ func (s *Source) AddExternalToPlaylist(id string, tracks []*model.Track) error {
 			"name":     t.Title,
 			"artists":  artists,
 			"album":    t.Album.Name,
+			"albumId":  t.Album.ID,
 			"duration": int(t.Duration / time.Millisecond),
 			"imageUrl": t.Cover,
 		})
@@ -819,17 +821,52 @@ func (s *Source) Lyrics(id string) (*model.Lyrics, error) {
 	return lyricsOf(j), nil
 }
 
-// Comments is a page of a song's comments, sorted "hot" or "new".
-func (s *Source) Comments(id, sort string, offset int) (*model.CommentPage, error) {
-	j, err := s.object(OpComments, map[string]any{"id": id, "sort": sort, "offset": offset})
+// Comments is a page of a song's comments, sorted "recommend", "hot" or "new".
+func (s *Source) Comments(id, sort string, offset int, cursor ...string) (*model.CommentPage, error) {
+	args := map[string]any{"id": id, "sort": sort, "offset": offset}
+	if len(cursor) > 0 && cursor[0] != "" {
+		args["cursor"] = cursor[0]
+	}
+	j, err := s.object(OpComments, args)
 	if err != nil {
 		return nil, err
 	}
-	p := &model.CommentPage{Total: intOf(j["total"]), More: j["more"] == true}
+	return s.commentPage(j), nil
+}
+
+// CommentReplies loads a page of floor replies under parent commentId.
+func (s *Source) CommentReplies(id, commentID, cursor string, offset int, ctx string) (*model.CommentPage, error) {
+	args := map[string]any{"id": id, "commentId": commentID, "offset": offset}
+	if cursor != "" {
+		args["cursor"] = cursor
+	}
+	if ctx != "" {
+		args["context"] = ctx
+	}
+	j, err := s.object(OpCommentReplies, args)
+	if err != nil {
+		return nil, err
+	}
+	return s.commentPage(j), nil
+}
+
+func (s *Source) commentPage(j map[string]any) *model.CommentPage {
+	p := &model.CommentPage{
+		Total:  intOf(j["total"]),
+		More:   j["more"] == true,
+		Cursor: str(j["cursor"]),
+	}
+	if rawSorts, ok := j["sorts"].([]any); ok {
+		for _, v := range rawSorts {
+			if sv := str(v); sv != "" {
+				p.Sorts = append(p.Sorts, sv)
+			}
+		}
+	}
 	for _, c := range objs(j["comments"]) {
 		p.Comments = append(p.Comments, s.comment(c))
 	}
-	return p, nil
+	return p
 }
 
 // TrackStats returns optional social counts (likes/favorites and comments)

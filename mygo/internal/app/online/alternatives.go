@@ -395,6 +395,27 @@ func defaultStaticQualities() []model.QualityOption {
 	}
 }
 
+func (c *Content) matchTrackIDInSource(src *plugin.Source, t *model.Track, trackKey string) (string, bool) {
+	type matchBox struct {
+		TrackID string
+	}
+	path := "alt/" + url.PathEscape(trackKey)
+	box, err := Get(c.Data, c.key(src.ID(), path), PolicyQualities, func() (*matchBox, error) {
+		best, err := searchBestMatch(src, t)
+		if err != nil {
+			return nil, err
+		}
+		if best == nil {
+			return &matchBox{}, nil
+		}
+		return &matchBox{TrackID: best.ID}, nil
+	})
+	if err != nil || box == nil || box.TrackID == "" {
+		return "", false
+	}
+	return box.TrackID, true
+}
+
 func (c *Content) findAlternativeVerified(src *plugin.Source, t *model.Track, trackKey, lang string) (AlternativeSource, bool, error) {
 	type matchBox struct {
 		TrackID string
