@@ -158,6 +158,7 @@ func run() error {
 	}
 	content.SetLanguage(l10n.BCP47())
 	streams.Space = content.Space
+	streams.Delegate = content.PlaybackSource
 	ahead := &online.Prefetch{
 		Streams: streams,
 		Lyrics:  func(t *models.Track) { content.Lyrics(t) },

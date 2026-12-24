@@ -30,3 +30,26 @@ func TestImagesThePluginWroteBecomeFiles(t *testing.T) {
 		t.Errorf("choices: %+v", c)
 	}
 }
+
+func TestTrackFallbackParsing(t *testing.T) {
+	s := &Source{man: &Manifest{Info: model.SourceInfo{ID: "kugou-lite"}}}
+	tr := s.track(obj{
+		"id":       "hash1|0|0|200",
+		"name":     "Song",
+		"fallback": obj{"source": "netease", "id": "186016"},
+	})
+	if tr.Fallback == nil || tr.Fallback.Source != "netease" || tr.Fallback.ID != "186016" {
+		t.Fatalf("Fallback = %+v, want {netease 186016}", tr.Fallback)
+	}
+	for _, bad := range []obj{
+		{"source": "local", "id": "1"},
+		{"source": "kugou-lite", "id": "1"},
+		{"source": "", "id": "1"},
+		{"source": "netease", "id": ""},
+	} {
+		got := s.track(obj{"id": "x", "name": "Song", "fallback": bad})
+		if got.Fallback != nil {
+			t.Errorf("bad fallback %v produced %+v", bad, got.Fallback)
+		}
+	}
+}

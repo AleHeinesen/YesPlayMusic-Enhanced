@@ -16,10 +16,18 @@ import (
 )
 
 type testQualityStreams struct {
-	mu      sync.Mutex
-	cur     map[string]string
-	asked   []string
-	streams map[string]*model.AudioStream
+	mu       sync.Mutex
+	cur      map[string]string
+	delegate func(*model.Track) string
+	asked    []string
+	streams  map[string]*model.AudioStream
+}
+
+func (s *testQualityStreams) PlaybackSource(t *model.Track) string {
+	if s.delegate != nil {
+		return s.delegate(t)
+	}
+	return t.Source
 }
 
 func newTestQualityStreams() *testQualityStreams {
@@ -326,4 +334,85 @@ export async function qualities() {
 		t.Fatalf("click English quality button: %v", err)
 	}
 	w.until(func() bool { return w.HasText("Members Only") })
+}
+
+func TestQualityMenuDelegatesFallbackTrackToInstalledSource(t *testing.T) {
+	kgDir := writeQualityPlugin(t, "kugou-lite", `,"qualities":[
+		{"id":"standard","label":"标准 128k","shortLabel":"标准"},
+		{"id":"high","label":"极高 320k","shortLabel":"320k","default":true}
+	]`, `
+export async function stream({ id, quality }) { return { url: "https://kg.test/" + id + ".mp3", type: "mp3", quality }; }
+export async function qualities() {
+  return [
+    { id: "standard", description: "网易云补源 · 128 kbps" },
+    { id: "high", description: "网易云补源 · 320 kbps" }
+  ];
+}
+`)
+	neDir := writeQualityPlugin(t, "netease", `,"qualities":[
+		{"id":"standard","label":"标准","shortLabel":"标准"},
+		{"id":"high","label":"极高","shortLabel":"极高","default":true},
+		{"id":"lossless","label":"无损","shortLabel":"无损"},
+		{"id":"jymaster","label":"超清母带","shortLabel":"母带"}
+	]`, `
+export async function stream({ id, quality }) { return { url: "https://ne.test/" + id + ".flac", type: "flac", quality }; }
+export async function qualities() {
+  return [
+    { id: "standard", bitRate: 128000, format: "mp3" },
+    { id: "high", bitRate: 320000, format: "mp3" },
+    { id: "lossless", bitRate: 960000, format: "flac" },
+    { id: "jymaster", bitRate: 2800000, format: "flac" }
+  ];
+}
+`)
+	qs := newTestQualityStreams()
+	qs.streams["kg1:high"] = &model.AudioStream{URL: "https://ne.test/186016/high", Type: "mp3", Quality: "high", BitRate: 320000}
+	qs.streams["kg1:jymaster"] = &model.AudioStream{URL: "https://ne.test/186016/jymaster", Type: "flac", Quality: "jymaster", BitRate: 2800000}
+	w, eng := openWithOnlineQuality(t, kgDir, "kugou-lite", qs)
+	qs.delegate = func(tr *model.Track) string {
+		src, _ := w.content.PlaybackSource(tr)
+		return src
+	}
+	pkg, err := w.plugins.Installer.FromFolder(neDir)
+	if err != nil {
+		t.Fatalf("from folder netease: %v", err)
+	}
+	if err := w.plugins.Install(pkg); err != nil {
+		t.Fatalf("install netease: %v", err)
+	}
+	w.settings.SetStreamQuality("kugou-lite", "standard")
+	w.step(200 * time.Millisecond)
+
+	w.playback.Play(playback.Songs{Tracks: []*model.Track{{
+		Source:   "kugou-lite",
+		ID:       "kg1",
+		Title:    "Fallback Song",
+		Duration: 3 * time.Minute,
+		Fallback: &model.TrackRef{Source: "netease", ID: "186016"},
+	}}}, 0)
+	w.step(300 * time.Millisecond)
+
+	name, ok := hasQualityButton(w)
+	if !ok {
+		t.Fatalf("expected quality button; texts=%q", w.Texts())
+	}
+	if err := w.Click(name); err != nil {
+		t.Fatalf("click quality button: %v", err)
+	}
+	// Must show NetEase's full quality tiers (including 超清母带) instead of only 2 anonymous tiers.
+	w.until(func() bool { return w.HasText("超清母带") && w.HasText("无损") })
+
+	if err := w.Click("超清母带"); err != nil {
+		t.Fatalf("click 超清母带: %v", err)
+	}
+	w.until(func() bool { return strings.Contains(eng.loaded, "jymaster") })
+	w.playback.Handle(player.Event{Kind: player.EventOpened, ID: eng.load})
+	w.step(200 * time.Millisecond)
+
+	if got := w.settings.StreamQuality("netease"); got != "jymaster" {
+		t.Fatalf("netease quality = %q, want jymaster", got)
+	}
+	if got := w.settings.StreamQuality("kugou-lite"); got != "standard" {
+		t.Fatalf("kugou-lite quality changed to %q, want standard", got)
+	}
 }

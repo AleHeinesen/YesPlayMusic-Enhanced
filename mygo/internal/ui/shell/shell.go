@@ -102,8 +102,21 @@ func View(app App) func() {
 		setUp(app)
 		toast := newToaster()
 		quality := newQualityController(app, toast.Show)
-		ui.Watch(app.Playback.Current().Get, func(song, _ *model.Track) {
-			quality.EnsureLoaded(song)
+		ui.Watch(func() string {
+			if app.Plugins != nil {
+				app.Plugins.Watch()
+			}
+			t := app.Playback.Current().Get()
+			if t == nil {
+				return ""
+			}
+			src := t.Source
+			if app.Content != nil {
+				src, _ = app.Content.PlaybackSource(t)
+			}
+			return t.Key() + "|" + src
+		}, func(string, string) {
+			quality.EnsureLoaded(app.Playback.Current().Peek())
 		})
 		ui.Watch(app.language, func(now, prev string) {
 			if now != prev {

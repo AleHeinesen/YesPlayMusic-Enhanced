@@ -113,6 +113,14 @@ func (s *Source) track(j obj) *model.Track {
 		cover, images = imageOf(j)
 	}
 	released := str(album["released"])
+	var fallback *model.TrackRef
+	if fb := asObj(j["fallback"]); len(fb) > 0 {
+		src := strings.TrimSpace(str(fb["source"]))
+		id := strings.TrimSpace(str(fb["id"]))
+		if src != "" && src != model.SourceLocal && src != s.ID() && id != "" {
+			fallback = &model.TrackRef{Source: src, ID: id}
+		}
+	}
 	return &model.Track{
 		Source: s.ID(), ID: str(j["id"]), Title: str(j["name"]),
 		Artists:       artistRefs(j["artists"]),
@@ -124,6 +132,7 @@ func (s *Source) track(j obj) *model.Track {
 		Year:        YearOf(released),
 		Unavailable: j["unavailable"] == true,
 		URL:         str(j["url"]),
+		Fallback:    fallback,
 	}
 }
 

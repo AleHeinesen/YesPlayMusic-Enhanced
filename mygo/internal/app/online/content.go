@@ -106,6 +106,23 @@ func (c *Content) SourceQualities(source string) []model.QualityOption {
 	return out
 }
 
+// PlaybackSource resolves which plugin source and track ID handle playback
+// (stream, qualities, and fallback lyrics) for t. When t declares a Fallback
+// whose target plugin is running and can stream, it delegates to that plugin;
+// otherwise it returns t's own Source and ID.
+func (c *Content) PlaybackSource(t *model.Track) (source, id string) {
+	if t == nil {
+		return "", ""
+	}
+	if fb := t.Fallback; fb != nil && fb.Source != "" && fb.ID != "" &&
+		fb.Source != model.SourceLocal && fb.Source != t.Source && c.Plugin != nil {
+		if s := c.Plugin(fb.Source); s != nil && s.Can(plugin.OpStream) {
+			return fb.Source, fb.ID
+		}
+	}
+	return t.Source, t.ID
+}
+
 // TrackQualities returns the available audio quality tiers for a track,
 // querying the plugin's optional qualities op (cached in memory) and merging
 // missing labels/groups from the source's manifest declarations. On error,
@@ -115,20 +132,21 @@ func (c *Content) TrackQualities(t *model.Track, done func([]model.QualityOption
 		c.Post(func() { done(nil, nil) })
 		return
 	}
-	static := c.SourceQualities(t.Source)
-	if !c.SourceCan(t.Source, plugin.OpQualities) {
+	source, id := c.PlaybackSource(t)
+	static := c.SourceQualities(source)
+	if !c.SourceCan(source, plugin.OpQualities) {
 		c.Post(func() { done(static, nil) })
 		return
 	}
-	path := "qualities/" + url.PathEscape(t.ID)
+	path := "qualities/" + url.PathEscape(id)
 	lang, _ := c.language.Load().(string)
 	go func() {
 		type box struct {
 			Options []model.QualityOption
 		}
-		got, err := Get(c.Data, c.key(t.Source, path), PolicyQualities,
-			on(c, t.Source, func(s *plugin.Source) (*box, error) {
-				opts, err := s.Qualities(t.ID)
+		got, err := Get(c.Data, c.key(source, path), PolicyQualities,
+			on(c, source, func(s *plugin.Source) (*box, error) {
+				opts, err := s.Qualities(id)
 				if err != nil {
 					return nil, err
 				}
@@ -142,7 +160,7 @@ func (c *Content) TrackQualities(t *model.Track, done func([]model.QualityOption
 		for _, q := range static {
 			byID[q.ID] = q
 		}
-		src := c.Plugin(t.Source)
+		src := c.Plugin(source)
 		tr := func(text string) string {
 			if src == nil || text == "" {
 				return text
@@ -368,9 +386,17 @@ func (c *Content) LikeComment(t *model.Track, id string, on bool, done func(erro
 	}()
 }
 
-// Lyrics are a song's lyrics, from its source, off the main thread; nil
-// without any.
+// Lyrics are a song's lyrics, from its playback source (falling back to its
+// original source when empty), off the main thread; nil without any.
 func (c *Content) Lyrics(t *model.Track) *model.Lyrics {
+	src, id := c.PlaybackSource(t)
+	if src != t.Source && c.SourceCan(src, plugin.OpLyrics) {
+		v, err := Get(c.Data, c.key(src, "lyrics/"+url.PathEscape(id)), PolicyLyrics,
+			on(c, src, func(s *plugin.Source) (*model.Lyrics, error) { return s.Lyrics(id) }))
+		if err == nil && v != nil && (len(v.Lines) > 0 || v.LRC != "") {
+			return v
+		}
+	}
 	v, err := Get(c.Data, c.key(t.Source, "lyrics/"+url.PathEscape(t.ID)), PolicyLyrics,
 		on(c, t.Source, func(s *plugin.Source) (*model.Lyrics, error) { return s.Lyrics(t.ID) }))
 	if err != nil {

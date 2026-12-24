@@ -23,7 +23,7 @@ func (p *Playback) recoverStream(at time.Duration) {
 	// precedes f.ID. Stop it; late events can't select it in the app.
 	p.armed = armed{}
 	p.engine.Stop()
-	requested := p.requestedQuality(t.Source)
+	requested := p.requestedQuality(p.playbackSource(t))
 	go func() {
 		st, err := p.streams.Reopen(t)
 		p.post(func() {
