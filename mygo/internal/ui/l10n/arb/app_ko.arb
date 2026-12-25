@@ -680,6 +680,8 @@
   "artistIntro": "아티스트 소개",
   "introUnavailable": "소개를 불러오지 못했습니다",
   "actionLocateCurrent": "현재 재생 중인 곡으로 이동",
+  "commentUnavailable": "댓글을 불러오지 못했습니다",
+  "commentPluginUnsupported": "이 플러그인은 앨범 댓글을 지원하지 않습니다",
   "settingsCoverStyle": "재생 화면 커버",
   "coverStyleTilt": "클래식 기울임",
   "coverStyleFull": "전체 표시"

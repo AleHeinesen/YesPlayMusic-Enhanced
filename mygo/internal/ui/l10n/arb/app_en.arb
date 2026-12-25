@@ -680,6 +680,8 @@
   "artistIntro": "About the Artist",
   "introUnavailable": "No description available",
   "actionLocateCurrent": "Locate current song",
+  "commentUnavailable": "No comments available",
+  "commentPluginUnsupported": "This plugin does not support album comments",
   "settingsCoverStyle": "Now Playing cover",
   "coverStyleTilt": "Classic Tilt",
   "coverStyleFull": "Full Cover"

@@ -579,55 +579,96 @@ type CommentTarget struct {
 	TrackID      string
 	MatchSummary string
 	Approximate  bool
+	Loading      bool
+	Unsupported  bool
 }
 
-// CommentSources resolves all enabled source plugins that support comments
-// for t: the primary comment source first, followed by any other enabled
-// searchable source where t is matched (reusing the cross-source match cache).
+// CommentSourceSlots returns the initial ordered list of all enabled online
+// source plugins for t's track comments (primary/known sources first, followed
+// by other enabled sources marked Loading or Unsupported).
+func (c *Content) CommentSourceSlots(t *model.Track) []CommentTarget {
+	if t == nil || !t.FromPlugin() {
+		return nil
+	}
+	var out []CommentTarget
+	seen := map[string]bool{}
+	addKnown := func(src, id string) {
+		if src == "" || id == "" || seen[src] {
+			return
+		}
+		seen[src] = true
+		ct := CommentTarget{Source: src, SourceName: c.SourceName(src)}
+		if c.SourceCan(src, plugin.OpComments) {
+			ct.TrackID = id
+			if src != t.Source {
+				if m, ok := c.PeekMatchMeta(src, t); ok && m.TrackID == id {
+					ct.Approximate = m.Approximate
+					ct.MatchSummary = m.Summary()
+				}
+			}
+		} else {
+			ct.Unsupported = true
+		}
+		out = append(out, ct)
+	}
+	primSrc, primID := c.CommentsSource(t)
+	addKnown(primSrc, primID)
+	addKnown(t.Source, t.ID)
+	if pbSrc, pbID := c.PlaybackSource(t); pbSrc != "" && pbID != "" {
+		addKnown(pbSrc, pbID)
+	}
+	if c.Sources != nil {
+		var others []*plugin.Source
+		for _, s := range c.Sources() {
+			if s == nil || seen[s.ID()] {
+				continue
+			}
+			seen[s.ID()] = true
+			others = append(others, s)
+		}
+		slices.SortFunc(others, func(a, b *plugin.Source) int {
+			return cmp.Compare(a.ID(), b.ID())
+		})
+		for _, s := range others {
+			ct := CommentTarget{Source: s.ID(), SourceName: c.SourceName(s.ID())}
+			if !s.Can(plugin.OpComments) {
+				ct.Unsupported = true
+			} else if s.Can(plugin.OpSearch) && strings.TrimSpace(t.Title) != "" {
+				ct.Loading = true
+			}
+			out = append(out, ct)
+		}
+	}
+	return out
+}
+
+// CommentSources resolves comment targets across ALL enabled online source
+// plugins for t: known sources first, followed by every other enabled source
+// (matched TrackID when found, empty TrackID when unmatched, or Unsupported
+// when the plugin does not implement comments).
 func (c *Content) CommentSources(t *model.Track, done func([]CommentTarget)) {
 	if t == nil || !t.FromPlugin() {
 		c.Post(func() { done(nil) })
 		return
 	}
-	var base []CommentTarget
-	seen := map[string]bool{}
-	add := func(src, id string) {
-		if src == "" || id == "" || seen[src] || !c.SourceCan(src, plugin.OpComments) {
-			return
-		}
-		seen[src] = true
-		ct := CommentTarget{Source: src, SourceName: c.SourceName(src), TrackID: id}
-		if src != t.Source {
-			if m, ok := c.PeekMatchMeta(src, t); ok && m.TrackID == id {
-				ct.Approximate = m.Approximate
-				ct.MatchSummary = m.Summary()
-			}
-		}
-		base = append(base, ct)
+	slots := c.CommentSourceSlots(t)
+	type job struct {
+		idx int
+		src *plugin.Source
 	}
-	primSrc, primID := c.CommentsSource(t)
-	add(primSrc, primID)
-	add(t.Source, t.ID)
-	if pbSrc, pbID := c.PlaybackSource(t); pbSrc != "" && pbID != "" {
-		add(pbSrc, pbID)
-	}
-
-	var searchOthers []*plugin.Source
-	if c.Sources != nil && t.Title != "" {
-		for _, s := range c.Sources() {
-			if s == nil || seen[s.ID()] {
-				continue
-			}
-			if s.Can(plugin.OpComments) && s.Can(plugin.OpSearch) {
-				searchOthers = append(searchOthers, s)
-			}
+	var jobs []job
+	for i, sl := range slots {
+		if !sl.Loading {
+			continue
 		}
-		slices.SortFunc(searchOthers, func(a, b *plugin.Source) int {
-			return cmp.Compare(a.ID(), b.ID())
-		})
+		if s := c.Plugin(sl.Source); s != nil {
+			jobs = append(jobs, job{idx: i, src: s})
+		} else {
+			slots[i].Loading = false
+		}
 	}
-	if len(searchOthers) == 0 {
-		c.Post(func() { done(base) })
+	if len(jobs) == 0 {
+		c.Post(func() { done(slots) })
 		return
 	}
 	trackKey := t.Key()
@@ -635,44 +676,27 @@ func (c *Content) CommentSources(t *model.Track, done func([]CommentTarget)) {
 		type found struct {
 			idx    int
 			target CommentTarget
-			ok     bool
 		}
-		ch := make(chan found, len(searchOthers))
-		for i, s := range searchOthers {
-			idx, src := i, s
+		ch := make(chan found, len(jobs))
+		for _, j := range jobs {
+			job := j
 			go func() {
-				m, ok, _ := c.matchTrackInSource(src, t, trackKey)
-				if ok && m.TrackID != "" {
-					ch <- found{
-						idx: idx,
-						target: CommentTarget{
-							Source:       src.ID(),
-							SourceName:   c.SourceName(src.ID()),
-							TrackID:      m.TrackID,
-							MatchSummary: m.Summary(),
-							Approximate:  m.Approximate,
-						},
-						ok: true,
-					}
-					return
+				ct := CommentTarget{
+					Source:     job.src.ID(),
+					SourceName: c.SourceName(job.src.ID()),
 				}
-				ch <- found{idx: idx}
+				if m, ok, _ := c.matchTrackInSource(job.src, t, trackKey); ok && m.TrackID != "" {
+					ct.TrackID = m.TrackID
+					ct.MatchSummary = m.Summary()
+					ct.Approximate = m.Approximate
+				}
+				ch <- found{idx: job.idx, target: ct}
 			}()
 		}
-		extras := make([]CommentTarget, len(searchOthers))
-		has := make([]bool, len(searchOthers))
-		for range len(searchOthers) {
+		out := slices.Clone(slots)
+		for range len(jobs) {
 			f := <-ch
-			if f.ok {
-				extras[f.idx] = f.target
-				has[f.idx] = true
-			}
-		}
-		out := slices.Clone(base)
-		for i, ok := range has {
-			if ok {
-				out = append(out, extras[i])
-			}
+			out[f.idx] = f.target
 		}
 		c.Post(func() { done(out) })
 	}()
@@ -945,6 +969,8 @@ type AlbumCommentTarget struct {
 	AlbumID      string
 	MatchSummary string
 	Approximate  bool
+	Loading      bool
+	Unsupported  bool
 }
 
 // CanShowAlbumComments reports whether at least one enabled online plugin can
@@ -966,40 +992,74 @@ func (c *Content) CanShowAlbumComments(a *model.Album) bool {
 	return false
 }
 
-// AlbumCommentSources resolves all enabled source plugins that support album
-// comments for a: the album's own source first, followed by any other enabled
-// searchable source where a is matched.
+// AlbumCommentSourceSlots returns the initial ordered list of all enabled
+// online source plugins for a's album comments (own source first, followed by
+// other enabled sources marked Loading or Unsupported).
+func (c *Content) AlbumCommentSourceSlots(a *model.Album) []AlbumCommentTarget {
+	if a == nil || a.Source == "" || a.Source == model.SourceLocal || a.ID == "" {
+		return nil
+	}
+	own := AlbumCommentTarget{
+		Source:     a.Source,
+		SourceName: c.SourceName(a.Source),
+	}
+	if c.SourceCan(a.Source, plugin.OpAlbumComments) {
+		own.AlbumID = a.ID
+	} else {
+		own.Unsupported = true
+	}
+	out := []AlbumCommentTarget{own}
+	if c.Sources != nil {
+		var others []*plugin.Source
+		for _, s := range c.Sources() {
+			if s == nil || s.ID() == a.Source {
+				continue
+			}
+			others = append(others, s)
+		}
+		slices.SortFunc(others, func(x, y *plugin.Source) int {
+			return cmp.Compare(x.ID(), y.ID())
+		})
+		for _, s := range others {
+			ct := AlbumCommentTarget{Source: s.ID(), SourceName: c.SourceName(s.ID())}
+			if !s.Can(plugin.OpAlbumComments) {
+				ct.Unsupported = true
+			} else if s.Can(plugin.OpSearch) && strings.TrimSpace(a.Name) != "" {
+				ct.Loading = true
+			}
+			out = append(out, ct)
+		}
+	}
+	return out
+}
+
+// AlbumCommentSources resolves album comment targets across ALL enabled online
+// source plugins for a: the album's own source first, followed by every other
+// enabled source (matched AlbumID when found, empty AlbumID when unmatched, or
+// Unsupported when the plugin does not implement albumComments).
 func (c *Content) AlbumCommentSources(a *model.Album, done func([]AlbumCommentTarget)) {
 	if a == nil || a.Source == "" || a.Source == model.SourceLocal || a.ID == "" {
 		c.Post(func() { done(nil) })
 		return
 	}
-	var base []AlbumCommentTarget
-	seen := map[string]bool{}
-	if c.SourceCan(a.Source, plugin.OpAlbumComments) {
-		seen[a.Source] = true
-		base = append(base, AlbumCommentTarget{
-			Source:     a.Source,
-			SourceName: c.SourceName(a.Source),
-			AlbumID:    a.ID,
-		})
+	slots := c.AlbumCommentSourceSlots(a)
+	type job struct {
+		idx int
+		src *plugin.Source
 	}
-	var searchOthers []*plugin.Source
-	if c.Sources != nil && a.Name != "" {
-		for _, s := range c.Sources() {
-			if s == nil || seen[s.ID()] {
-				continue
-			}
-			if s.Can(plugin.OpAlbumComments) && s.Can(plugin.OpSearch) {
-				searchOthers = append(searchOthers, s)
-			}
+	var jobs []job
+	for i, sl := range slots {
+		if !sl.Loading {
+			continue
 		}
-		slices.SortFunc(searchOthers, func(x, y *plugin.Source) int {
-			return cmp.Compare(x.ID(), y.ID())
-		})
+		if s := c.Plugin(sl.Source); s != nil {
+			jobs = append(jobs, job{idx: i, src: s})
+		} else {
+			slots[i].Loading = false
+		}
 	}
-	if len(searchOthers) == 0 {
-		c.Post(func() { done(base) })
+	if len(jobs) == 0 {
+		c.Post(func() { done(slots) })
 		return
 	}
 	albumKey := a.Source + ":" + a.ID
@@ -1007,44 +1067,27 @@ func (c *Content) AlbumCommentSources(a *model.Album, done func([]AlbumCommentTa
 		type found struct {
 			idx    int
 			target AlbumCommentTarget
-			ok     bool
 		}
-		ch := make(chan found, len(searchOthers))
-		for i, s := range searchOthers {
-			idx, src := i, s
+		ch := make(chan found, len(jobs))
+		for _, j := range jobs {
+			job := j
 			go func() {
-				m, ok, _ := c.matchAlbumInSource(src, a, albumKey)
-				if ok && m.TrackID != "" {
-					ch <- found{
-						idx: idx,
-						target: AlbumCommentTarget{
-							Source:       src.ID(),
-							SourceName:   c.SourceName(src.ID()),
-							AlbumID:      m.TrackID,
-							MatchSummary: m.Summary(),
-							Approximate:  m.Approximate,
-						},
-						ok: true,
-					}
-					return
+				ct := AlbumCommentTarget{
+					Source:     job.src.ID(),
+					SourceName: c.SourceName(job.src.ID()),
 				}
-				ch <- found{idx: idx}
+				if m, ok, _ := c.matchAlbumInSource(job.src, a, albumKey); ok && m.TrackID != "" {
+					ct.AlbumID = m.TrackID
+					ct.MatchSummary = m.Summary()
+					ct.Approximate = m.Approximate
+				}
+				ch <- found{idx: job.idx, target: ct}
 			}()
 		}
-		extras := make([]AlbumCommentTarget, len(searchOthers))
-		has := make([]bool, len(searchOthers))
-		for range len(searchOthers) {
+		out := slices.Clone(slots)
+		for range len(jobs) {
 			f := <-ch
-			if f.ok {
-				extras[f.idx] = f.target
-				has[f.idx] = true
-			}
-		}
-		out := slices.Clone(base)
-		for i, ok := range has {
-			if ok {
-				out = append(out, extras[i])
-			}
+			out[f.idx] = f.target
 		}
 		c.Post(func() { done(out) })
 	}()

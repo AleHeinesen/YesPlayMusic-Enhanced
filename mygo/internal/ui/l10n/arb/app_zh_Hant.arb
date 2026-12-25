@@ -680,6 +680,8 @@
   "artistIntro": "歌手介紹",
   "introUnavailable": "未取得簡介",
   "actionLocateCurrent": "定位目前播放歌曲",
+  "commentUnavailable": "未取得評論",
+  "commentPluginUnsupported": "此插件暫不支援專輯評論",
   "settingsCoverStyle": "播放頁封面",
   "coverStyleTilt": "經典傾斜",
   "coverStyleFull": "完整顯示"

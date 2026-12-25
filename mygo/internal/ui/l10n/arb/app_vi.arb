@@ -681,6 +681,8 @@
   "artistIntro": "Giới thiệu nghệ sĩ",
   "introUnavailable": "Không có mô tả",
   "actionLocateCurrent": "Định vị bài hát đang phát",
+  "commentUnavailable": "Không có bình luận",
+  "commentPluginUnsupported": "Plugin này chưa hỗ trợ bình luận album",
   "settingsCoverStyle": "Ảnh bìa đang phát",
   "coverStyleTilt": "Nghiêng cổ điển",
   "coverStyleFull": "Hiển thị đầy đủ"

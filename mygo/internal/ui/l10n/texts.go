@@ -18,6 +18,8 @@ func AlbumIntro() string                      { return t("albumIntro") }
 func ArtistIntro() string                     { return t("artistIntro") }
 func IntroUnavailable() string                { return t("introUnavailable") }
 func ActionLocateCurrent() string             { return t("actionLocateCurrent") }
+func CommentUnavailable() string              { return t("commentUnavailable") }
+func CommentPluginUnsupported() string        { return t("commentPluginUnsupported") }
 func SettingsCoverStyle() string              { return t("settingsCoverStyle") }
 func CoverStyleTilt() string                  { return t("coverStyleTilt") }
 func CoverStyleFull() string                  { return t("coverStyleFull") }

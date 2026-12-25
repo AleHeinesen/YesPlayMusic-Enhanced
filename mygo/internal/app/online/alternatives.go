@@ -451,7 +451,7 @@ func (c *Content) rememberMatchMeta(source, trackKey string, m MatchMeta) {
 }
 
 func (c *Content) matchTrackInSource(src *plugin.Source, t *model.Track, trackKey string) (MatchMeta, bool, error) {
-	path := "alt2/" + url.PathEscape(trackKey)
+	path := "alt3/" + url.PathEscape(trackKey)
 	box, err := Get(c.Data, c.key(src.ID(), path), PolicyQualities, func() (*MatchMeta, error) {
 		best, sc, err := searchBestMatch(src, t)
 		if err != nil {
@@ -591,10 +591,11 @@ func hasPlayableQuality(opts []model.QualityOption) bool {
 }
 
 func searchBestMatch(src *plugin.Source, t *model.Track) (*model.Track, matchScore, error) {
-	title := strings.TrimSpace(t.Title)
-	if title == "" {
+	rawTitle := strings.TrimSpace(t.Title)
+	if rawTitle == "" {
 		return nil, matchScore{}, nil
 	}
+	title := stripArtistPrefix(rawTitle, t.Artists)
 	var artistNames []string
 	for _, a := range t.Artists {
 		if n := strings.TrimSpace(a.Name); n != "" {
@@ -612,11 +613,17 @@ func searchBestMatch(src *plugin.Source, t *model.Track) (*model.Track, matchSco
 	}
 	if len(artistNames) > 0 {
 		addQuery(title + " " + strings.Join(artistNames, " "))
+		if rawTitle != title {
+			addQuery(rawTitle + " " + strings.Join(artistNames, " "))
+		}
 	}
 	if album != "" {
 		addQuery(title + " " + album)
 	}
 	addQuery(title)
+	if rawTitle != title {
+		addQuery(rawTitle)
+	}
 
 	var lastErr error
 	succeeded := false
@@ -684,14 +691,54 @@ func matchTrack(target *model.Track, candidates []*model.Track) *model.Track {
 	return best
 }
 
+// stripArtistPrefix strips a leading "<Artist> - " prefix that sources like
+// Kugou sometimes bake into track titles (e.g. "无限暖暖、FoldEcho - 亿万如此的星"),
+// only when the left side overlaps the track's credited artists.
+func stripArtistPrefix(title string, artists []model.ArtistRef) string {
+	trimmed := strings.TrimSpace(title)
+	if trimmed == "" || len(artists) == 0 {
+		return trimmed
+	}
+	wantArtists := normalizedArtists(artists)
+	if len(wantArtists) == 0 {
+		return trimmed
+	}
+	for _, sep := range []string{" - ", " — ", " – "} {
+		left, right, ok := strings.Cut(trimmed, sep)
+		if !ok {
+			continue
+		}
+		right = strings.TrimSpace(right)
+		if normMatchText(right) == "" {
+			continue
+		}
+		leftArtists := normalizedArtists([]model.ArtistRef{{Name: left}})
+		if len(leftArtists) > 0 && artistsOverlap(leftArtists, wantArtists) {
+			return right
+		}
+	}
+	return trimmed
+}
+
+func trackNormalizedTitles(title string, artists []model.ArtistRef) []string {
+	var out []string
+	if stripped := normMatchText(stripArtistPrefix(title, artists)); stripped != "" {
+		out = append(out, stripped)
+	}
+	if raw := normMatchText(title); raw != "" && !slices.Contains(out, raw) {
+		out = append(out, raw)
+	}
+	return out
+}
+
 func matchTrackScored(target *model.Track, candidates []*model.Track) (*model.Track, matchScore) {
-	wantTitle := normMatchText(target.Title)
-	if wantTitle == "" {
+	wantTitles := trackNormalizedTitles(target.Title, target.Artists)
+	if len(wantTitles) == 0 {
 		return nil, matchScore{}
 	}
 	wantArtists := normalizedArtists(target.Artists)
 	wantAlbum := normMatchText(target.Album.Name)
-	titleRunes := len([]rune(wantTitle))
+	titleRunes := len([]rune(wantTitles[0]))
 
 	var best *model.Track
 	var bestScore matchScore
@@ -699,7 +746,8 @@ func matchTrackScored(target *model.Track, candidates []*model.Track) (*model.Tr
 		if c == nil || c.ID == "" {
 			continue
 		}
-		if normMatchText(c.Title) != wantTitle {
+		candTitles := trackNormalizedTitles(c.Title, c.Artists)
+		if !artistsOverlap(wantTitles, candTitles) {
 			continue
 		}
 		var diff time.Duration
@@ -1076,8 +1124,11 @@ func searchAlbumViaTracks(src *plugin.Source, a *model.Album) (*model.Album, boo
 	fallbackArtist := albumPrimaryArtistName(a)
 
 	for _, tr := range sampled {
-		title := strings.TrimSpace(tr.Title)
-		wantTitle := normMatchText(title)
+		title := stripArtistPrefix(strings.TrimSpace(tr.Title), tr.Artists)
+		wantTitles := trackNormalizedTitles(tr.Title, tr.Artists)
+		if len(wantTitles) == 0 {
+			continue
+		}
 		trArtists := normalizedArtists(tr.Artists)
 		if len(trArtists) == 0 {
 			trArtists = albumArtists
@@ -1097,7 +1148,7 @@ func searchAlbumViaTracks(src *plugin.Source, a *model.Album) (*model.Album, boo
 			if cand == nil || cand.Album.ID == "" || hitAlbums[cand.Album.ID] {
 				continue
 			}
-			if normMatchText(cand.Title) != wantTitle {
+			if !artistsOverlap(wantTitles, trackNormalizedTitles(cand.Title, cand.Artists)) {
 				continue
 			}
 			if tr.Duration > 0 && cand.Duration > 0 {
