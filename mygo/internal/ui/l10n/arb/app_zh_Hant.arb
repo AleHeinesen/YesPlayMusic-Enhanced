@@ -664,5 +664,7 @@
   "commentSortRecommend": "推薦",
   "commentViewReplies": "展開 {count} 則回覆",
   "commentMoreReplies": "查看更多回覆",
-  "commentHideReplies": "收合回覆"
+  "commentHideReplies": "收合回覆",
+  "matchApproximate": "近似比對",
+  "matchMatchedFrom": "比對自：{info}"
 }

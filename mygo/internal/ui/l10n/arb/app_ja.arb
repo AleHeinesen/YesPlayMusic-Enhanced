@@ -664,5 +664,7 @@
   "commentSortRecommend": "おすすめ",
   "commentViewReplies": "{count}件の返信を表示",
   "commentMoreReplies": "返信をもっと見る",
-  "commentHideReplies": "返信を折りたたむ"
+  "commentHideReplies": "返信を折りたたむ",
+  "matchApproximate": "近似一致",
+  "matchMatchedFrom": "一致先：{info}"
 }

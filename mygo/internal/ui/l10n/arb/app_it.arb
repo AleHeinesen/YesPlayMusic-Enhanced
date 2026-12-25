@@ -665,5 +665,7 @@
   "commentSortRecommend": "Consigliati",
   "commentViewReplies": "Mostra {count} risposte",
   "commentMoreReplies": "Altre risposte",
-  "commentHideReplies": "Nascondi risposte"
+  "commentHideReplies": "Nascondi risposte",
+  "matchApproximate": "Corrispondenza approx.",
+  "matchMatchedFrom": "Abbinato a: {info}"
 }

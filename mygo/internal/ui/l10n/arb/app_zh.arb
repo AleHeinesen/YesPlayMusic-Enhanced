@@ -2138,5 +2138,18 @@
   "commentHideReplies": "收起回复",
   "@commentHideReplies": {
     "description": "Button to collapse floor replies"
+  },
+  "matchApproximate": "近似匹配",
+  "@matchApproximate": {
+    "description": "Badge indicating a low-confidence cross-source track match (title and duration only)"
+  },
+  "matchMatchedFrom": "匹配自：{info}",
+  "@matchMatchedFrom": {
+    "description": "Line showing which candidate track a low-confidence cross-source match resolved to",
+    "placeholders": {
+      "info": {
+        "type": "String"
+      }
+    }
   }
 }

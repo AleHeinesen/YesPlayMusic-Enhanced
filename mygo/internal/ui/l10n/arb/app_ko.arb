@@ -664,5 +664,7 @@
   "commentSortRecommend": "추천",
   "commentViewReplies": "답글 {count}개 보기",
   "commentMoreReplies": "답글 더 보기",
-  "commentHideReplies": "답글 숨기기"
+  "commentHideReplies": "답글 숨기기",
+  "matchApproximate": "유사 일치",
+  "matchMatchedFrom": "일치 항목: {info}"
 }

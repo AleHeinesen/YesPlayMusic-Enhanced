@@ -1153,3 +1153,104 @@ export function trackStats({ id }) {
 		return w.HasText("专辑一级回复") && w.HasText("专辑二级回复") && w.HasText("▸ @专辑回复甲")
 	})
 }
+
+func TestApproximateMatchNoticeInQualityAndComments(t *testing.T) {
+	kgDir := filepath.Join(t.TempDir(), "kugou-lite")
+	if err := os.MkdirAll(kgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(kgDir, "plugin.json"), []byte(`{
+		"id":"kugou-lite","name":"酷狗音乐 Lite","version":"1.0.0","main":"index.js",
+		"qualities":[{"id":"standard","label":"标准 128k","shortLabel":"标准"},{"id":"lossless","label":"无损 FLAC","shortLabel":"无损"}]
+	}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(kgDir, "index.js"), []byte(`
+export function qualities() { return [{ id: "lossless", bitRate: 960000, size: 22000000 }]; }
+export function stream() { return { url: "https://kg.test/rust.flac", type: "flac", quality: "lossless" }; }
+export function comments() {
+  return { total: 377, more: false, comments: [{ id: "kg1", user: { name: "酷狗听众" }, text: "酷狗评论", likes: 10, time: 1700000000000 }] };
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	neDir := filepath.Join(t.TempDir(), "netease")
+	if err := os.MkdirAll(neDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(neDir, "plugin.json"), []byte(`{
+		"id":"netease","name":"网易云音乐","version":"1.0.0","main":"index.js",
+		"qualities":[{"id":"standard","label":"标准 128k","shortLabel":"标准"},{"id":"lossless","label":"无损 FLAC","shortLabel":"无损"}]
+	}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(neDir, "index.js"), []byte(`
+export function search() {
+  return { tracks: [{
+    id: "2725203198",
+    name: "未锈的夏天（《龙族》楚子航&夏弥角色主题曲）",
+    artists: [{ name: "玉淩" }],
+    album: { name: "未锈的夏天（《龙族》楚子航&夏弥角色主题曲）" },
+    duration: 172000
+  }] };
+}
+export function qualities() { return [{ id: "lossless", bitRate: 960000, size: 20000000 }]; }
+export function stream() { return { url: "https://ne.test/2725203198.flac", type: "flac", quality: "lossless" }; }
+export function comments() {
+  return { total: 12, more: false, sorts: ["recommend", "hot", "new"], comments: [{ id: "ne1", user: { name: "网易云听众" }, text: "网易云近似匹配评论", likes: 5, time: 1700000000000 }] };
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	qs := newTestQualityStreams()
+	w, _ := openWithOnlineQuality(t, kgDir, "kugou-lite", qs)
+	pkgNE, err := w.plugins.Installer.FromFolder(neDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.plugins.Install(pkgNE); err != nil {
+		t.Fatal(err)
+	}
+	w.step(200 * time.Millisecond)
+
+	w.playback.Play(playback.Songs{Tracks: []*model.Track{{
+		Source:   "kugou-lite",
+		ID:       "kg_rust",
+		Title:    "未锈的夏天",
+		Artists:  []model.ArtistRef{{Name: "SaKy"}},
+		Album:    model.AlbumRef{ID: "al_kg", Name: "龙族：卡塞尔之门 OST"},
+		Duration: 171 * time.Second,
+	}}}, 0)
+	w.step(200 * time.Millisecond)
+
+	// Open the quality popover: NetEase matched only by Tier 1 (title + duration),
+	// so the popover must show the "近似匹配" badge and candidate summary.
+	qBtn, ok := hasQualityButton(w)
+	if !ok {
+		t.Fatalf("expected quality button; texts=%q", w.Texts())
+	}
+	if err := w.Click(qBtn); err != nil {
+		t.Fatalf("open quality popover: %v", err)
+	}
+	w.until(func() bool {
+		return w.HasText("网易云音乐") && w.HasText("近似匹配") &&
+			w.HasText("玉淩 · 未锈的夏天（《龙族》楚子航&夏弥角色主题曲）")
+	})
+
+	// Close popover, then open Now Playing -> Comments -> switch to NetEase: must
+	// show the compact "近似匹配" + "匹配自：..." notice above the comments.
+	_ = w.Click(qBtn)
+	w.step(200 * time.Millisecond)
+	w.app.Navigation.OpenNowPlaying(navigation.Comments)
+	w.step(500 * time.Millisecond)
+	w.until(func() bool { return w.HasText("酷狗评论") && w.HasText("网易云音乐") })
+	if err := w.Click("网易云音乐"); err != nil {
+		t.Fatalf("switch to NetEase comments: %v", err)
+	}
+	w.until(func() bool {
+		return w.HasText("网易云近似匹配评论") && w.HasText("近似匹配") &&
+			w.HasText("匹配自：玉淩 · 未锈的夏天（《龙族》楚子航&夏弥角色主题曲）")
+	})
+}

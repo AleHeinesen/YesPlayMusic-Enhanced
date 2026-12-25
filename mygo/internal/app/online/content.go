@@ -51,6 +51,7 @@ type Content struct {
 	bestMu          sync.Mutex
 	best            map[string]QualityCandidate
 	runtimeFallback map[string]QualityCandidate
+	matchMeta       map[string]MatchMeta
 }
 
 // SetLanguage tells the language sources answer in from now on: what they
@@ -70,6 +71,7 @@ func (c *Content) Revision() ui.Reader[int] { return c.rev() }
 func (c *Content) Forgot() {
 	c.bestMu.Lock()
 	clear(c.best)
+	clear(c.matchMeta)
 	c.bestMu.Unlock()
 	r := c.rev()
 	c.Post(func() {
@@ -502,9 +504,11 @@ func (c *Content) TrackStats(t *model.Track) *Result[model.TrackStats] {
 // CommentTarget identifies a source plugin and matching track ID whose
 // comment section can be viewed for the current track.
 type CommentTarget struct {
-	Source     string
-	SourceName string
-	TrackID    string
+	Source       string
+	SourceName   string
+	TrackID      string
+	MatchSummary string
+	Approximate  bool
 }
 
 // CommentSources resolves all enabled source plugins that support comments
@@ -522,7 +526,14 @@ func (c *Content) CommentSources(t *model.Track, done func([]CommentTarget)) {
 			return
 		}
 		seen[src] = true
-		base = append(base, CommentTarget{Source: src, SourceName: c.SourceName(src), TrackID: id})
+		ct := CommentTarget{Source: src, SourceName: c.SourceName(src), TrackID: id}
+		if src != t.Source {
+			if m, ok := c.PeekMatchMeta(src, t); ok && m.TrackID == id {
+				ct.Approximate = m.Approximate
+				ct.MatchSummary = m.Summary()
+			}
+		}
+		base = append(base, ct)
 	}
 	primSrc, primID := c.CommentsSource(t)
 	add(primSrc, primID)
@@ -560,9 +571,19 @@ func (c *Content) CommentSources(t *model.Track, done func([]CommentTarget)) {
 		for i, s := range searchOthers {
 			idx, src := i, s
 			go func() {
-				tid, ok := c.matchTrackIDInSource(src, t, trackKey)
-				if ok && tid != "" {
-					ch <- found{idx: idx, target: CommentTarget{Source: src.ID(), SourceName: c.SourceName(src.ID()), TrackID: tid}, ok: true}
+				m, ok, _ := c.matchTrackInSource(src, t, trackKey)
+				if ok && m.TrackID != "" {
+					ch <- found{
+						idx: idx,
+						target: CommentTarget{
+							Source:       src.ID(),
+							SourceName:   c.SourceName(src.ID()),
+							TrackID:      m.TrackID,
+							MatchSummary: m.Summary(),
+							Approximate:  m.Approximate,
+						},
+						ok: true,
+					}
 					return
 				}
 				ch <- found{idx: idx}

@@ -664,5 +664,7 @@
   "commentSortRecommend": "Рекомендуемые",
   "commentViewReplies": "Показать {count} ответов",
   "commentMoreReplies": "Ещё ответы",
-  "commentHideReplies": "Скрыть ответы"
+  "commentHideReplies": "Скрыть ответы",
+  "matchApproximate": "Примерное совп.",
+  "matchMatchedFrom": "Совпадение: {info}"
 }

@@ -665,5 +665,7 @@
   "commentSortRecommend": "Aanbevolen",
   "commentViewReplies": "{count} antwoorden bekijken",
   "commentMoreReplies": "Meer antwoorden",
-  "commentHideReplies": "Antwoorden verbergen"
+  "commentHideReplies": "Antwoorden verbergen",
+  "matchApproximate": "Ongeveer",
+  "matchMatchedFrom": "Gekoppeld aan: {info}"
 }

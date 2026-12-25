@@ -665,5 +665,7 @@
   "commentSortRecommend": "Đề xuất",
   "commentViewReplies": "Xem {count} phản hồi",
   "commentMoreReplies": "Xem thêm phản hồi",
-  "commentHideReplies": "Ẩn phản hồi"
+  "commentHideReplies": "Ẩn phản hồi",
+  "matchApproximate": "Khớp gần đúng",
+  "matchMatchedFrom": "Khớp với: {info}"
 }

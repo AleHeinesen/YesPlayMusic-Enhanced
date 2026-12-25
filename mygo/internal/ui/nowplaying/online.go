@@ -288,6 +288,12 @@ func (n *Page) comments() {
 		SourceName: n.Content.SourceName(primSrc),
 		TrackID:    primID,
 	}
+	if primSrc != t.Source {
+		if m, ok := n.Content.PeekMatchMeta(primSrc, t); ok && m.TrackID == primID {
+			initial.Approximate = m.Approximate
+			initial.MatchSummary = m.Summary()
+		}
+	}
 	targets := ui.NewSignalFunc([]online.CommentTarget{initial}, nil)
 	activeTarget := ui.NewSignal(initial)
 	sort := ui.NewSignal("hot")
@@ -295,6 +301,14 @@ func (n *Page) comments() {
 	n.Content.CommentSources(t, func(list []online.CommentTarget) {
 		if len(list) > 0 {
 			targets.Set(list)
+			cur := activeTarget.Peek()
+			for _, ct := range list {
+				if ct.Source == cur.Source && ct.TrackID == cur.TrackID &&
+					(ct.Approximate != cur.Approximate || ct.MatchSummary != cur.MatchSummary) {
+					activeTarget.Set(ct)
+					break
+				}
+			}
 		}
 	})
 
@@ -312,7 +326,7 @@ func (n *Page) comments() {
 						}
 					}).Group().Style(widget.Press(0.95)).Children(func() {
 						ui.Row().Style(
-							s.Height(28), s.PaddingX(12), s.Radius(14), s.Align(s.Center),
+							s.Height(28), s.PaddingX(12), s.Radius(14), s.Align(s.Center), s.Gap(6),
 							s.Background(white(0.08)), s.GroupHover(s.Background(white(0.14))),
 							s.When(on, s.Background(theme.White)), theme.FadeColors,
 						).Children(func() {
@@ -320,9 +334,36 @@ func (n *Page) comments() {
 								theme.Text(12, 700, theme.Semi),
 								s.TextColor(white(0.8)), s.When(on, s.TextColor(theme.Ground)),
 							)
+							if ct.Approximate {
+								ui.Box().Style(
+									s.Size(5), s.Radius(2.5), s.NoShrink(true),
+									s.Background(s.RGB(245, 180, 70)),
+								)
+							}
 						})
 					})
 				})
+			})
+		})
+
+		// Show a compact single-line notice only for low-confidence (Tier 1) matches.
+		ui.DynamicOn(activeTarget.Get, func(ct online.CommentTarget) {
+			if !ct.Approximate {
+				return
+			}
+			ui.Row().Style(s.MarginBottom(8), s.Align(s.Center), s.Gap(6), s.Width(s.Fill), s.NoShrink(true)).Children(func() {
+				ui.Box().Style(
+					s.NoShrink(true), s.Padding(1, 6), s.Radius(4),
+					s.Background(s.RGBA(245, 166, 35, 0.18)),
+				).Children(func() {
+					ui.Text(l10n.MatchApproximate()).Style(theme.Text(11, 600, theme.Semi), s.TextColor(s.RGB(245, 180, 70)))
+				})
+				if ct.MatchSummary != "" {
+					ui.Text(l10n.MatchMatchedFrom(ct.MatchSummary)).Style(
+						s.Grow(1), s.MinWidth(0),
+						theme.Text(12, 500, theme.Body), s.TextColor(white(0.55)),
+					)
+				}
 			})
 		})
 

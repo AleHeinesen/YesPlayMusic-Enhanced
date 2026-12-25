@@ -473,3 +473,49 @@ export function stream({ id, quality }) {
 		t.Fatalf("PlaybackTarget after fallback = (%q, %q, %q), want (netease, 186016, lossless)", pSrc, pID, pQ)
 	}
 }
+
+func TestMatchMetaSummaryAndApproximateFlag(t *testing.T) {
+	// Deduplicates album when album == title.
+	m1 := MatchMeta{
+		TrackID:     "2725203198",
+		Title:       "未锈的夏天（《龙族》楚子航&夏弥角色主题曲）",
+		Artist:      "玉淩",
+		Album:       "未锈的夏天（《龙族》楚子航&夏弥角色主题曲）",
+		Approximate: true,
+	}
+	if got, want := m1.Summary(), "玉淩 · 未锈的夏天（《龙族》楚子航&夏弥角色主题曲）"; got != want {
+		t.Fatalf("Summary() = %q, want %q", got, want)
+	}
+	// Keeps distinct album when album != title.
+	m2 := MatchMeta{Title: "夜曲", Artist: "某翻唱", Album: "翻唱合集", Approximate: true}
+	if got, want := m2.Summary(), "某翻唱 · 夜曲 · 翻唱合集"; got != want {
+		t.Fatalf("Summary() = %q, want %q", got, want)
+	}
+
+	target := &model.Track{
+		Title:    "未锈的夏天",
+		Artists:  []model.ArtistRef{{Name: "SaKy"}},
+		Album:    model.AlbumRef{Name: "龙族：卡塞尔之门 OST"},
+		Duration: 171 * time.Second,
+	}
+	candTier1 := &model.Track{
+		ID:       "2725203198",
+		Title:    "未锈的夏天（《龙族》楚子航&夏弥角色主题曲）",
+		Artists:  []model.ArtistRef{{Name: "玉淩"}},
+		Album:    model.AlbumRef{Name: "未锈的夏天（《龙族》楚子航&夏弥角色主题曲）"},
+		Duration: 172 * time.Second,
+	}
+	if got, sc := matchTrackScored(target, []*model.Track{candTier1}); got == nil || sc.tier != 1 {
+		t.Fatalf("tier1 match = (%v, %+v), want tier=1", got, sc)
+	}
+	candTier3 := &model.Track{
+		ID:       "999",
+		Title:    "未锈的夏天",
+		Artists:  []model.ArtistRef{{Name: "SaKy"}},
+		Album:    model.AlbumRef{Name: "单曲"},
+		Duration: 171 * time.Second,
+	}
+	if got, sc := matchTrackScored(target, []*model.Track{candTier3}); got == nil || sc.tier != 3 {
+		t.Fatalf("tier3 match = (%v, %+v), want tier=3", got, sc)
+	}
+}

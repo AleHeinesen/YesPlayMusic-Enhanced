@@ -312,13 +312,20 @@ func (q *QualityController) State() widget.QualityMenuState {
 	seen := map[string]bool{baseSrc: true}
 	if activeSrc != "" && !seen[activeSrc] {
 		seen[activeSrc] = true
-		sections = append(sections, widget.QualitySection{
+		sec := widget.QualitySection{
 			Source:     activeSrc,
 			SourceName: q.sourceName(activeSrc),
 			TrackID:    activeID,
 			Primary:    false,
 			Options:    optsFor(activeSrc),
-		})
+		}
+		if q.app.Content != nil {
+			if m, ok := q.app.Content.PeekMatchMeta(activeSrc, t); ok && m.TrackID == activeID {
+				sec.Approximate = m.Approximate
+				sec.MatchSummary = m.Summary()
+			}
+		}
+		sections = append(sections, sec)
 	}
 	if sameTrack {
 		for _, alt := range q.alts.Get() {
@@ -335,11 +342,13 @@ func (q *QualityController) State() widget.QualityMenuState {
 				name = q.sourceName(alt.Source)
 			}
 			sections = append(sections, widget.QualitySection{
-				Source:     alt.Source,
-				SourceName: name,
-				TrackID:    alt.TrackID,
-				Primary:    false,
-				Options:    opts,
+				Source:       alt.Source,
+				SourceName:   name,
+				TrackID:      alt.TrackID,
+				Primary:      false,
+				Approximate:  alt.Approximate,
+				MatchSummary: alt.MatchSummary,
+				Options:      opts,
 			})
 		}
 	}

@@ -28,11 +28,13 @@ type QualityLook struct {
 // QualitySection groups the audio quality tiers available from one plugin
 // source for the currently playing track.
 type QualitySection struct {
-	Source     string
-	SourceName string
-	TrackID    string
-	Primary    bool
-	Options    []model.QualityOption
+	Source       string
+	SourceName   string
+	TrackID      string
+	Primary      bool
+	Approximate  bool
+	MatchSummary string
+	Options      []model.QualityOption
 }
 
 // QualityMenuState is the live state shown by the quality button and its popup.
@@ -154,6 +156,10 @@ func qualityMenuPanel(panel ui.Element, menu *ui.MenuParts, state func() Quality
 						if sec.Primary {
 							b.WriteByte('*')
 						}
+						if sec.Approximate {
+							b.WriteByte('~')
+							b.WriteString(sec.MatchSummary)
+						}
 						for _, o := range sec.Options {
 							b.WriteByte(';')
 							b.WriteString(o.ID)
@@ -189,7 +195,7 @@ func qualityMenuPanel(panel ui.Element, menu *ui.MenuParts, state func() Quality
 							MenuLine(menu.Separator())
 						}
 						if sec.SourceName != "" {
-							qualitySourceHeader(sec.SourceName, sec.Primary && multiSource)
+							qualitySourceHeader(sec, sec.Primary && multiSource)
 						}
 						lastGroup := ""
 						for i, opt := range sec.Options {
@@ -239,16 +245,36 @@ func qualityHeader(state func() QualityMenuState) {
 	})
 }
 
-func qualitySourceHeader(name string, primary bool) {
-	ui.Row().Style(s.Padding(8, 14, 4), s.Align(s.Center), s.Gap(6), s.NoShrink(true)).Children(func() {
-		ui.Text(name).Style(s.MinWidth(0), theme.Text(12, 700, theme.Semi), s.TextColor(theme.Muted))
-		if primary {
-			ui.Box().Style(
-				s.NoShrink(true), s.Padding(1, 6), s.Radius(4),
-				s.Background(s.RGBA(255, 255, 255, 0.08)),
-			).Children(func() {
-				ui.Text(l10n.AudioQualityCurrentSource()).Style(theme.Text(10, 600, theme.Semi), s.TextColor(theme.Faint))
-			})
+func qualitySourceHeader(sec QualitySection, primary bool) {
+	padBottom := float32(4)
+	if sec.Approximate && sec.MatchSummary != "" {
+		padBottom = 6
+	}
+	ui.Column().Style(s.Padding(8, 14, padBottom), s.Gap(3), s.NoShrink(true), s.Width(s.Fill)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(6), s.MinWidth(0)).Children(func() {
+			ui.Text(sec.SourceName).Style(s.MinWidth(0), theme.Text(12, 700, theme.Semi), s.TextColor(theme.Muted))
+			if primary {
+				ui.Box().Style(
+					s.NoShrink(true), s.Padding(1, 6), s.Radius(4),
+					s.Background(s.RGBA(255, 255, 255, 0.08)),
+				).Children(func() {
+					ui.Text(l10n.AudioQualityCurrentSource()).Style(theme.Text(10, 600, theme.Semi), s.TextColor(theme.Faint))
+				})
+			}
+			if sec.Approximate {
+				ui.Box().Style(
+					s.NoShrink(true), s.Padding(1, 6), s.Radius(4),
+					s.Background(s.RGBA(245, 166, 35, 0.16)),
+				).Children(func() {
+					ui.Text(l10n.MatchApproximate()).Style(theme.Text(10, 600, theme.Semi), s.TextColor(s.RGB(245, 180, 70)))
+				})
+			}
+		})
+		if sec.Approximate && sec.MatchSummary != "" {
+			ui.Text(sec.MatchSummary).Style(
+				s.MinWidth(0), s.Width(s.Fill),
+				theme.Text(11, 500, theme.Body), s.TextColor(theme.Faint),
+			)
 		}
 	})
 }
