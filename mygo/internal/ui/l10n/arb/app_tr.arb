@@ -685,5 +685,6 @@
   "commentPluginUnsupported": "Bu eklenti albüm yorumlarını desteklemiyor",
   "settingsCoverStyle": "Çalma kapağı",
   "coverStyleTilt": "Klasik Eğik",
-  "coverStyleFull": "Tam Kapak"
+  "coverStyleFull": "Tam Kapak",
+  "artistAllSongs": "Tüm Şarkılar"
 }

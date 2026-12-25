@@ -685,5 +685,6 @@
   "commentPluginUnsupported": "Questo plugin non supporta i commenti agli album",
   "settingsCoverStyle": "Copertina in riproduzione",
   "coverStyleTilt": "Inclinata classica",
-  "coverStyleFull": "Completa"
+  "coverStyleFull": "Completa",
+  "artistAllSongs": "Tutti i brani"
 }

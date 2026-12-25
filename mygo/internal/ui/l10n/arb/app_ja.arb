@@ -684,5 +684,6 @@
   "commentPluginUnsupported": "このプラグインはアルバムコメントに未対応です",
   "settingsCoverStyle": "再生画面のカバー",
   "coverStyleTilt": "クラシック傾斜",
-  "coverStyleFull": "フル表示"
+  "coverStyleFull": "フル表示",
+  "artistAllSongs": "すべての曲"
 }

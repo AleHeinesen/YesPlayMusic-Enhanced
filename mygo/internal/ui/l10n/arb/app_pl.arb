@@ -685,5 +685,6 @@
   "commentPluginUnsupported": "Ta wtyczka nie obsługuje komentarzy do albumów",
   "settingsCoverStyle": "Okładka odtwarzania",
   "coverStyleTilt": "Klasycznie pochylona",
-  "coverStyleFull": "Pełna"
+  "coverStyleFull": "Pełna",
+  "artistAllSongs": "Wszystkie utwory"
 }

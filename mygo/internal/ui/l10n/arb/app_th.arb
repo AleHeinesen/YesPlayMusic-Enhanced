@@ -685,5 +685,6 @@
   "commentPluginUnsupported": "ปลั๊กอินนี้ยังไม่รองรับความคิดเห็นอัลบั้ม",
   "settingsCoverStyle": "หน้าปกขณะเล่น",
   "coverStyleTilt": "เอียงคลาสสิก",
-  "coverStyleFull": "แสดงเต็มภาพ"
+  "coverStyleFull": "แสดงเต็มภาพ",
+  "artistAllSongs": "เพลงทั้งหมด"
 }

@@ -2246,5 +2246,9 @@
   "coverStyleFull": "完整展示",
   "@coverStyleFull": {
     "description": "Straight, upright, uncropped Now Playing cover layout"
+  },
+  "artistAllSongs": "全部歌曲",
+  "@artistAllSongs": {
+    "description": "Heading for the full songs page of an artist."
   }
 }

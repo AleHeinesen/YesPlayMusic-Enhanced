@@ -685,5 +685,6 @@
   "commentPluginUnsupported": "Plugin này chưa hỗ trợ bình luận album",
   "settingsCoverStyle": "Ảnh bìa đang phát",
   "coverStyleTilt": "Nghiêng cổ điển",
-  "coverStyleFull": "Hiển thị đầy đủ"
+  "coverStyleFull": "Hiển thị đầy đủ",
+  "artistAllSongs": "Tất cả bài hát"
 }

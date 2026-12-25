@@ -20,6 +20,7 @@ const (
 	Discover
 	Profile
 	Folder
+	ArtistSongs
 )
 
 // The tabs of the library, which Coverflow shows too.
@@ -340,6 +341,8 @@ func (r Route) Kind() string {
 		return "/album"
 	case Artist:
 		return "/artist"
+	case ArtistSongs:
+		return "/artist/songs"
 	case Playlist:
 		return "/playlist"
 	case Coverflow:

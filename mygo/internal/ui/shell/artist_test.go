@@ -73,3 +73,89 @@ func TestAnArtistOfASourceHasTabsSimilarAndFollow(t *testing.T) {
 		t.Errorf("the button doesn't say following: %q", w.Texts())
 	}
 }
+
+func TestArtistAllSongsPageSortsAndAlbumsExpandToGrid(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "artistfull")
+	_ = os.MkdirAll(dir, 0o755)
+	manifest := `{"id":"test.artistfull","name":"Full Artist Source","version":"1.0.0","main":"index.js"}`
+	body := `
+export function artist({ id }) {
+  return {
+    artist: { id, name: "完整歌手" },
+    tracks: [
+      { id: "h1", name: "热门歌1", artists: [{ id, name: "完整歌手" }], album: { id: "al1", name: "首专" }, duration: 180000 },
+      { id: "h2", name: "热门歌2", artists: [{ id, name: "完整歌手" }], album: { id: "al1", name: "首专" }, duration: 180000 },
+    ],
+    albums: [
+      { id: "al1", name: "首专", kind: "album", released: "2024-02-14", trackCount: 14 },
+      { id: "al2", name: "二专", kind: "album", released: "2023-11-22", trackCount: 10 },
+    ],
+    related: [],
+  };
+}
+export function artistSongs({ id, sort, offset }) {
+  if (sort === "time") {
+    return {
+      tracks: [
+        { id: "n1", name: "最新单曲A", artists: [{ id, name: "完整歌手" }], album: { id: "al1", name: "首专" }, duration: 200000 },
+      ],
+      total: 1,
+      more: false,
+    };
+  }
+  if (offset > 0) {
+    return {
+      tracks: [
+        { id: "h3", name: "热门翻页歌3", artists: [{ id, name: "完整歌手" }], album: { id: "al2", name: "二专" }, duration: 190000 },
+      ],
+      total: 3,
+      more: false,
+    };
+  }
+  return {
+    tracks: [
+      { id: "h1", name: "热门歌1", artists: [{ id, name: "完整歌手" }], album: { id: "al1", name: "首专" }, duration: 180000 },
+      { id: "h2", name: "热门歌2", artists: [{ id, name: "完整歌手" }], album: { id: "al1", name: "首专" }, duration: 180000 },
+    ],
+    total: 3,
+    more: true,
+  };
+}
+export function search() { return { tracks: [] }; }
+`
+	for name, text := range map[string]string{"plugin.json": manifest, "index.js": body} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	w := openPlugins(t)
+	w.pick = dir
+	w.click("安装插件")
+	w.click("从本地文件夹安装…")
+	w.until(func() bool { return w.HasText("需要这些权限") })
+	w.click("安装")
+	w.until(func() bool { return w.plugins.Plugin("test.artistfull") != nil })
+
+	w.app.Navigation.Go(navigation.Route{Page: navigation.Artist, ID: "a9", Source: "test.artistfull"})
+	w.until(func() bool { return w.HasText("完整歌手") && w.HasText("热门歌1") })
+
+	// Expand albums into grid and verify detailed "N 首 · YYYY-MM-DD" metadata appears, then collapse back.
+	w.click("展开")
+	w.until(func() bool { return w.HasText("收起") && w.HasText("14 首 · 2024-02-14") })
+	w.click("收起")
+	w.until(func() bool { return w.HasText("展开") && !w.HasText("14 首 · 2024-02-14") })
+
+	// Clicking "全部" opens the dedicated ArtistSongs page instead of expanding inline.
+	w.click("全部")
+	w.until(func() bool {
+		r := w.app.Navigation.Route().Peek()
+		return r.Page == navigation.ArtistSongs && w.HasText("全部歌曲") && w.HasText("热门歌1")
+	})
+	// Load second page in hot sort.
+	w.click("加载更多")
+	w.until(func() bool { return w.HasText("热门翻页歌3") })
+	// Switch to latest sort ("最新").
+	w.click("最新")
+	w.until(func() bool { return w.HasText("最新单曲A") && !w.HasText("热门歌1") })
+}

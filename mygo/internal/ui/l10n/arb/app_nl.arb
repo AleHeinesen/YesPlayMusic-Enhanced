@@ -685,5 +685,6 @@
   "commentPluginUnsupported": "Deze plug-in ondersteunt geen albumreacties",
   "settingsCoverStyle": "Hoes tijdens afspelen",
   "coverStyleTilt": "Klassiek gekanteld",
-  "coverStyleFull": "Volledig"
+  "coverStyleFull": "Volledig",
+  "artistAllSongs": "Alle nummers"
 }

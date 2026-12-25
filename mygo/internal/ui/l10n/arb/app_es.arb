@@ -684,5 +684,6 @@
   "commentPluginUnsupported": "Este complemento no admite comentarios de álbumes",
   "settingsCoverStyle": "Portada en reproducción",
   "coverStyleTilt": "Inclinación clásica",
-  "coverStyleFull": "Completa"
+  "coverStyleFull": "Completa",
+  "artistAllSongs": "Todas las canciones"
 }
