@@ -350,14 +350,18 @@ func TestSongWithoutLyrics(t *testing.T) {
 
 func TestRepeatAndShuffleInBothBars(t *testing.T) {
 	w := playing(t)
-	press := func(now, next string) {
+	pick := func(current, choice, nextBtn string) {
 		t.Helper()
-		if err := w.Click(now); err != nil {
+		if err := w.Click(current); err != nil {
+			t.Fatal(err)
+		}
+		w.step(200 * time.Millisecond)
+		if err := w.Click(choice); err != nil {
 			t.Fatal(err)
 		}
 		w.step(300 * time.Millisecond)
-		if _, ok := w.shown(next); !ok {
-			t.Errorf("after %q there is no %q", now, next)
+		if _, ok := w.shown(nextBtn); !ok {
+			t.Errorf("after picking %q there is no %q button", choice, nextBtn)
 		}
 	}
 	for i := range 2 {
@@ -365,11 +369,19 @@ func TestRepeatAndShuffleInBothBars(t *testing.T) {
 			w.ClickAt(w.middle("打开正在播放"))
 			w.step(time.Second)
 		}
-		press("列表循环", "单曲循环")
-		press("单曲循环", "不循环")
-		press("不循环", "列表循环")
-		press("随机播放", "随机播放：开")
-		press("随机播放：开", "随机播放")
+		pick("列表循环", "单曲循环", "单曲循环")
+		pick("单曲循环", "随机播放", "随机播放：开")
+		if !w.playback.Shuffle().Peek() {
+			t.Fatalf("expected shuffle enabled after picking 随机播放")
+		}
+		pick("随机播放：开", "不循环", "不循环")
+		if w.playback.Shuffle().Peek() || w.playback.Repeat().Peek() != playback.RepeatOff {
+			t.Fatalf("expected repeat off without shuffle")
+		}
+		pick("不循环", "列表循环", "列表循环")
+		if w.playback.Shuffle().Peek() || w.playback.Repeat().Peek() != playback.RepeatAll {
+			t.Fatalf("expected repeat all without shuffle")
+		}
 	}
 }
 
@@ -668,13 +680,13 @@ func TestTheLikedHeartIsRedUnderThePointer(t *testing.T) {
 	}
 }
 
-// Shuffle and repeat of Now Playing look the same on, in the theme's color with
-// a dot, and off, in white without one. Repeating one song is on too.
+// Unified play-mode button of Now Playing shows accent color with a dot for
+// active modes (repeat all, repeat one, shuffle) and white without a dot for
+// repeat off.
 func TestShuffleAndRepeatLookAlike(t *testing.T) {
 	w := playing(t)
 	w.ClickAt(w.middle("打开正在播放"))
 	w.step(time.Second)
-	// The strongest color of the icon, and of where the dot is.
 	look := func(label string) (icon, dot [3]uint32) {
 		t.Helper()
 		w.MoveTo(ui.Point{X: 5, Y: 5})
@@ -699,11 +711,16 @@ func TestShuffleAndRepeatLookAlike(t *testing.T) {
 		mid := r.X + r.W/2
 		return brightest(mid-14, r.Y+r.H/2-14, 28, 28), brightest(mid-2, r.Y+54, 4, 4)
 	}
-	press := func(label string) {
+	pick := func(current, choice string) {
 		t.Helper()
-		if err := w.Click(label); err != nil {
+		if err := w.Click(current); err != nil {
 			t.Fatal(err)
 		}
+		w.step(200 * time.Millisecond)
+		if err := w.Click(choice); err != nil {
+			t.Fatal(err)
+		}
+		w.step(300 * time.Millisecond)
 	}
 	near := func(a, b [3]uint32) bool {
 		for i := range a {
@@ -713,24 +730,27 @@ func TestShuffleAndRepeatLookAlike(t *testing.T) {
 		}
 		return true
 	}
-	accent := [3]uint32{0xd6, 0xb0, 0xfa} // lilac, the theme's unless another is picked
+	accent := [3]uint32{0xd6, 0xb0, 0xfa}
 	white := [3]uint32{255, 255, 255}
 
-	offIcon, offDot := look("随机播放")
-	press("随机播放")
-	onIcon, onDot := look("随机播放：开")
-	if !near(offIcon, white) || !near(onIcon, accent) || !near(onDot, accent) || near(offDot, onDot) {
-		t.Fatalf("shuffle is %v dot %v, then %v dot %v", offIcon, offDot, onIcon, onDot)
+	allIcon, allDot := look("列表循环")
+	if !near(allIcon, accent) || !near(allDot, accent) {
+		t.Fatalf("repeat all is %v dot %v, want accent", allIcon, allDot)
 	}
-	for _, c := range []struct {
-		label     string
-		icon, dot [3]uint32
-	}{{"列表循环", onIcon, onDot}, {"单曲循环", onIcon, onDot}, {"不循环", offIcon, offDot}} {
-		icon, dot := look(c.label)
-		if !near(icon, c.icon) || !near(dot, c.dot) {
-			t.Errorf("%s is %v with the dot %v, shuffle is %v and %v", c.label, icon, dot, c.icon, c.dot)
-		}
-		press(c.label)
+	pick("列表循环", "随机播放")
+	shufIcon, shufDot := look("随机播放：开")
+	if !near(shufIcon, accent) || !near(shufDot, accent) {
+		t.Fatalf("shuffle is %v dot %v, want accent", shufIcon, shufDot)
+	}
+	pick("随机播放：开", "单曲循环")
+	oneIcon, oneDot := look("单曲循环")
+	if !near(oneIcon, accent) || !near(oneDot, accent) {
+		t.Fatalf("repeat one is %v dot %v, want accent", oneIcon, oneDot)
+	}
+	pick("单曲循环", "不循环")
+	offIcon, offDot := look("不循环")
+	if !near(offIcon, white) || near(offDot, accent) {
+		t.Fatalf("repeat off is %v dot %v, want white without accent dot", offIcon, offDot)
 	}
 }
 

@@ -32,9 +32,6 @@ func (n *Page) bar(c *controls) {
 	).Children(func() {
 		widget.Segment(button, 24, n.Navigation.CloseNowPlaying, fixed("chevron-down", l10n.ActionCollapse(), theme.White))
 		n.progress(c)
-		widget.Segment(button, 24, pb.ToggleShuffle, func() widget.SegmentState {
-			return widget.ShuffleState(pb, theme.Accent, theme.White)
-		})
 		look := button
 		look.Rest, look.Hover, look.DotTop = black(0), black(0.12), 0
 		ui.Row().Style(
@@ -44,9 +41,7 @@ func (n *Page) bar(c *controls) {
 			widget.Segment(look, 36, pb.Toggle, func() widget.SegmentState { return widget.PlayState(pb, theme.Ground) })
 			widget.Segment(look, 28, pb.Next, fixed("next", l10n.ActionNext(), theme.Ground))
 		})
-		widget.Segment(button, 24, pb.CycleRepeat, func() widget.SegmentState {
-			return widget.RepeatState(pb, theme.Accent, theme.White)
-		})
+		widget.PlayModeButton(pb, button, theme.Accent, theme.White)
 		ui.Show(func() bool { return pb.Current().Get().FromPlugin() }, n.heart)
 		widget.Volume(pb, widget.VolumeLook{
 			Width: button.Width, Height: barHeight, Radius: barRadius, Box: s.Background(black(0.22)),
@@ -83,15 +78,19 @@ func (n *Page) progress(c *controls) {
 	times := s.Of(theme.Text(14, 700, theme.Body), theme.Digits)
 	var b *widget.Progress
 	b = widget.NewProgress(n.Playback, widget.ProgressLook{
-		Box:       s.Of(s.Grow(1), s.Height(barHeight), s.Background(black(0.22))),
-		Radius:    barRadius,
-		LineInset: 14,
-		Played:    theme.White,
-		Ahead:     white(0.25),
-		Pointer:   theme.White,
-		Tip:       s.Background(black(0.75)),
-		Chorus:    n.Chorus,
-		Moved:     c.wake,
+		Box:                 s.Of(s.Grow(1), s.Height(barHeight), s.Background(black(0.22))),
+		Radius:              barRadius,
+		LineInset:           14,
+		Played:              theme.White,
+		Ahead:               white(0.25),
+		Pointer:             theme.White,
+		Tip:                 s.Background(black(0.75)),
+		Chorus:              n.Chorus,
+		ChorusUnplayed:      white(0.32),
+		ChorusUnplayedHover: white(0.88),
+		ChorusPlayed:        black(0.26),
+		ChorusPlayedHover:   black(0.72),
+		Moved:               c.wake,
 		Over: func(p *ui.Painter, r ui.Rect, x float32) {
 			elapsed, total := p.ShapeText(ui.Untrack(b.Elapsed), times, 0), p.ShapeText(ui.Untrack(b.Total), times, 0)
 			write := func(c s.Color) {
