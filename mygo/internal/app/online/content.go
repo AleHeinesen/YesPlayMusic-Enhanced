@@ -418,6 +418,28 @@ func (c *Content) Artist(source, id string) *Result[model.ArtistPage] {
 		on(c, source, func(s *plugin.Source) (*model.ArtistPage, error) { return s.Artist(id) }))
 }
 
+// ArtistSongs returns a sorted, paginated slice of an artist's tracks from a
+// source ("hot" or "time") and gives it to done on the main thread.
+func (c *Content) ArtistSongs(source, id, sort string, offset, limit int, done func(*model.TrackPage, error)) {
+	if sort != "time" {
+		sort = "hot"
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	path := fmt.Sprintf("artist-songs/%s/%s/%d/%d", url.PathEscape(id), sort, offset, limit)
+	go func() {
+		page, err := Get(c.Data, c.key(source, path), PolicyArtist,
+			on(c, source, func(s *plugin.Source) (*model.TrackPage, error) {
+				return s.ArtistSongs(id, sort, offset, limit)
+			}))
+		c.Post(func() { done(page, err) })
+	}()
+}
+
 // Playlist is a playlist of a source with its songs.
 func (c *Content) Playlist(source, id string) *Result[model.PlaylistDetail] {
 	return Load(c.Data, c.Post, c.key(source, "playlist/"+url.PathEscape(id)), PolicyPlaylist,

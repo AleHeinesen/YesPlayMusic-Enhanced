@@ -129,6 +129,12 @@ func (p *Pages) View(r navigation.Route) {
 			return
 		}
 		p.artist(r.ID)
+	case navigation.ArtistSongs:
+		if remoteSource(r.Source) {
+			ui.DynamicOn(p.Content.Revision().Get, func(int) { p.remoteArtistSongs(r.Source, r.ID) })
+			return
+		}
+		p.localArtistSongs(r.ID)
 	case navigation.Coverflow:
 		p.coverflow(r.Tab)
 	case navigation.Folder:

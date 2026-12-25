@@ -680,5 +680,6 @@
   "commentPluginUnsupported": "Этот плагин не поддерживает комментарии к альбомам",
   "settingsCoverStyle": "Обложка плеера",
   "coverStyleTilt": "Классический наклон",
-  "coverStyleFull": "Полностью"
+  "coverStyleFull": "Полностью",
+  "artistAllSongs": "Все треки"
 }

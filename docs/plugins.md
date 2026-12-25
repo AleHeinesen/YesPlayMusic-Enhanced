@@ -451,6 +451,7 @@ Use ES module `export` to expose functions by operation name. The app only calls
 | --- | --- | --- |
 | `album` | `{ id }` | `{ album: Album, tracks: Track[] }` |
 | `artist` | `{ id }` | `{ artist: Artist, tracks: Track[], albums: Album[], related: Artist[] }` |
+| `artistSongs` | `{ id, sort, offset, limit }` | `TrackPage` (`{ tracks, more, total? }`; `sort` is `"hot"` or `"time"`) |
 | `playlists` | | `Playlist[]` (created and saved playlists) |
 | `playlist` | `{ id }` | `Playlist` (with `tracks`) |
 | `savePlaylist` | `{ id, on }` | |

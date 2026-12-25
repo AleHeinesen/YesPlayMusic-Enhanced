@@ -680,5 +680,6 @@
   "commentPluginUnsupported": "此插件暫不支援專輯評論",
   "settingsCoverStyle": "播放頁封面",
   "coverStyleTilt": "經典傾斜",
-  "coverStyleFull": "完整顯示"
+  "coverStyleFull": "完整顯示",
+  "artistAllSongs": "全部歌曲"
 }

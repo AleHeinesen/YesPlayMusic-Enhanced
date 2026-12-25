@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/navigation"
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/playback"
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
+	"github.com/qier222/YesPlayMusic/mygo/internal/plugin"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/assets"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/l10n"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/theme"
@@ -19,9 +21,11 @@ import (
 )
 
 const (
-	hotShown     = 5   // hot tracks shown until all are asked for
-	discsPerPage = 6   // album cards in the width of the page
-	discGap      = 20  // between album cards
+	hotShown     = 5   // hot tracks shown on the artist home page
+	discsPerPage = 6   // album cards in the collapsed horizontal strip
+	discGap      = 20  // between album cards in the collapsed strip
+	discGridCols = 4   // album cards per row when expanded into a grid
+	discGridGap  = 24  // between album cards in the expanded grid
 	discText     = 67  // the room under a cover, for the name and the year
 	stickyAfter  = 200 // scrolled past the name, the header sticks
 )
@@ -50,33 +54,22 @@ func (p *Pages) artistView(id string, work library.ArtistWork, similar []*model.
 			p.Playback.PlayInOrder(hot)
 		}
 	}
-	allHot := ui.NewSignal(false)
 	hotRows := map[int]ui.Element{}
 	scrollToHot := func(idx int, animated bool) {
-		doScroll := func() {
-			if el, ok := hotRows[idx]; ok {
-				opts := ui.ScrollIntoViewOptions{Align: s.Center}
-				if animated {
-					anim := locateScrollAnim
-					opts.Animation = &anim
-				}
-				el.ScrollIntoView(opts)
+		if el, ok := hotRows[idx]; ok {
+			opts := ui.ScrollIntoViewOptions{Align: s.Center}
+			if animated {
+				anim := locateScrollAnim
+				opts.Animation = &anim
 			}
+			el.ScrollIntoView(opts)
 		}
-		if idx >= hotShown && !allHot.Peek() {
-			allHot.Set(true)
-			ui.Current().Post(doScroll)
-			return
-		}
-		doScroll()
 	}
+	shownHot := hot.Tracks[:min(len(hot.Tracks), hotShown)]
 	if cur := p.Playback.Current().Peek(); cur != nil {
-		if idx := findTrackIndex(work.Songs, cur.Key()); idx >= 0 {
+		if idx := findTrackIndex(shownHot, cur.Key()); idx >= 0 {
 			o := p.Playback.Origin().Peek()
 			if o.Kind == model.FromLibrary && (o.Name == l10n.HotTracksOf(a.Name) || o.Name == a.Name) && p.shouldAutoLocate(scrollKey, cur.Key()) {
-				if idx >= hotShown {
-					allHot.Set(true)
-				}
 				ui.Current().Post(func() { scrollToHot(idx, false) })
 			}
 		}
@@ -106,7 +99,7 @@ func (p *Pages) artistView(id string, work library.ArtistWork, similar []*model.
 				}
 				if len(work.Albums) > 0 || len(work.Songs) > 0 {
 					top := ui.Row().Style(s.MarginTop(48), s.Align(s.Start))
-					top.Children(func() { p.artistTop(work, hot, scrollKey, allHot, hotRows) })
+					top.Children(func() { p.artistTop(id, work, hot, scrollKey, hotRows) })
 					widget.ComeIn(top, 60*time.Millisecond)
 				}
 				if len(work.Albums) > 0 {
@@ -124,7 +117,7 @@ func (p *Pages) artistView(id string, work library.ArtistWork, similar []*model.
 			if cur == nil {
 				return -1
 			}
-			return findTrackIndex(work.Songs, cur.Key())
+			return findTrackIndex(shownHot, cur.Key())
 		}
 		locateCurrentButton(func() bool { return currentIdx() >= 0 }, 40, barInset+20, func() {
 			if idx := ui.Untrack(currentIdx); idx >= 0 {
@@ -171,8 +164,10 @@ func (p *Pages) artistSticky(a *model.Artist, sticky *ui.Memo[bool], play func()
 	ui.Effect(func() { bar.IgnoreInput(!sticky.Get()) })
 }
 
-// artistTop is the latest release beside the songs of the artist.
-func (p *Pages) artistTop(work library.ArtistWork, hot playback.Songs, scrollKey string, all *ui.Signal[bool], hotRows map[int]ui.Element) {
+// artistTop is the latest release beside the top songs of the artist.
+// Clicking "All" navigates to the dedicated ArtistSongs page so the artist
+// home page stays clean and compact.
+func (p *Pages) artistTop(id string, work library.ArtistWork, hot playback.Songs, scrollKey string, hotRows map[int]ui.Element) {
 	if len(work.Albums) > 0 {
 		ui.Column().Style(s.Width(400), s.NoShrink(true), s.MarginRight(56)).Children(func() {
 			sectionTitle(l10n.ArtistLatest(), "", nil)
@@ -182,36 +177,20 @@ func (p *Pages) artistTop(work library.ArtistWork, hot playback.Songs, scrollKey
 	if len(hot.Tracks) == 0 {
 		return
 	}
+	a := work.Artist
 	ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
-		var toggle func()
-		if len(hot.Tracks) > hotShown {
-			toggle = func() { all.Set(!all.Peek()) }
+		var openAll func()
+		if len(hot.Tracks) > hotShown || (remoteSource(a.Source) && p.Content.SourceCan(a.Source, plugin.OpArtistSongs)) {
+			openAll = func() {
+				p.open(navigation.Route{Page: navigation.ArtistSongs, ID: id, Source: a.Source})
+			}
 		}
-		sectionTitle(l10n.ArtistHotTracks(), "", toggle, func() string {
-			if all.Get() {
-				return l10n.ActionCollapse()
-			}
-			return l10n.ActionAll()
-		})
+		sectionTitle(l10n.ArtistHotTracks(), "", openAll)
 		ui.Column().Style(s.MarginTop(14), s.MarginX(-12), s.Translate(-12, 0), s.Gap(4)).Children(func() {
-			type row struct {
-				t *model.Track
-				i int
+			n := min(len(hot.Tracks), hotShown)
+			for i := 0; i < n; i++ {
+				hotRows[i] = p.hotRow(hot, hot.Tracks[i], i, scrollKey)
 			}
-			rows := func() []row {
-				n := len(hot.Tracks)
-				if !all.Get() {
-					n = min(n, hotShown)
-				}
-				out := make([]row, n)
-				for i := range out {
-					out[i] = row{hot.Tracks[i], i}
-				}
-				return out
-			}
-			ui.For(rows, func(r row) int { return r.i }, func(r row) {
-				hotRows[r.i] = p.hotRow(hot, r.t, r.i, scrollKey)
-			})
 		})
 	})
 }
@@ -405,16 +384,22 @@ func discGroups(albums []*model.Album) []discGroup {
 	return out
 }
 
-// artistDiscs are the discs of the artist in tabs, a page of six at a time.
+// artistDiscs are the discs of the artist in tabs: a compact horizontal strip
+// of six at a time by default, with an Expand toggle to show all discs in a
+// four-column official-client-style grid.
 func (p *Pages) artistDiscs(id string, albums []*model.Album) {
 	groups := discGroups(albums)
 	tab := ui.NewSignal(0)
+	expanded := ui.NewSignal(false)
 	scrollOf := func(i int) *ui.ScrollState {
 		return p.scrolls.at("detail/artist/" + id + "/discs/" + strconv.Itoa(i))
 	}
 	var width ui.Reader[ui.Size]
 	view := func() float32 { return width.Peek().Width }
-	side := func() float32 { return max((laidWidth(width)-discGap*(discsPerPage-1))/discsPerPage, 0) }
+	stripSide := func() float32 { return max((laidWidth(width)-discGap*(discsPerPage-1))/discsPerPage, 0) }
+	gridSide := func() float32 {
+		return max(float32(math.Floor(float64((laidWidth(width)-discGridGap*(discGridCols-1))/discGridCols))), 0)
+	}
 	ui.Row().Style(s.MarginTop(36), s.Height(28), s.Align(s.End), s.Gap(28)).Children(func() {
 		for i, g := range groups {
 			on := func() bool { return tab.Get() == i }
@@ -428,11 +413,26 @@ func (p *Pages) artistDiscs(id string, albums []*model.Album) {
 			})
 		}
 		ui.Box().Style(s.Grow(1))
-		ui.Dynamic(func() {
-			if i := tab.Get(); len(groups[i].albums) > discsPerPage {
-				// The title's row, 28 high, holds them, as in Flutter.
-				ui.Box().Style(s.MarginRight(2)).Children(func() { discPager(scrollOf(i), 28, 8, 1, view) })
+		ui.Row().Style(s.Align(s.Center), s.Gap(14)).Children(func() {
+			ui.Dynamic(func() {
+				if !expanded.Get() {
+					if i := tab.Get(); len(groups[i].albums) > discsPerPage {
+						// The title's row, 28 high, holds them, as in Flutter.
+						ui.Box().Style(s.MarginRight(2)).Children(func() { discPager(scrollOf(i), 28, 8, 1, view) })
+					}
+				}
+			})
+			expandText := func() string {
+				if expanded.Get() {
+					return l10n.ActionCollapse()
+				}
+				return l10n.ActionExpand()
 			}
+			ui.ButtonBase().Label(expandText).OnClick(func() { expanded.Set(!expanded.Peek()) }).Group().Children(func() {
+				ui.Text(expandText).Style(
+					theme.Text(14, 700, theme.Semi), s.TextColor(theme.Muted), s.GroupHover(s.TextColor(theme.Ink)), theme.FadeColors,
+				)
+			})
 		})
 	})
 	strip := ui.Box()
@@ -440,16 +440,27 @@ func (p *Pages) artistDiscs(id string, albums []*model.Album) {
 	strip.Style(s.MarginTop(16), s.Width(s.Fill)).Children(func() {
 		ui.Dynamic(func() {
 			i := tab.Get()
+			if expanded.Get() {
+				ui.Row().Style(s.Wrap(true), s.Gap(discGridGap), s.Width(s.Fill), s.Align(s.Start)).Children(func() {
+					for idx, a := range groups[i].albums {
+						card := ui.Column()
+						card.Style(s.Width(gridSide), s.NoShrink(true))
+						card.Children(func() { p.discCard(a, gridSide, true) })
+						widget.ComeIn(card, time.Duration(min(idx, 12))*20*time.Millisecond)
+					}
+				})
+				return
+			}
 			row := ui.Row().TrackScroll(scrollOf(i)).Scrollbars(false)
 			p.touchpad.overRow(row, scrollOf(i))
 			row.Style(
-				s.Width(s.Fill), s.Height(func() float32 { return side() + discText }), s.Overflow(s.ScrollX), s.Gap(discGap), s.Align(s.Start),
+				s.Width(s.Fill), s.Height(func() float32 { return stripSide() + discText }), s.Overflow(s.ScrollX), s.Gap(discGap), s.Align(s.Start),
 			).Children(func() {
-				for i, a := range groups[i].albums {
+				for idx, a := range groups[i].albums {
 					card := ui.Column()
-					card.Style(s.Width(side), s.NoShrink(true))
-					card.Children(func() { p.discCard(a, side) })
-					widget.ComeIn(card, time.Duration(min(i, discsPerPage))*30*time.Millisecond)
+					card.Style(s.Width(stripSide), s.NoShrink(true))
+					card.Children(func() { p.discCard(a, stripSide, false) })
+					widget.ComeIn(card, time.Duration(min(idx, discsPerPage))*30*time.Millisecond)
 				}
 			})
 			fadeSidesBy(scrollOf(i), func() float32 { return 24 }, func(beyond float32) float32 { return min(max(beyond/24, 0), 1) })
@@ -470,12 +481,16 @@ func discPager(scroll *ui.ScrollState, side, gap, dim float32, view func() float
 	})
 }
 
-// discCard is an album in the row of an artist's albums.
-func (p *Pages) discCard(a *model.Album, side func() float32) {
+// discCard is an album card in either the compact artist row or expanded grid.
+func (p *Pages) discCard(a *model.Album, side func() float32, detailed bool) {
 	card := ui.ButtonBase().Label(widget.RatingLabel(a.Name, a.ContentRating)).OnClick(func() {
 		p.open(navigation.Route{Page: navigation.Album, ID: a.ID, Source: a.Source})
 	}).Group()
 	held := p.contextMenu(card, func() menu { return p.albumMenu(a) })
+	titleSize := float32(14)
+	if detailed {
+		titleSize = 15
+	}
 	card.Style(s.Direction(s.Vertical), s.Align(s.Stretch)).Children(func() {
 		ui.Box().Style(s.Width(s.Fill), s.AspectRatio(1), s.Radius(14), s.Overflow(s.Clip)).Children(func() {
 			ui.Box().Style(s.Size(s.Fill), ui.Animate(&ui.Transition{Pose: true, Animation: theme.Curve(400*time.Millisecond, theme.EaseOut)}),
@@ -492,13 +507,9 @@ func (p *Pages) discCard(a *model.Album, side func() float32) {
 			})
 		})
 		ui.Box().Style(s.MarginTop(10)).Children(func() {
-			widget.RatedTitle(a.Name, a.ContentRating, theme.Text(14, 700, theme.Semi), s.TextColor(theme.Ink))
+			widget.RatedTitle(a.Name, a.ContentRating, theme.Text(titleSize, 700, theme.Semi), s.TextColor(theme.Ink))
 		})
-		year := ""
-		if a.Year > 0 {
-			year = strconv.Itoa(a.Year)
-		}
-		ui.Text(year).Style(theme.Text(12, 600, theme.Body), s.TextColor(theme.Faint), s.MarginTop(6))
+		ui.Text(albumCardMeta(a, detailed)).Style(theme.Text(12, 600, theme.Body), s.TextColor(theme.Faint), s.MarginTop(6))
 	})
 }
 

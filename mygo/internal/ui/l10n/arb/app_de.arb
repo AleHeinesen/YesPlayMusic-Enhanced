@@ -680,5 +680,6 @@
   "commentPluginUnsupported": "Dieses Plugin unterstützt keine Albumkommentare",
   "settingsCoverStyle": "Cover-Ansicht",
   "coverStyleTilt": "Klassisch geneigt",
-  "coverStyleFull": "Vollständig"
+  "coverStyleFull": "Vollständig",
+  "artistAllSongs": "Alle Titel"
 }

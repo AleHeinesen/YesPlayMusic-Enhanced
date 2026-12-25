@@ -173,6 +173,7 @@ func ArtistFollowFailed() string           { return t("artistFollowFailed") }
 func ArtistUnfollowFailed() string         { return t("artistUnfollowFailed") }
 func ArtistSimilar() string                { return t("artistSimilar") }
 func ArtistHotTracksOf(name string) string { return f("artistHotTracksOf", "name", name) }
+func ArtistAllSongs() string               { return t("artistAllSongs") }
 func ArtistLatestRelease() string          { return t("artistLatestRelease") }
 func ArtistSinglesAndEps() string          { return t("artistSinglesAndEps") }
 func PlaylistSearchPlaceholder() string    { return t("playlistSearchPlaceholder") }

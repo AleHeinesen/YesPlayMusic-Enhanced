@@ -680,5 +680,6 @@
   "commentPluginUnsupported": "Plugin ini belum mendukung komentar album",
   "settingsCoverStyle": "Sampul Sedang Diputar",
   "coverStyleTilt": "Miring Klasik",
-  "coverStyleFull": "Penuh"
+  "coverStyleFull": "Penuh",
+  "artistAllSongs": "Semua Lagu"
 }

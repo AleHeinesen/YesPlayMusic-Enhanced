@@ -42,6 +42,7 @@ const (
 	OpLike                Op = "like"
 	OpAlbum               Op = "album"
 	OpArtist              Op = "artist"
+	OpArtistSongs         Op = "artistSongs"
 	OpSaveAlbum           Op = "saveAlbum"
 	OpFollowedArtists     Op = "followedArtists"
 	OpFollowArtist        Op = "followArtist"
@@ -81,7 +82,7 @@ const (
 // KnownOps are the ops the app uses; other exports are the plugin's own.
 var KnownOps = []Op{OpSignIn, OpSignOut, OpAccount, OpTestConnection, OpProfile, OpHome, OpBrowse,
 	OpSearch, OpHotSearches, OpSuggest, OpLibrary, OpRecent, OpPlayed, OpLiked, OpIsLiked, OpLike,
-	OpAlbum, OpArtist, OpSaveAlbum, OpFollowedArtists, OpFollowArtist, OpSavedAlbums, OpPlaylists, OpPlaylist,
+	OpAlbum, OpArtist, OpArtistSongs, OpSaveAlbum, OpFollowedArtists, OpFollowArtist, OpSavedAlbums, OpPlaylists, OpPlaylist,
 	OpSavePlaylist, OpCreatePlaylist, OpRenamePlaylist, OpDeletePlaylist, OpAddToPlaylist,
 	OpRemoveFromPlaylist, OpMovePlaylistTrack, OpLyrics, OpLookupLyrics, OpQualities, OpStream, OpSimilar, OpStation, OpDislike,
 	OpTrackMenu, OpMenuAction, OpComments, OpCommentReplies, OpAlbumComments, OpAlbumCommentReplies, OpPostComment, OpLikeComment, OpTrackStats, OpNowPlaying, OpScrobble,
@@ -662,6 +663,28 @@ func (s *Source) Artist(id string) (*model.ArtistPage, error) {
 	}
 	return &model.ArtistPage{Artist: s.artist(asObj(j["artist"])), Tracks: s.tracks(j["tracks"]),
 		Albums: s.albums(j["albums"]), Related: s.artists(j["related"])}, nil
+}
+
+// ArtistSongs returns a sorted page of an artist's tracks ("hot" or "time").
+func (s *Source) ArtistSongs(id, sort string, offset, limit int) (*model.TrackPage, error) {
+	if sort != "time" {
+		sort = "hot"
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	j, err := s.object(OpArtistSongs, map[string]any{
+		"id":     id,
+		"sort":   sort,
+		"offset": max(0, offset),
+		"limit":  limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	tracks := s.tracks(j["tracks"])
+	total := intOf(j["total"])
+	return &model.TrackPage{Tracks: tracks, More: j["more"] == true, Total: total}, nil
 }
 
 // SaveAlbum saves an album to the library, or removes it.

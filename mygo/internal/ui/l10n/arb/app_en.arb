@@ -680,5 +680,6 @@
   "commentPluginUnsupported": "This plugin does not support album comments",
   "settingsCoverStyle": "Now Playing cover",
   "coverStyleTilt": "Classic Tilt",
-  "coverStyleFull": "Full Cover"
+  "coverStyleFull": "Full Cover",
+  "artistAllSongs": "All Songs"
 }

@@ -110,6 +110,7 @@ type SearchResult struct {
 type TrackPage struct {
 	Tracks []*Track
 	More   bool
+	Total  int
 }
 
 // Comment is a listener's comment on a song.
