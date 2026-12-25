@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -571,107 +570,5 @@ func TestAFailedReplacementLeavesTheOldPlugin(t *testing.T) {
 	}
 	if left, _ := os.ReadDir(filepath.Join(e.tmp, "support", "plugin-data")); len(left) > 1 {
 		t.Fatalf("left %v", left)
-	}
-}
-
-func TestSyncGitPluginAutoRebaseAndConflictAbort(t *testing.T) {
-	gitCmd := func(dir string, args ...string) string {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-		cmd.Env = append(os.Environ(),
-			"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.com",
-			"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.com",
-		)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, string(out))
-		}
-		return strings.TrimSpace(string(out))
-	}
-
-	upstreamDir := filepath.Join(t.TempDir(), "upstream-plugin")
-	if err := os.MkdirAll(upstreamDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	gitCmd(upstreamDir, "init", "-b", "main")
-	if err := os.WriteFile(filepath.Join(upstreamDir, "plugin.json"), []byte(`{"id":"git.demo","name":"Git Demo","version":"1.0.0","main":"index.js"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(upstreamDir, "index.js"), []byte(`export function home() { return { title: "v1" }; }`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	gitCmd(upstreamDir, "add", ".")
-	gitCmd(upstreamDir, "commit", "-m", "initial")
-
-	var toasts []string
-	e := newEnv(t, func(o *Options) {
-		o.Toast = func(s string) { toasts = append(toasts, s) }
-		o.GitUpdated = func(name string, count int) string { return fmt.Sprintf("updated:%s:+%d", name, count) }
-		o.GitConflict = func(name string) string { return "conflict:" + name }
-		o.GitDirty = func(name string) string { return "dirty:" + name }
-	})
-
-	pluginDir := filepath.Join(e.m.o.Root, "git.demo")
-	if err := os.MkdirAll(e.m.o.Root, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	gitCmd(e.m.o.Root, "clone", upstreamDir, pluginDir)
-	gitCmd(pluginDir, "remote", "rename", "origin", "upstream")
-	// Add a custom non-conflicting file in the plugin fork.
-	if err := os.WriteFile(filepath.Join(pluginDir, "custom.txt"), []byte("fork\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	gitCmd(pluginDir, "add", ".")
-	gitCmd(pluginDir, "commit", "-m", "fork custom file")
-
-	e.m.Load()
-	if !e.m.CanCheckUpdate("git.demo") || !e.m.IsGitUpstream("git.demo") {
-		t.Fatal("git-upstream plugin should support update check")
-	}
-
-	// 1. With per-plugin AutoUpdate OFF, CheckUpdates() must NOT auto-rebase git.demo.
-	if err := os.WriteFile(filepath.Join(upstreamDir, "plugin.json"), []byte(`{"id":"git.demo","name":"Git Demo","version":"1.1.0","main":"index.js"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	gitCmd(upstreamDir, "add", ".")
-	gitCmd(upstreamDir, "commit", "-m", "bump to 1.1.0")
-
-	e.m.CheckUpdates()
-	if e.version("git.demo") != "1.0.0" {
-		t.Fatalf("version updated while AutoUpdate OFF: %q", e.version("git.demo"))
-	}
-
-	// Enabling per-plugin AutoUpdate triggers rebase via CheckUpdates() -> reloads 1.1.0 cleanly.
-	e.m.o.Prefs.EditPlugins(func(p *platform.PluginPrefs) { p.AutoUpdatePlugins = []string{"git.demo"} })
-	e.m.CheckUpdates()
-	if e.version("git.demo") != "1.1.0" {
-		t.Fatalf("version after auto-rebase = %q, want 1.1.0", e.version("git.demo"))
-	}
-	if len(toasts) != 1 || toasts[0] != "updated:Git Demo:+1" {
-		t.Fatalf("toasts = %v", toasts)
-	}
-
-	// 2. Conflicting commit -> aborts cleanly, keeps plugin running at 1.1.0, shows conflict toast.
-	if err := os.WriteFile(filepath.Join(pluginDir, "index.js"), []byte(`export function home() { return { title: "fork" }; }`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	gitCmd(pluginDir, "add", ".")
-	gitCmd(pluginDir, "commit", "-m", "fork edits index.js")
-
-	if err := os.WriteFile(filepath.Join(upstreamDir, "index.js"), []byte(`export function home() { return { title: "upstream" }; }`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	gitCmd(upstreamDir, "add", ".")
-	gitCmd(upstreamDir, "commit", "-m", "upstream edits index.js")
-
-	res, err := e.m.SyncGitPlugin("git.demo", false)
-	if err != nil || res.Outcome != platform.SyncConflict {
-		t.Fatalf("conflict SyncGitPlugin = (%+v, %v), want SyncConflict", res, err)
-	}
-	if len(toasts) != 2 || !strings.HasPrefix(toasts[1], "conflict:Git Demo") {
-		t.Fatalf("conflict toast = %v", toasts)
-	}
-	if e.m.Plugin("git.demo") == nil {
-		t.Fatal("plugin should still be running after aborted conflict")
 	}
 }

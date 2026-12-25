@@ -1,10 +1,7 @@
 package plugins
 
 import (
-	"context"
 	"log"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/qier222/YesPlayMusic/mygo/internal/platform"
@@ -18,103 +15,11 @@ const (
 	UpdateInterval = 24 * time.Hour
 )
 
-// pluginDir returns the installed folder on disk for plugin id, if found.
-func (m *Manager) pluginDir(id string) string {
-	st := m.State()
-	for _, s := range st.Plugins {
-		if s.ID() == id {
-			return s.Dir()
-		}
-	}
-	for dir, man := range st.Disabled {
-		if man != nil && man.ID() == id {
-			return dir
-		}
-	}
-	return ""
-}
-
-// IsGitUpstream reports whether plugin id lives in a git working tree with an
-// "upstream" remote configured for automatic rebase updates.
-func (m *Manager) IsGitUpstream(id string) bool {
-	return platform.HasUpstreamRepo(m.pluginDir(id))
-}
-
 // CanCheckUpdate reports whether the plugin with id updates from a GitHub
-// repository's releases or from a local git repo's "upstream" remote.
+// repository's releases.
 func (m *Manager) CanCheckUpdate(id string) bool {
-	if g := plugin.ParseGitHub(m.UpdateOrigin(id)); g != nil && g.Ref == "" {
-		return true
-	}
-	return m.IsGitUpstream(id)
-}
-
-// CheckGitUpdate runs a manual upstream rebase check for a git-backed plugin
-// and reports whether it was already up to date (updated/conflict/dirty toasts
-// are surfaced directly by SyncGitPlugin).
-func (m *Manager) CheckGitUpdate(id string) (upToDate bool, err error) {
-	res, err := m.SyncGitPlugin(id, true)
-	if err != nil {
-		return false, err
-	}
-	return res.Outcome == platform.SyncUpToDate, nil
-}
-
-// SyncGitPlugin checks a git-backed plugin's "upstream" remote and rebases
-// cleanly onto it. On conflict (or post-rebase load failure), the rebase is
-// aborted/rolled back and a toast is shown without modifying the plugin.
-func (m *Manager) SyncGitPlugin(id string, manual bool) (platform.SyncResult, error) {
-	dir := m.pluginDir(id)
-	if dir == "" || !platform.HasUpstreamRepo(dir) {
-		return platform.SyncResult{Outcome: platform.SyncNoUpstream}, nil
-	}
-	if !manual && m.plays(id) {
-		return platform.SyncResult{Outcome: platform.SyncUpToDate}, nil
-	}
-	name := id
-	if cur := m.ManifestOf(id); cur != nil && cur.Info.Name != "" {
-		name = plugin.Translate(dir, m.lang(), cur.Info.Name)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	res, err := platform.SyncUpstream(ctx, dir)
-	if err != nil {
-		return res, err
-	}
-	switch res.Outcome {
-	case platform.SyncConflict:
-		if m.o.Toast != nil && m.o.GitConflict != nil {
-			msg := m.o.GitConflict(name)
-			if len(res.ConflictFiles) > 0 {
-				msg += " (" + strings.Join(res.ConflictFiles, ", ") + ")"
-			}
-			m.o.Toast(msg)
-		}
-		return res, nil
-	case platform.SyncDirty:
-		if manual && m.o.Toast != nil && m.o.GitDirty != nil {
-			m.o.Toast(m.o.GitDirty(name))
-		}
-		return res, nil
-	case platform.SyncUpdated:
-		m.Load()
-		if _, failed := m.State().Failed[dir]; failed {
-			// Roll back cleanly if the rebased plugin fails to load.
-			_ = platform.RollbackRepo(ctx, dir, res.BeforeHead)
-			m.Load()
-			res.Outcome = platform.SyncConflict
-			if m.o.Toast != nil && m.o.GitConflict != nil {
-				m.o.Toast(m.o.GitConflict(name))
-			}
-			return res, nil
-		}
-		if m.o.Toast != nil && m.o.GitUpdated != nil {
-			m.o.Toast(m.o.GitUpdated(name, res.BehindCount))
-		}
-		return res, nil
-	default:
-		return res, nil
-	}
+	g := plugin.ParseGitHub(m.UpdateOrigin(id))
+	return g != nil && g.Ref == ""
 }
 
 // CheckUpdate looks for a newer release of the plugin with id and returns
@@ -150,14 +55,6 @@ func (m *Manager) SetAutoUpdate(id string, on bool) {
 	m.o.Prefs.EditPlugins(func(p *platform.PluginPrefs) { p.AutoUpdatePlugins = toggle(p.AutoUpdatePlugins, id, on) })
 	m.changed()
 	if on {
-		if m.IsGitUpstream(id) {
-			go func() {
-				if _, err := m.SyncGitPlugin(id, false); err != nil {
-					log.Printf("plugin %s: git upstream sync: %v", id, err)
-				}
-			}()
-			return
-		}
 		go m.autoUpdate()
 	}
 }
@@ -172,8 +69,7 @@ func (m *Manager) plays(id string) bool {
 }
 
 // CheckUpdates checks every plugin that can be, then installs the updates
-// of those that update themselves (and rebases git-upstream plugins whose own
-// auto-update switch is enabled).
+// of those that update themselves.
 func (m *Manager) CheckUpdates() {
 	st := m.State()
 	ids := map[string]bool{}
@@ -183,16 +79,7 @@ func (m *Manager) CheckUpdates() {
 	for _, x := range st.Disabled {
 		ids[x.ID()] = true
 	}
-	auto := m.AutoUpdates()
 	for id := range ids {
-		if m.IsGitUpstream(id) {
-			if slices.Contains(auto, id) {
-				if _, err := m.SyncGitPlugin(id, false); err != nil {
-					log.Printf("plugin %s: git upstream sync: %v", id, err)
-				}
-			}
-			continue
-		}
 		if !m.CanCheckUpdate(id) {
 			continue
 		}
@@ -212,9 +99,6 @@ func (m *Manager) autoUpdate() {
 	}
 	defer m.updating.Store(false)
 	for _, id := range m.AutoUpdates() {
-		if m.IsGitUpstream(id) {
-			continue
-		}
 		m.mu.Lock()
 		_, has := m.st.Updates[id]
 		m.mu.Unlock()

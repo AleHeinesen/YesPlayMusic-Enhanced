@@ -1,8 +1,6 @@
 package pages
 
 import (
-	"strings"
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -25,20 +23,7 @@ func updaterText(u *about.Updater) string {
 	case about.NewVersion:
 		return l10n.UpdaterNewVersion(v)
 	case about.AutoUpdated:
-		if u.UpdatedCount() > 0 {
-			return l10n.UpdaterAutoUpdated(u.UpdatedCount())
-		}
-		if v != "" {
-			return l10n.UpdaterReleaseInstalled(v)
-		}
-		return l10n.UpdaterAutoUpdated(1)
-	case about.Conflict:
-		if files := u.ConflictFiles(); len(files) > 0 {
-			return l10n.UpdaterConflict() + " (" + strings.Join(files, ", ") + ")"
-		}
-		return l10n.UpdaterConflict()
-	case about.Dirty:
-		return l10n.UpdaterDirty()
+		return l10n.UpdaterReleaseInstalled(v)
 	case about.UpToDate:
 		return l10n.UpdaterUpToDate()
 	case about.Failed:
