@@ -26,10 +26,12 @@ const (
 // it, and a drag reorders upcoming songs.
 func (n *Page) queue() {
 	entries := n.Playback.Entries()
+	winSize := ui.Current().Size()
+	colW := func() float32 { return n.colWidth(winSize.Get().Width) }
 	ui.Column().PassThrough(true).Style(
 		s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(queueTop), s.Bottom(0),
 	).Children(func() {
-		ui.Row().Style(s.Width(leftWidth), s.MarginBottom(14), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+		ui.Row().Style(s.Width(colW), s.MarginBottom(14), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
 			ui.Text(l10n.Queue()).Style(theme.Text(13, 700, theme.Semi), s.TextColor(white(0.6)))
 			ui.Text(func() string {
 				if total := len(entries.Get()); total > 0 {
@@ -54,6 +56,8 @@ func (n *Page) queueList(entries ui.Reader[[]playback.Entry]) {
 			place.ScrollTo(0, float32(idx-2)*queueRow)
 		}
 	})
+	winSize := ui.Current().Size()
+	colW := func() float32 { return n.colWidth(winSize.Get().Width) }
 	list := ui.List(entries.Get, func(e playback.Entry) uint64 { return e.ID }, func(e playback.Entry, at ui.ListRow) {
 		if opening {
 			widget.ComeIn(at.Element(), time.Duration(min(ui.Untrack(at.Index), 8))*30*time.Millisecond)
@@ -82,7 +86,7 @@ func (n *Page) queueList(entries ui.Reader[[]playback.Entry]) {
 			}
 		}).
 		Label(l10n.Queue()).
-		Style(s.Grow(1), s.MinHeight(0), s.Width(leftWidth), s.MarginLeft(-queueInset), s.PaddingBottom(margin))
+		Style(s.Grow(1), s.MinHeight(0), s.Width(colW), s.MarginLeft(-queueInset), s.PaddingBottom(margin))
 	list.TrackScroll(place).Scrollbars(false)
 	widget.FadeEdges(list.Element, place, 24)
 }

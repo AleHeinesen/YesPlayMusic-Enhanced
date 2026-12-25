@@ -20,7 +20,29 @@ const (
 	// coverLeft is how far to the left the cover may reach: past the column,
 	// and a little more for its corner.
 	coverLeft = margin + leftWidth + 36
+
+	fullRightMargin = 32  // right window inset in Full Cover mode
+	fullCoverGap    = 32  // space between the left column and the upright cover
+	minFullLeftCol  = 570 // never narrower than the comments column
 )
+
+// fullColumnWidth returns the left column width in Full Cover mode so the
+// upright cover gets generous room on standard displays without crowding
+// lyrics, queue, or comments.
+func fullColumnWidth(winWidth float32) float32 {
+	return max(minFullLeftCol, min(leftWidth, float32(math.Floor(float64(winWidth*0.48)))))
+}
+
+func (n *Page) isFullCover() bool {
+	return n.Settings != nil && n.Settings.CoverStyle() == settings.CoverStyleFull
+}
+
+func (n *Page) colWidth(winWidth float32) float32 {
+	if n.isFullCover() {
+		return fullColumnWidth(winWidth)
+	}
+	return leftWidth
+}
 
 // place is a square in the window.
 type place struct{ left, top, side float32 }
@@ -36,15 +58,17 @@ func coverPlace(width, height float32) place {
 }
 
 // coverPlaceFull is where the cover lies in the straight, uncropped Full Cover
-// layout: upright, centered in the right region with standard window margin.
+// layout: upright, generously sized and centered in the right region without
+// clipping or overlapping the left column.
 func coverPlaceFull(width, height float32) place {
-	w := max(160, width-coverLeft-margin)
+	leftEdge := margin + fullColumnWidth(width) + fullCoverGap
+	w := max(160, width-leftEdge-fullRightMargin)
 	h := max(200, height-titleRoom-barRoom)
-	side := min(w, h*0.80)
+	side := min(w, h*0.90)
 	side = min(max(side, 200), 1200)
-	left := coverLeft + (w-side)/2
-	if right := width - margin; left+side > right {
-		left = max(margin, right-side)
+	left := leftEdge + (w-side)/2
+	if right := width - fullRightMargin; left+side > right {
+		left = max(fullRightMargin, right-side)
 	}
 	return place{left: left, top: titleRoom + h/2 - side/2, side: side}
 }
@@ -203,9 +227,7 @@ func (n *Page) deck() {
 		}
 		cards.Set(deck)
 	})
-	fullCover := func() bool {
-		return n.Settings != nil && n.Settings.CoverStyle() == settings.CoverStyleFull
-	}
+	fullCover := n.isFullCover
 	initStraight := float32(0)
 	if ui.Untrack(fullCover) {
 		initStraight = 1

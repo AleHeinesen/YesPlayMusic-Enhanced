@@ -30,7 +30,7 @@ const (
 const (
 	timedSize     = 50
 	timedInset    = 50
-	timedWidth    = lyricsWidth - 2*timedInset - .4*timedSize
+	timedPadding  = 2*timedInset + .4*timedSize
 	timedLeading  = 1.42
 	focusDelay    = 50 * time.Millisecond
 	focusDuration = 120 * time.Millisecond
@@ -75,6 +75,7 @@ var (
 type lyricsView struct {
 	page     *Page
 	context  *ui.Context
+	width    func() float32
 	layout   ui.Reader[*layout]
 	place    ui.Reader[lyrics.Place]
 	clock    ui.Reader[sweepSample]
@@ -99,8 +100,17 @@ type window struct {
 
 func (n *Page) lyrics() {
 	c := ui.Current()
-	v := &lyricsView{page: n, context: c, browsing: ui.NewSignal(false), browsed: ui.NewSignal[float32](0)}
+	winSize := c.Size()
+	v := &lyricsView{
+		page:     n,
+		context:  c,
+		width:    func() float32 { return max(n.colWidth(winSize.Get().Width)-(leftWidth-lyricsWidth), 400) },
+		browsing: ui.NewSignal(false),
+		browsed:  ui.NewSignal[float32](0),
+	}
 	v.layout = ui.NewMemo(func() *layout {
+		w := v.width()
+		timedWidth := w - timedPadding
 		standard := n.Settings != nil && n.Settings.LyricFont() == settings.LyricFontStandard
 		lines := n.Lyrics.Lines().Get()
 		plain, timed := wordsStyle(standard), timedStyle(standard)
@@ -109,14 +119,15 @@ func (n *Page) lyrics() {
 				l := shapeTimed(c, text, timed, timedWidth)
 				return l.Height, l
 			}
-			return c.ShapeText(text, plain, lyricsWidth).Height, nil
+			return c.ShapeText(text, plain, w).Height, nil
 		}, func(text string, timed bool) float32 {
 			if timed {
 				return c.ShapeText(text, timedTranslation, timedWidth).Height
 			}
-			return c.ShapeText(text, translationStyle, lyricsWidth).Height
+			return c.ShapeText(text, translationStyle, w).Height
 		}, n.Settings.LyricDisplay())
 		l.standard = standard
+		l.timedWidth = timedWidth
 		return l
 	})
 	v.followClock()
@@ -262,7 +273,7 @@ func (v *lyricsView) line(k lineKey) {
 			v.page.Playback.Seek(box.Start)
 		}
 	}).Style(
-		s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(lyricsWidth), s.Cursor(s.CursorPointer),
+		s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(v.width), s.Cursor(s.CursorPointer),
 		s.Height(func() float32 { return k.of.height(k.i, v.shown.Get().large) }),
 		ui.LiveOpacity(func() float32 {
 			a := opacity.Get()
@@ -274,7 +285,8 @@ func (v *lyricsView) line(k lineKey) {
 		}),
 		ui.LivePose(func() s.Transform { return s.Transform{Y: y.Get()} }),
 	).Children(func() {
-		part := s.Of(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(lyricsWidth), s.Origin(0, 0))
+		timedWidth := k.of.timedWidth
+		part := s.Of(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(v.width), s.Origin(0, 0))
 		style := wordsStyle(k.of.standard)
 		raise := theme.Raise(box.Text, wordsSize, wordsHeight)
 		var primary ui.Element

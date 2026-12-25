@@ -31,6 +31,7 @@ type layout struct {
 	gen      int64
 	sheet    *lyrics.Line // the same slice of lyrics, before and after reflow
 	standard bool
+	timedWidth float32
 }
 
 var layouts atomic.Int64
