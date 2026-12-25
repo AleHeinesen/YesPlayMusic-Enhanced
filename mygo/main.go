@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -121,7 +122,10 @@ func run() error {
 	var extensions *plugins.Manager
 	source := func(id string) *plugin.Source { return extensions.Plugin(id) }
 	caching := cacheRoot(prefs.CacheDir(), dirs.Cache)
+	smartTransport := platform.SharedSmartTransport()
+	smartClient := &http.Client{Transport: smartTransport}
 	audio := cache.NewAudio(caching)
+	audio.Client = smartClient
 	colors := cache.NewColors(caching)
 	streams := &online.Streams{
 		Audio: audio,
@@ -148,6 +152,7 @@ func run() error {
 		},
 	}
 	thumbs := cache.NewThumbs(caching)
+	thumbs.Client = &http.Client{Timeout: 20 * time.Second, Transport: smartTransport}
 	space := cache.NewSpace(audio, thumbs, prefs.CacheLimit())
 	content := &online.Content{
 		Data:          &online.Data{Dir: filepath.Join(caching, "requests")},
@@ -259,6 +264,7 @@ func run() error {
 		DataRoot:    filepath.Join(dirs.Data, "plugin-data"),
 		AppVersion:  appVersion,
 		Language:    l10n.BCP47(),
+		Client:      smartClient,
 		Prefs:       prefs,
 		Post:        post,
 		Toast:       toast,
@@ -300,6 +306,7 @@ func run() error {
 	})
 
 	lists = playlists.NewOf(playlists.FromPlugins(extensions.Chosen, extensions.Plugin), post)
+	lists.Cache = content.PlaylistCache()
 	lists.SavedChanged = content.PlaylistChanged
 	folders := chosen.MusicFolders
 	if folders == nil {
@@ -408,7 +415,10 @@ func run() error {
 		Likes:     liked,
 		Ahead:     ahead.Follow,
 		Content:   content,
-		Caches:    caches(post, space, colors, content.Data, prefs, dirs.Cache),
+		Caches: caches(post, space, colors, content.Data, func() {
+			lists.ClearCache()
+			content.Forgot()
+		}, prefs, dirs.Cache),
 	}
 	shellApp.ShowMainWindow = func() { showWindow(window) }
 	shellApp.NaturalScrolling = platform.NaturalScrolling

@@ -10,11 +10,25 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
 )
+
+// Cache persists playlist lists and details on disk across restarts (optional).
+type Cache interface {
+	ReadList(source string) (list []model.Playlist, fresh bool, ok bool)
+	WriteList(source string, list []model.Playlist)
+	DeleteList(source string)
+
+	ReadDetail(source, id string) (detail *model.PlaylistDetail, fresh bool, ok bool)
+	WriteDetail(source, id string, detail *model.PlaylistDetail)
+	DeleteDetail(source, id string)
+}
+
+const defaultDetailFresh = 10 * time.Minute
 
 // Op is something a source can do with its playlists.
 type Op string
@@ -70,6 +84,11 @@ type Playlists struct {
 	saving map[key]bool
 	// SavedChanged is told which playlist the user saved or took out.
 	SavedChanged func(source, id string)
+	// Cache, if set, persists playlist lists and details on disk.
+	Cache Cache
+	// DetailFresh is how long an in-memory detail stays fresh before a
+	// background refresh on re-open; 0 uses defaultDetailFresh (10 minutes).
+	DetailFresh time.Duration
 }
 
 type key struct{ source, id string }
@@ -77,8 +96,17 @@ type key struct{ source, id string }
 // Detail is a playlist with its songs, as it is read.
 type Detail struct {
 	used  uint64
-	value *ui.Signal[*model.PlaylistDetail]
-	err   *ui.Signal[error]
+	value      *ui.Signal[*model.PlaylistDetail]
+	err        *ui.Signal[error]
+	at         time.Time
+	refreshing bool
+}
+
+func (p *Playlists) detailFresh() time.Duration {
+	if p.DetailFresh > 0 {
+		return p.DetailFresh
+	}
+	return defaultDetailFresh
 }
 
 // Value is the playlist, nil until read.
@@ -164,6 +192,15 @@ func (p *Playlists) Of(source string, done func([]model.Playlist, error)) {
 		done(list, nil)
 		return
 	}
+	if p.Cache != nil {
+		if list, fresh, ok := p.Cache.ReadList(source); ok && fresh && len(list) > 0 {
+			if source != p.shown {
+				p.others[source] = list
+			}
+			done(list, nil)
+			return
+		}
+	}
 	src := p.at(source)
 	if src == nil {
 		done(nil, &model.SourceMissing{ID: source})
@@ -172,8 +209,13 @@ func (p *Playlists) Of(source string, done func([]model.Playlist, error)) {
 	p.run(func(ctx context.Context) func() {
 		list, err := src.Playlists(ctx)
 		return func() {
-			if err == nil && source != p.shown {
-				p.others[source] = list
+			if err == nil {
+				if p.Cache != nil {
+					p.Cache.WriteList(source, list)
+				}
+				if source != p.shown {
+					p.others[source] = list
+				}
 			}
 			done(list, err)
 		}
@@ -186,9 +228,22 @@ func (p *Playlists) Changed(source, id string) {
 	k := p.key(source, id)
 	delete(p.details, k)
 	delete(p.others, k.source)
+	if p.Cache != nil {
+		if k.id != "" {
+			p.Cache.DeleteDetail(k.source, k.id)
+		}
+		p.Cache.DeleteList(k.source)
+	}
 	if k.source == p.shown {
 		p.Load()
 	}
+}
+
+// ClearCache drops in-memory cached playlists and details, e.g. after the user
+// clears the app's API cache.
+func (p *Playlists) ClearCache() {
+	clear(p.others)
+	p.forget()
 }
 
 // Forget forgets the playlists of a source not in use, whose account changed.
@@ -212,6 +267,11 @@ func (p *Playlists) Load() {
 	if p.err.Peek() != nil {
 		p.err.Set(nil)
 	}
+	if src != nil && len(p.list.Peek()) == 0 && p.Cache != nil {
+		if cached, _, ok := p.Cache.ReadList(source); ok && len(cached) > 0 {
+			p.applyList(source, cached)
+		}
+	}
 	if first := src != nil && len(p.list.Peek()) == 0; first != p.loading.Peek() {
 		p.loading.Set(first)
 	}
@@ -231,18 +291,25 @@ func (p *Playlists) Load() {
 				}
 				return
 			}
-			if !reflect.DeepEqual(list, p.list.Peek()) {
-				p.list.Set(list)
+			if p.Cache != nil {
+				p.Cache.WriteList(source, list)
 			}
-			saved := maps.Clone(p.saved.Peek())
-			maps.DeleteFunc(saved, func(k key, _ bool) bool { return k.source == source && !p.saving[k] })
-			p.keep(saved, func(set map[key]bool) {
-				for _, pl := range list {
-					if k := (key{source, pl.ID}); pl.Saved && !pl.Mine && !p.saving[k] {
-						set[k] = true
-					}
-				}
-			})
+			p.applyList(source, list)
+		}
+	})
+}
+
+func (p *Playlists) applyList(source string, list []model.Playlist) {
+	if !reflect.DeepEqual(list, p.list.Peek()) {
+		p.list.Set(list)
+	}
+	saved := maps.Clone(p.saved.Peek())
+	maps.DeleteFunc(saved, func(k key, _ bool) bool { return k.source == source && !p.saving[k] })
+	p.keep(saved, func(set map[key]bool) {
+		for _, pl := range list {
+			if k := (key{source, pl.ID}); pl.Saved && !pl.Mine && !p.saving[k] {
+				set[k] = true
+			}
 		}
 	})
 }
@@ -288,15 +355,37 @@ func (p *Playlists) trimDetails() {
 	}
 }
 
-// Detail is a playlist with its songs, which it starts to read.
+// Detail is a playlist with its songs, which it shows immediately from disk
+// cache when available and refreshes in the background when stale.
 func (p *Playlists) Detail(source, id string) *Detail {
 	k := p.key(source, id)
 	p.open = k
 	d, ok := p.detail(k)
-	if !ok || d.err.Peek() != nil {
-		if ok {
-			d.err.Set(nil)
+	if !ok {
+		if p.Cache != nil {
+			if cached, fresh, hit := p.Cache.ReadDetail(k.source, k.id); hit && cached != nil {
+				d.value.Set(cached)
+				if fresh {
+					d.at = time.Now()
+				}
+				if !p.saving[k] {
+					p.mark(k, cached.Saved)
+				}
+				if !fresh {
+					p.read(k, d, nil)
+				}
+				return d
+			}
 		}
+		p.read(k, d, nil)
+		return d
+	}
+	if d.err.Peek() != nil {
+		d.err.Set(nil)
+		p.read(k, d, nil)
+		return d
+	}
+	if d.value.Peek() != nil && !d.refreshing && (d.at.IsZero() || time.Since(d.at) >= p.detailFresh()) {
 		p.read(k, d, nil)
 	}
 	return d
@@ -308,15 +397,39 @@ func (p *Playlists) read(k key, d *Detail, done func(*model.PlaylistDetail, erro
 	if src == nil {
 		return
 	}
+	if d.refreshing && done == nil {
+		return
+	}
+	d.refreshing = true
 	p.run(func(ctx context.Context) func() {
 		v, err := src.Playlist(ctx, k.id)
 		return func() {
-			if err == nil && d.value.Peek() == nil {
-				d.value.Set(&v)
-				if p.details[k] == d && !p.saving[k] {
+			d.refreshing = false
+			if p.details[k] != d {
+				if done != nil {
+					if err == nil {
+						done(&v, nil)
+					} else {
+						done(nil, err)
+					}
+				}
+				return
+			}
+			if err == nil {
+				d.at = time.Now()
+				if p.Cache != nil {
+					p.Cache.WriteDetail(k.source, k.id, &v)
+				}
+				if !p.moving[k] {
+					cur := d.value.Peek()
+					if cur == nil || !reflect.DeepEqual(cur, &v) {
+						d.value.Set(&v)
+					}
+				}
+				if !p.saving[k] {
 					p.mark(k, v.Saved)
 				}
-			} else if err != nil {
+			} else if d.value.Peek() == nil {
 				d.err.Set(err)
 			}
 			if done != nil {
@@ -326,11 +439,33 @@ func (p *Playlists) read(k key, d *Detail, done func(*model.PlaylistDetail, erro
 	})
 }
 
-// Fetch gives done the playlist with its songs, once read.
+// Fetch gives done the playlist with its songs, immediately from cache when
+// available, refreshing in the background if stale.
 func (p *Playlists) Fetch(source, id string, done func(*model.PlaylistDetail, error)) {
 	k := p.key(source, id)
-	d, _ := p.detail(k)
+	d, ok := p.detail(k)
+	if !ok {
+		if p.Cache != nil {
+			if cached, fresh, hit := p.Cache.ReadDetail(k.source, k.id); hit && cached != nil {
+				d.value.Set(cached)
+				if fresh {
+					d.at = time.Now()
+				}
+				if !p.saving[k] {
+					p.mark(k, cached.Saved)
+				}
+				if !fresh {
+					p.read(k, d, nil)
+				}
+				done(cached, nil)
+				return
+			}
+		}
+	}
 	if v := d.value.Peek(); v != nil {
+		if !d.refreshing && (d.at.IsZero() || time.Since(d.at) >= p.detailFresh()) {
+			p.read(k, d, nil)
+		}
 		done(v, nil)
 		return
 	}
@@ -380,11 +515,17 @@ func (p *Playlists) ToggleSave(pl model.Playlist, done func(on bool, err error))
 					list = slices.Insert(list, 0, pl)
 				}
 				p.list.Set(list)
+				if p.Cache != nil {
+					p.Cache.WriteList(k.source, list)
+				}
 			}
 			if d, ok := p.details[k]; ok && d.value.Peek() != nil {
 				v := *d.value.Peek()
 				v.Saved = on
 				d.value.Set(&v)
+				if p.Cache != nil {
+					p.Cache.WriteDetail(k.source, k.id, &v)
+				}
 			}
 			if p.SavedChanged != nil {
 				p.SavedChanged(k.source, k.id)
@@ -423,9 +564,18 @@ func (p *Playlists) Delete(source, id string, done func(error)) {
 		return func() {
 			if err == nil {
 				if k.source == p.of.Chosen() {
-					p.list.Set(slices.DeleteFunc(slices.Clone(p.list.Peek()), func(pl model.Playlist) bool { return pl.ID == id }))
+					list := slices.DeleteFunc(slices.Clone(p.list.Peek()), func(pl model.Playlist) bool { return pl.ID == id })
+					p.list.Set(list)
+					if p.Cache != nil {
+						p.Cache.WriteList(k.source, list)
+					}
+				} else if p.Cache != nil {
+					p.Cache.DeleteList(k.source)
 				}
 				delete(p.details, k)
+				if p.Cache != nil {
+					p.Cache.DeleteDetail(k.source, k.id)
+				}
 			}
 			done(err)
 		}
@@ -482,6 +632,10 @@ func (p *Playlists) Move(source, id string, from, to int, done func(error)) {
 			delete(p.moving, k)
 			if err != nil {
 				p.edit(k, nil, move(to, from))
+			} else if p.Cache != nil {
+				if at, ok := p.details[k]; ok && at.value.Peek() != nil {
+					p.Cache.WriteDetail(k.source, k.id, at.value.Peek())
+				}
 			}
 			p.trimDetails()
 			done(err)
@@ -499,6 +653,9 @@ func (p *Playlists) edit(k key, info func(*model.Playlist), rows func([]model.Pl
 			}
 		}
 		p.list.Set(list)
+		if p.Cache != nil {
+			p.Cache.WriteList(k.source, list)
+		}
 	}
 	if at, ok := p.details[k]; ok && at.value.Peek() != nil {
 		d := *at.value.Peek()
@@ -509,6 +666,9 @@ func (p *Playlists) edit(k key, info func(*model.Playlist), rows func([]model.Pl
 			d.Rows = rows(slices.Clone(d.Rows))
 		}
 		at.value.Set(&d)
+		if p.Cache != nil && !p.moving[k] {
+			p.Cache.WriteDetail(k.source, k.id, &d)
+		}
 	}
 }
 
