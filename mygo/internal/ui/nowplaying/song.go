@@ -7,12 +7,28 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
+	"github.com/qier222/YesPlayMusic/mygo/internal/ui/l10n"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/links"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/theme"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/widget"
 )
 
 func (n *Page) links() links.Links { return links.Links{Navigation: n.Navigation, Content: n.Content} }
+
+func (n *Page) albumOpenButton(t *model.Track, side float32) {
+	parts := n.links().Album(t)
+	if len(parts) == 0 || parts[0].Open == nil {
+		return
+	}
+	open := parts[0].Open
+	ui.ButtonBase().Label(l10n.ViewAlbum()).OnClick(open).Group().Style(
+		s.MarginLeft(5), s.Size(side), s.Radius(side/2), s.Align(s.Center), s.Justify(s.Center),
+		s.NoShrink(true), s.Background(white(0.08)), s.Hover(s.Background(white(0.2))),
+		theme.FadeColors, widget.Press(0.92),
+	).Children(func() {
+		widget.Icon("chevron-right", 16, white(0.75)).Style(s.Size(side * 0.6))
+	})
+}
 
 // from says where the queue came from, over the song.
 func (n *Page) from(gap float32, style s.Attr) {
@@ -23,9 +39,9 @@ func (n *Page) from(gap float32, style s.Attr) {
 	})
 }
 
-// song names the current song over the lyrics and the queue. Title and
-// artists are plain selectable text (so dragging or double-clicking copies
-// effortlessly), while the album name beside them opens the album page.
+// song names the current song over the lyrics and the queue. Title, artists,
+// and album name are plain selectable text (so dragging or double-clicking
+// copies effortlessly), with a compact button beside the album to open it.
 func (n *Page) song() {
 	ui.Column().Style(s.Align(s.Start)).Children(func() {
 		n.from(4, theme.Text(13, 700, theme.Semi))
@@ -44,7 +60,8 @@ func (n *Page) song() {
 						if artists != "" {
 							ui.Text(" · ").Style(theme.Text(13, 600, theme.Body), s.TextColor(white(0.45)))
 						}
-						widget.Links(n.links().Album(t), white(0.65), theme.White, theme.Text(13, 600, theme.Body))
+						ui.Text(t.Album.Name).Style(theme.Text(13, 600, theme.Body), s.TextColor(white(0.65)))
+						n.albumOpenButton(t, 20)
 					}
 				})
 			})
@@ -86,7 +103,10 @@ func (n *Page) largeWords(song *model.Track) {
 		}
 		if song.Album.Name != "" {
 			fadeIn(160*time.Millisecond, s.Of(s.Align(s.Start), s.MarginTop(8))).Children(func() {
-				widget.Links(n.links().Album(song), white(0.55), theme.White, theme.Text(15, 600, theme.Body))
+				ui.Row().Style(s.Align(s.Center), s.Wrap(true)).Children(func() {
+					ui.Text(song.Album.Name).Style(theme.Text(15, 600, theme.Body), s.TextColor(white(0.6)))
+					n.albumOpenButton(song, 22)
+				})
 			})
 		}
 	})

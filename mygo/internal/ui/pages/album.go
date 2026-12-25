@@ -127,10 +127,12 @@ func (p *Pages) albumSide(a *model.Album) {
 		if len([]rune(a.Name)) > 9 {
 			size = 44
 		}
-		ui.Text(a.Name).Label(widget.RatingLabel(a.Name, a.ContentRating)).Style(
-			theme.Text(size, 900, theme.Wide), s.SingleLine(false), s.MaxLines(2), theme.Heading(a.Name, size, 1.05, -3),
-			s.Width(s.Fill), s.MarginTop(8), s.NoShrink(true), s.TextColor(theme.Ink),
-		)
+		ui.Box().Selectable().Style(s.Width(s.Fill), s.MarginTop(8), s.NoShrink(true), s.SelectionColor(theme.Accent.Alpha(0.35))).Children(func() {
+			ui.Text(a.Name).Label(widget.RatingLabel(a.Name, a.ContentRating)).Style(
+				theme.Text(size, 900, theme.Wide), s.SingleLine(false), s.MaxLines(2), theme.Heading(a.Name, size, 1.05, -3),
+				s.Width(s.Fill), s.TextColor(theme.Ink),
+			)
+		})
 		p.albumArtist(a)
 		ui.Row().Style(s.Gap(10), s.MarginTop(24), s.NoShrink(true)).Children(func() {
 			songs := p.albumSongs(a)
@@ -223,8 +225,8 @@ func (p *Pages) albumArtist(a *model.Album) {
 	})
 }
 
-// albumTracks is the header of the tracks and their list, which alone
-// scrolls.
+// albumTracks is the right column of an album page: its tracks and, when
+// supported by the online source, an album comments tab.
 func (p *Pages) albumTracks(a *model.Album) {
 	var total time.Duration
 	for _, t := range a.Tracks {
@@ -235,35 +237,90 @@ func (p *Pages) albumTracks(a *model.Album) {
 	opening := ui.Untrack(scroll.Y) <= 0
 	ui.Current().Post(func() { opening = false })
 
+	hasComments := a.Source != "" && a.ID != "" && p.Content.SourceCan(a.Source, "albumComments")
+	tab := ui.NewSignal(0) // 0 = tracks, 1 = comments
+	cmtTotal := ui.NewSignal(0)
+	if hasComments {
+		if f := p.albumFeeds[[3]string{a.Source, a.ID, "hot"}]; f != nil && f.total.Peek() > 0 {
+			cmtTotal.Set(f.total.Peek())
+		}
+	}
+
 	ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(s.Fill), s.MarginLeft(64), s.PaddingTop(96)).Children(func() {
 		ui.Row().Style(s.Height(28), s.Align(s.Center), s.Justify(s.SpaceBetween), s.NoShrink(true)).Children(func() {
-			ui.Text(l10n.AlbumTracks()).Style(theme.Text(20, 700, theme.Semi), s.TextColor(theme.Ink))
-			ui.Text(l10n.AlbumLength(len(a.Tracks), minutes)).Style(theme.Text(13, 600, theme.Body), s.TextColor(detailFaint))
+			if !hasComments {
+				ui.Text(l10n.AlbumTracks()).Style(theme.Text(20, 700, theme.Semi), s.TextColor(theme.Ink))
+				ui.Text(l10n.AlbumLength(len(a.Tracks), minutes)).Style(theme.Text(13, 600, theme.Body), s.TextColor(detailFaint))
+				return
+			}
+			ui.Row().Style(s.Align(s.Center), s.Gap(24)).Children(func() {
+				tracksOn := func() bool { return tab.Get() == 0 }
+				ui.ButtonBase().Label(l10n.AlbumTracks()).AccessSelected(tracksOn).OnClick(func() { tab.Set(0) }).Group().Children(func() {
+					ui.Text(l10n.AlbumTracks()).Style(
+						theme.Text(20, 700, theme.Semi),
+						s.TextColor(detailFaint), s.GroupHover(s.TextColor(detailMuted)),
+						s.When(tracksOn, s.TextColor(theme.Ink)), theme.FadeColors,
+					)
+				})
+				cmtsOn := func() bool { return tab.Get() == 1 }
+				ui.ButtonBase().Label(l10n.NpComments()).AccessSelected(cmtsOn).OnClick(func() { tab.Set(1) }).Group().Children(func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+						ui.Text(l10n.NpComments()).Style(
+							theme.Text(20, 700, theme.Semi),
+							s.TextColor(detailFaint), s.GroupHover(s.TextColor(detailMuted)),
+							s.When(cmtsOn, s.TextColor(theme.Ink)), theme.FadeColors,
+						)
+						ui.Show(func() bool { return cmtTotal.Get() > 0 }, func() {
+							ui.Dynamic(func() {
+								ui.Text(l10n.ShortCount(cmtTotal.Get())).Style(
+									theme.Text(12, 700, theme.Body),
+									s.TextColor(detailFaint), s.When(cmtsOn, s.TextColor(detailMuted)),
+								)
+							})
+						})
+					})
+				})
+			})
+			ui.Dynamic(func() {
+				if tab.Get() == 1 {
+					if n := cmtTotal.Get(); n > 0 {
+						ui.Text(l10n.CountCommentsShort(n)).Style(theme.Text(13, 600, theme.Body), s.TextColor(detailFaint))
+					}
+					return
+				}
+				ui.Text(l10n.AlbumLength(len(a.Tracks), minutes)).Style(theme.Text(13, 600, theme.Body), s.TextColor(detailFaint))
+			})
 		})
 		ui.Box().Style(s.Height(1), s.Width(s.Fill), s.MarginTop(12), s.Background(theme.Line), s.NoShrink(true))
 		ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-			type row struct {
-				track *model.Track
-				i     int // -1 for the footer
-			}
-			rows := make([]row, 0, len(a.Tracks)+1)
-			for i, t := range a.Tracks {
-				rows = append(rows, row{t, i})
-			}
-			rows = append(rows, row{i: -1})
-			list := ui.List(func() []row { return rows }, func(r row) int { return r.i }, func(r row, at ui.ListRow) {
-				if r.i < 0 {
-					albumFooter(a)
+			ui.DynamicOn(tab.Get, func(cur int) {
+				if cur == 1 && hasComments {
+					p.albumCommentsPane(a, cmtTotal)
 					return
 				}
-				if opening {
-					widget.ComeIn(at.Element(), time.Duration(min(r.i, 14))*20*time.Millisecond)
+				type row struct {
+					track *model.Track
+					i     int // -1 for the footer
 				}
-				p.albumTrack(a, r.track, r.i)
-			}).EstimatedRowHeight(48).Label(l10n.AlbumTracks())
-			list.TrackScroll(scroll).Scrollbars(false)
-			list.Style(s.Size(s.Fill), s.PaddingTop(12))
-			trackFade(scroll)
+				rows := make([]row, 0, len(a.Tracks)+1)
+				for i, t := range a.Tracks {
+					rows = append(rows, row{t, i})
+				}
+				rows = append(rows, row{i: -1})
+				list := ui.List(func() []row { return rows }, func(r row) int { return r.i }, func(r row, at ui.ListRow) {
+					if r.i < 0 {
+						albumFooter(a)
+						return
+					}
+					if opening {
+						widget.ComeIn(at.Element(), time.Duration(min(r.i, 14))*20*time.Millisecond)
+					}
+					p.albumTrack(a, r.track, r.i)
+				}).EstimatedRowHeight(48).Label(l10n.AlbumTracks())
+				list.TrackScroll(scroll).Scrollbars(false)
+				list.Style(s.Size(s.Fill), s.PaddingTop(12))
+				trackFade(scroll)
+			})
 		})
 	})
 }
@@ -284,7 +341,7 @@ func trackFade(scroll *ui.ScrollState) {
 // albumFooter ends the list with room under it, in which the rows scroll, as
 // the padding of Flutter's list: a list makes rows only within its own padding.
 func albumFooter(a *model.Album) {
-	ui.Box().Style(s.PaddingTop(22), s.PaddingBottom(200)).Children(func() {
+	ui.Box().Selectable().Style(s.PaddingTop(22), s.PaddingBottom(200), s.SelectionColor(theme.Accent.Alpha(0.35))).Children(func() {
 		if text := albumFooterText(a); text != "" {
 			ui.Text(text).Style(
 				theme.Text(12, 500, theme.Body), s.SingleLine(false), s.LineHeight(1.67), s.TextColor(detailFaint),

@@ -1033,6 +1033,33 @@ export function commentReplies({ id, commentId }) {
     ]
   };
 }
+export function albumComments({ id, sort, cursor }) {
+  if (cursor === "p2|alHot#20") {
+    return {
+      total: 5110,
+      more: false,
+      sorts: ["recommend", "hot", "new"],
+      comments: [{ id: "ac2", user: { name: "专辑二页" }, text: "专辑第二页热评", likes: 42, time: 1700000000000 }]
+    };
+  }
+  return {
+    total: 5110,
+    more: true,
+    cursor: "p2|alHot#20",
+    sorts: ["recommend", "hot", "new"],
+    comments: [{ id: "ac1", user: { name: "专辑乐迷" }, text: "经典专辑评论", likes: 888, replyCount: 15, time: 1700000000000 }]
+  };
+}
+export function albumCommentReplies({ id, commentId }) {
+  return {
+    total: 15,
+    more: false,
+    comments: [
+      { id: "ar1", user: { name: "专辑回复甲" }, text: "专辑一级回复", likes: 11, time: 1700000001000 },
+      { id: "ar2", user: { name: "专辑回复乙" }, text: "专辑二级回复", likes: 3, time: 1700000002000, replyTo: { id: "ar1", user: { name: "专辑回复甲" }, text: "专辑一级回复" } }
+    ]
+  };
+}
 export function trackStats({ id }) {
   return { likes: 6843436, comments: 714706 };
 }
@@ -1101,12 +1128,28 @@ export function trackStats({ id }) {
 	}
 	w.until(func() bool { return w.HasText("这是酷狗平台的评论") })
 
-	// Clicking the album name in Now Playing closes Now Playing and navigates to the fallback NetEase Album page.
-	if err := w.Click("叶惠美"); err != nil {
-		t.Fatalf("click album name: %v", err)
+	// Clicking the view-album button beside the selectable album name closes Now Playing and navigates to the fallback NetEase Album page.
+	if err := w.Click("查看专辑"); err != nil {
+		t.Fatalf("click view-album button: %v", err)
 	}
 	w.until(func() bool {
 		r := w.app.Navigation.Route().Peek()
 		return !w.app.Navigation.NowPlaying().Peek() && r.Page == navigation.Album && r.ID == "18905" && r.Source == "netease"
+	})
+
+	// On the Album page, switch to the Album Comments tab and verify comments, pagination, and floor replies!
+	w.until(func() bool { return w.HasText("曲目") && w.HasText("评论") })
+	if err := w.Click("评论"); err != nil {
+		t.Fatalf("click album comments tab: %v", err)
+	}
+	w.step(400 * time.Millisecond)
+	w.until(func() bool {
+		return w.HasText("经典专辑评论") && w.HasText("专辑第二页热评") && w.HasText("展开 15 条回复")
+	})
+	if err := w.Click("展开 15 条回复"); err != nil {
+		t.Fatalf("click expand album replies: %v", err)
+	}
+	w.until(func() bool {
+		return w.HasText("专辑一级回复") && w.HasText("专辑二级回复") && w.HasText("▸ @专辑回复甲")
 	})
 }
