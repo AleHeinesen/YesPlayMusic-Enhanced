@@ -20,12 +20,15 @@ const railWidth = 72
 func rail(nav *navigation.Navigation, can func(op string) bool, avatar func()) {
 	on := ui.NewSelector(ui.Reader[navigation.Page](ui.NewMemo(func() navigation.Page {
 		switch p := nav.Route().Get().Page; p {
-		case navigation.Album, navigation.Playlist:
-			return navigation.Library
-		default:
+		case navigation.Settings, navigation.Profile:
 			return p
+		default:
+			return nav.Section().Get()
 		}
 	})))
+	sectionButton := func(icon, label string, to navigation.Route) {
+		railButton(icon, label, func() bool { return on.Is(to.Page) }, func() { nav.SwitchSection(to) })
+	}
 	button := func(icon, label string, to navigation.Route) {
 		railButton(icon, label, func() bool { return on.Is(to.Page) }, func() { nav.Go(to) })
 	}
@@ -40,16 +43,16 @@ func rail(nav *navigation.Navigation, can func(op string) bool, avatar func()) {
 			ui.Icon(assets.Icon("logo", 24)).Style(s.Size(22), s.TextColor(theme.Ground))
 		})
 		ui.Show(func() bool { return can("home") }, func() {
-			button("home", l10n.NavHome(), navigation.Route{Page: navigation.Home})
+			sectionButton("home", l10n.NavHome(), navigation.Route{Page: navigation.Home})
 			ui.Box().Style(s.Height(8))
 		})
 		ui.Show(func() bool { return can("browse") }, func() {
-			button("compass", l10n.NavDiscover(), navigation.Route{Page: navigation.Discover})
+			sectionButton("compass", l10n.NavDiscover(), navigation.Route{Page: navigation.Discover})
 			ui.Box().Style(s.Height(8))
 		})
-		railButton("library", l10n.NavLibrary(), func() bool { return on.Is(navigation.Library) }, func() { nav.Go(nav.Library()) })
+		railButton("library", l10n.NavLibrary(), func() bool { return on.Is(navigation.Library) }, func() { nav.SwitchSection(nav.Library()) })
 		ui.Box().Style(s.Height(8))
-		button("search", l10n.NavSearch(), navigation.Route{Page: navigation.Search})
+		sectionButton("search", l10n.NavSearch(), navigation.Route{Page: navigation.Search})
 		ui.Spacer()
 		button("gear", l10n.NavSettings(), navigation.Route{Page: navigation.Settings})
 		avatar()

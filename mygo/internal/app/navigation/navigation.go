@@ -51,18 +51,34 @@ const (
 	Similar
 )
 
+// historyEntry records a route together with the sidebar section it belongs to.
+type historyEntry struct {
+	route   Route
+	section Page
+}
+
+func isSection(p Page) bool {
+	switch p {
+	case Home, Discover, Library, Search:
+		return true
+	}
+	return false
+}
+
 // Navigation is the way through the app's pages, with the pages gone back
 // from to go forward to again. Now Playing opens over the page that shows,
 // which stays as it is.
 type Navigation struct {
-	route      *ui.Signal[Route]
-	back       *ui.Signal[bool]
-	stack      []Route
-	forward    []Route
-	nowPlaying *ui.Signal[bool]
-	tab        *ui.Signal[Tab]
-	libraryTab string
-	search     *ui.Signal[int]
+	route         *ui.Signal[Route]
+	section       *ui.Signal[Page]
+	back          *ui.Signal[bool]
+	stack         []historyEntry
+	forward       []historyEntry
+	sectionRoutes map[Page]Route
+	nowPlaying    *ui.Signal[bool]
+	tab           *ui.Signal[Tab]
+	libraryTab    string
+	search        *ui.Signal[int]
 }
 
 // DefaultLibrary is where the library opens.
@@ -71,8 +87,15 @@ var DefaultLibrary = Route{Page: Library, Tab: Albums}
 // New starts at the library.
 func New() *Navigation {
 	return &Navigation{
-		route: ui.NewSignal(DefaultLibrary), back: ui.NewSignal(false), stack: []Route{DefaultLibrary},
-		nowPlaying: ui.NewSignal(false), tab: ui.NewSignal(Lyrics), libraryTab: Albums, search: ui.NewSignal(0),
+		route:         ui.NewSignal(DefaultLibrary),
+		section:       ui.NewSignal(Library),
+		back:          ui.NewSignal(false),
+		stack:         []historyEntry{{route: DefaultLibrary, section: Library}},
+		sectionRoutes: map[Page]Route{Library: DefaultLibrary},
+		nowPlaying:    ui.NewSignal(false),
+		tab:           ui.NewSignal(Lyrics),
+		libraryTab:    Albums,
+		search:        ui.NewSignal(0),
 	}
 }
 
@@ -84,7 +107,10 @@ func (n *Navigation) Library() Route { return Route{Page: Library, Tab: n.librar
 func (n *Navigation) SetLibraryTab(tab string) {
 	before := n.Library()
 	n.libraryTab = tab
-	if len(n.stack) == 1 && n.stack[0] == before {
+	if saved, ok := n.sectionRoutes[Library]; ok && saved == before {
+		n.sectionRoutes[Library] = n.Library()
+	}
+	if len(n.stack) == 1 && n.stack[0].route == before {
 		n.Replace(n.Library())
 	}
 }
@@ -92,22 +118,74 @@ func (n *Navigation) SetLibraryTab(tab string) {
 // Route is the place that shows.
 func (n *Navigation) Route() ui.Reader[Route] { return n.route }
 
+// Section is the active top-level sidebar section (Home, Discover, Library, or
+// Search) that the current page belongs to.
+func (n *Navigation) Section() ui.Reader[Page] { return n.section }
+
 // WentBack tells whether the last move went back.
 func (n *Navigation) WentBack() ui.Reader[bool] { return n.back }
 
-// Go shows a place, after which Back returns to the one that shows now.
-func (n *Navigation) Go(r Route) {
-	if r == n.stack[len(n.stack)-1] {
+func (n *Navigation) remember(e historyEntry) {
+	if e.route.Page != Settings && e.route.Page != Profile && isSection(e.section) {
+		n.sectionRoutes[e.section] = e.route
+	}
+}
+
+func (n *Navigation) goInSection(r Route, sec Page) {
+	cur := n.stack[len(n.stack)-1]
+	if r == cur.route && sec == cur.section {
 		return
 	}
 	n.forward = nil
-	n.stack = append(n.stack, r)
+	e := historyEntry{route: r, section: sec}
+	n.stack = append(n.stack, e)
+	n.remember(e)
 	n.show(false)
+}
+
+// Go shows a place, after which Back returns to the one that shows now.
+func (n *Navigation) Go(r Route) {
+	cur := n.stack[len(n.stack)-1]
+	sec := cur.section
+	if isSection(r.Page) {
+		sec = r.Page
+	}
+	n.goInSection(r, sec)
+}
+
+// SwitchSection switches to one of the four main sidebar sections, restoring
+// the last route visited inside that section. Clicking the already-active
+// section while on a detail page inside it returns to root.
+func (n *Navigation) SwitchSection(root Route) {
+	if !isSection(root.Page) {
+		n.Go(root)
+		return
+	}
+	cur := n.stack[len(n.stack)-1]
+	onGlobal := cur.route.Page == Settings || cur.route.Page == Profile
+	if !onGlobal && cur.section == root.Page {
+		if cur.route != root {
+			n.goInSection(root, root.Page)
+		}
+		return
+	}
+	target := root
+	if saved, ok := n.sectionRoutes[root.Page]; ok && saved != (Route{}) {
+		target = saved
+	}
+	n.goInSection(target, root.Page)
 }
 
 // Replace shows a place instead of the one that shows.
 func (n *Navigation) Replace(r Route) {
-	n.stack[len(n.stack)-1] = r
+	cur := n.stack[len(n.stack)-1]
+	sec := cur.section
+	if isSection(r.Page) {
+		sec = r.Page
+	}
+	e := historyEntry{route: r, section: sec}
+	n.stack[len(n.stack)-1] = e
+	n.remember(e)
 	n.show(false)
 }
 
@@ -118,6 +196,7 @@ func (n *Navigation) Back() {
 	}
 	n.forward = append(n.forward, n.stack[len(n.stack)-1])
 	n.stack = n.stack[:len(n.stack)-1]
+	n.remember(n.stack[len(n.stack)-1])
 	n.show(true)
 }
 
@@ -135,9 +214,15 @@ func (n *Navigation) Leave() {
 // settings stay open over it.
 func (n *Navigation) Restart(at Route) {
 	now := n.stack[len(n.stack)-1]
-	n.stack, n.forward = []Route{at}, nil
-	if now.Page == Settings {
-		n.stack = append(n.stack, now)
+	sec := Library
+	if isSection(at.Page) {
+		sec = at.Page
+	}
+	base := historyEntry{route: at, section: sec}
+	n.stack, n.forward = []historyEntry{base}, nil
+	n.sectionRoutes = map[Page]Route{sec: at}
+	if now.route.Page == Settings {
+		n.stack = append(n.stack, historyEntry{route: now.route, section: sec})
 	}
 	n.show(false)
 }
@@ -145,7 +230,12 @@ func (n *Navigation) Restart(at Route) {
 // StartAt changes where the app begins, which shows it unless the user went
 // on from there already.
 func (n *Navigation) StartAt(r Route) {
-	if len(n.stack) == 1 && n.stack[0] != r {
+	if len(n.stack) == 1 && n.stack[0].route != r {
+		sec := Library
+		if isSection(r.Page) {
+			sec = r.Page
+		}
+		n.sectionRoutes = map[Page]Route{sec: r}
 		n.Replace(r)
 	}
 }
@@ -155,8 +245,10 @@ func (n *Navigation) Forward() {
 	if len(n.forward) == 0 {
 		return
 	}
-	n.stack = append(n.stack, n.forward[len(n.forward)-1])
+	e := n.forward[len(n.forward)-1]
+	n.stack = append(n.stack, e)
 	n.forward = n.forward[:len(n.forward)-1]
+	n.remember(e)
 	n.show(false)
 }
 
@@ -164,8 +256,10 @@ func (n *Navigation) Forward() {
 func (n *Navigation) CanBack() bool { return len(n.stack) > 1 }
 
 func (n *Navigation) show(back bool) {
+	top := n.stack[len(n.stack)-1]
 	n.back.Set(back)
-	n.route.Set(n.stack[len(n.stack)-1])
+	n.section.Set(top.section)
+	n.route.Set(top.route)
 }
 
 // NowPlaying is whether Now Playing is open.
