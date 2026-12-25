@@ -486,6 +486,25 @@ export function stream({ id, quality }) {
 	if pSrc, pID, pQ := c.PlaybackTarget(tr); pSrc != "netease" || pID != "186016" || pQ != "lossless" {
 		t.Fatalf("PlaybackTarget after fallback = (%q, %q, %q), want (netease, 186016, lossless)", pSrc, pID, pQ)
 	}
+
+	// Unavailable track with another streamable plugin enabled: TrackPlayable
+	// is true, and Streams.Resolve skips the unavailable base source directly.
+	unavail := &model.Track{
+		Source:      "kugou-lite",
+		ID:          "kg_unavail",
+		Title:       "晴天",
+		Artists:     []model.ArtistRef{{Name: "周杰伦"}},
+		Duration:    269 * time.Second,
+		Unavailable: true,
+	}
+	if !c.TrackPlayable(unavail) {
+		t.Fatalf("TrackPlayable(unavail) = false, want true when another streamable plugin is enabled")
+	}
+	streamed = nil
+	got, err = st.Resolve(unavail)
+	if err != nil || got.Quality != "lossless" || len(streamed) != 1 || streamed[0] != "netease/186016/lossless" {
+		t.Fatalf("unavailable direct fallback: got=%+v err=%v streamed=%v", got, err, streamed)
+	}
 }
 
 func TestMatchMetaSummaryAndApproximateFlag(t *testing.T) {

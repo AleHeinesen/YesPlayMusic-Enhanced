@@ -222,6 +222,30 @@ func (c *Content) ClearBestTarget(t *model.Track) {
 	c.bestMu.Unlock()
 }
 
+// HasAlternativeSource reports whether at least one enabled source plugin
+// other than t.Source can search and stream, allowing tracks unavailable on
+// their home platform to play via cross-source fallback.
+func (c *Content) HasAlternativeSource(t *model.Track) bool {
+	if c == nil || t == nil || !t.FromPlugin() || c.Sources == nil || strings.TrimSpace(t.Title) == "" {
+		return false
+	}
+	for _, s := range c.Sources() {
+		if s != nil && s.ID() != t.Source && s.Can(plugin.OpSearch) && s.Can(plugin.OpStream) {
+			return true
+		}
+	}
+	return false
+}
+
+// TrackPlayable reports whether t can be played either directly on its source
+// or through another enabled source plugin.
+func (c *Content) TrackPlayable(t *model.Track) bool {
+	if t == nil {
+		return false
+	}
+	return !t.Unavailable || c.HasAlternativeSource(t)
+}
+
 // ResolveBestTarget queries t's base source and all other enabled source
 // plugins in parallel (bounded by AutoBestTimeout), selects the best playable
 // quality via SelectBestQuality, caches it in memory, and returns the winner.
@@ -268,14 +292,18 @@ func (c *Content) ResolveBestTarget(t *model.Track) (source, id, quality string,
 		})
 	}
 
-	baseCh := make(chan sourceResult, 1)
-	go func() {
-		opts, _ := c.qualitiesSync(baseSrc, baseID, lang)
-		if len(opts) == 0 {
-			opts = defaultStaticQualities()
-		}
-		baseCh <- sourceResult{source: baseSrc, trackID: baseID, opts: opts}
-	}()
+	skipBase := t.Unavailable && baseSrc == t.Source
+	var baseCh chan sourceResult
+	if !skipBase {
+		baseCh = make(chan sourceResult, 1)
+		go func() {
+			opts, _ := c.qualitiesSync(baseSrc, baseID, lang)
+			if len(opts) == 0 {
+				opts = defaultStaticQualities()
+			}
+			baseCh <- sourceResult{source: baseSrc, trackID: baseID, opts: opts}
+		}()
+	}
 
 	altCh := make(chan sourceResult, len(otherSources))
 	for _, s := range otherSources {
@@ -295,7 +323,9 @@ func (c *Content) ResolveBestTarget(t *model.Track) (source, id, quality string,
 	}
 
 	var results []sourceResult
-	results = append(results, <-baseCh)
+	if baseCh != nil {
+		results = append(results, <-baseCh)
+	}
 
 	if len(otherSources) > 0 {
 		timer := time.NewTimer(AutoBestTimeout)

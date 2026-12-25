@@ -1021,8 +1021,9 @@ func (p *Pages) resultSong(r *searchRun, list []*model.Track, t *model.Track, i 
 		c := p.Playback.Current().Get()
 		return c != nil && c.Key() == t.Key()
 	}
+	canPlay := p.canPlay(t)
 	play := func() {
-		if t.Unavailable {
+		if !canPlay {
 			return
 		}
 		if current() {
@@ -1070,7 +1071,7 @@ func (p *Pages) resultSong(r *searchRun, list []*model.Track, t *model.Track, i 
 				ui.Text(year).Style(faint, s.Width(80))
 			}
 			liked := func() bool { return p.Likes.Has(t.Key()) }
-			ui.Show(func() bool { return t.FromPlugin() && (liked() || (over.Get() || held()) && !t.Unavailable) }, func() {
+			ui.Show(func() bool { return t.FromPlugin() && (liked() || (over.Get() || held()) && canPlay) }, func() {
 				ui.Box().Style(s.MarginRight(8), s.NoShrink(true)).Children(func() {
 					widget.HeartButton(liked, func() { p.Likes.Toggle(t.Key()) }, 16, 28, theme.Muted, theme.Ink)
 				})

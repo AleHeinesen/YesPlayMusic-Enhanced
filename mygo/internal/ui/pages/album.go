@@ -44,8 +44,9 @@ func (p *Pages) album(id string) {
 func (p *Pages) remoteAlbum(source, id string) {
 	loaded(p, p.Content.Album(source, id), p.albumBones, func(v *model.AlbumPage) {
 		a := *v.Album
-		// What the source can't play isn't in the list, as in Flutter.
-		a.Tracks = slices.DeleteFunc(slices.Clone(v.Tracks), func(t *model.Track) bool { return t.Unavailable })
+		// Keep unavailable tracks when another enabled source plugin can stream
+		// them via cross-source fallback.
+		a.Tracks = slices.DeleteFunc(slices.Clone(v.Tracks), func(t *model.Track) bool { return !p.canPlay(t) })
 		if a.ID == "" {
 			a.ID, a.Source = id, source
 		}

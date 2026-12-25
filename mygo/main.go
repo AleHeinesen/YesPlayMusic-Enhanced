@@ -207,6 +207,7 @@ func run() error {
 		Post:    post,
 		Streams: streams,
 		Station: content.MoreOfStation,
+		CanPlay: content.TrackPlayable,
 	})
 	songs := library.New(files.New(dirs.Data, dirs.Cache), post)
 	songs.Save = prefs.SetMusicFolders

@@ -148,7 +148,7 @@ func (p *Pages) playArtist(a *model.Artist, shuffled bool) {
 		}
 		songs := playback.Songs{Origin: model.Origin{Kind: model.FromLibrary, Name: a.Name}}
 		for _, t := range v.Tracks {
-			if !t.Unavailable {
+			if p.canPlay(t) {
 				songs.Tracks = append(songs.Tracks, t)
 			}
 		}

@@ -122,8 +122,9 @@ func monthRow(r songRow, place int) {
 
 func (l songList) songRow(r songRow, current func() bool) {
 	t := r.track
+	canPlay := l.playback != nil && l.playback.CanPlay(t)
 	play := func() {
-		if t.Unavailable {
+		if !canPlay {
 			return
 		}
 		if cur := l.playback.Current().Peek(); cur != nil && cur.Key() == t.Key() {
@@ -171,6 +172,12 @@ func (l songList) songRow(r songRow, current func() bool) {
 	})
 }
 
+// canPlay reports whether t can be played either natively or via another
+// enabled online source plugin.
+func (p *Pages) canPlay(t *model.Track) bool {
+	return p.Playback != nil && p.Playback.CanPlay(t)
+}
+
 // songCover is the cover of a song in a row, a Group: a button that plays it
 // while the pointer is over the row. rest shows on it otherwise, or is nil.
 func (p *Pages) songCover(t *model.Track, radius float32, shade float32, icon int, current, held func() bool, play func(), rest func()) {
@@ -181,7 +188,7 @@ func (p *Pages) songCover(t *model.Track, radius float32, shade float32, icon in
 	)
 	ui.Box().Style(s.Size(40), s.NoShrink(true)).Children(func() {
 		widget.Cover(p.Artwork, t.Cover, 40, radius)
-		if t.Unavailable {
+		if !p.canPlay(t) {
 			return
 		}
 		if rest != nil {
@@ -223,7 +230,7 @@ func songLength(t *model.Track) string {
 // indexCell is the number of the song, the bars of the current one, or a
 // button to play while the pointer is over the row.
 func (l songList) indexCell(r songRow, current, held func() bool, play func()) {
-	if r.track.Unavailable {
+	if l.playback == nil || !l.playback.CanPlay(r.track) {
 		play = nil
 	}
 	rowIndex(l.playback, r.index+1, 48, s.Center, theme.Faint, current, held, play)

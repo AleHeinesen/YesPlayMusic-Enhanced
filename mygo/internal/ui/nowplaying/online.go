@@ -29,7 +29,7 @@ func (n *Page) similar() {
 			var list []*model.Track
 			if v := r.Value().Get(); v != nil {
 				for _, x := range *v {
-					if !x.Unavailable {
+					if n.Playback.CanPlay(x) {
 						list = append(list, x)
 					}
 				}

@@ -481,7 +481,7 @@ func (pp *playlistPage) trackList(shown *ui.Memo[[]playlistEntry], reorder bool)
 
 // play plays the playlist from a song, or pauses or goes on with it.
 func (pp *playlistPage) play(e playlistEntry) {
-	if e.row.Track.Unavailable {
+	if !pp.canPlay(e.row.Track) {
 		return
 	}
 	if c := pp.Playback.Current().Peek(); c != nil && c.Key() == e.row.Track.Key() {
@@ -500,7 +500,7 @@ func (pp *playlistPage) track(e playlistEntry, index func() int, reorder bool) {
 		return c != nil && c.Key() == t.Key()
 	}
 	play := func() { pp.play(e) }
-	if t.Unavailable {
+	if !pp.canPlay(t) {
 		play = nil
 	}
 	liked := func() bool { return pp.Likes.Has(t.Key()) }

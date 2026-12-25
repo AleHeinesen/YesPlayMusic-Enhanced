@@ -632,7 +632,7 @@ func (p *Pages) runMenuAction(t *model.Track, e model.MenuEntry, playlist string
 		}
 		var playable []*model.Track
 		for _, x := range r.Tracks {
-			if !x.Unavailable {
+			if p.canPlay(x) {
 				playable = append(playable, x)
 			}
 		}
