@@ -282,7 +282,7 @@ func (m *Manager) options() plugin.SourceOptions {
 	lang := m.language
 	m.mu.Unlock()
 	return plugin.SourceOptions{
-		DataRoot: m.o.DataRoot, Slice: m.o.Slice, Language: lang, AppVersion: m.o.AppVersion,
+		DataRoot: m.o.DataRoot, Slice: m.o.Slice, Client: m.o.Client, Language: lang, AppVersion: m.o.AppVersion,
 		LogFor: func(dir string) func(string, string) {
 			return func(level, msg string) { m.Diagnostics(dir).Console(level, msg) }
 		},

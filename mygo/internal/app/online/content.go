@@ -2,6 +2,7 @@ package online
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"slices"
@@ -445,7 +446,75 @@ func (c *Content) ArtistNow(source, id string, done func(*model.ArtistPage, erro
 // PlaylistChanged has a playlist read again when next shown.
 func (c *Content) PlaylistChanged(source, id string) {
 	key := c.key(source, "playlist/"+url.PathEscape(id))
-	go c.Data.Invalidate(key)
+	go c.Data.Delete(key)
+}
+
+// PlaylistCache returns a disk-backed cache adapter for the Playlists service,
+// storing playlist lists and details inside Content.Data so they obey TTL,
+// LRU size caps, account/language scoping, plugin invalidation, and Clear Cache.
+func (c *Content) PlaylistCache() *PlaylistCache { return &PlaylistCache{c: c} }
+
+// PlaylistCache persists playlist lists and details in Content.Data.
+type PlaylistCache struct{ c *Content }
+
+func (pc *PlaylistCache) ReadList(source string) ([]model.Playlist, bool, bool) {
+	if pc == nil || pc.c == nil || pc.c.Data == nil {
+		return nil, false, false
+	}
+	raw, age, ok := pc.c.Data.Peek(pc.c.key(source, "library/playlists"), PolicyMine)
+	if !ok {
+		return nil, false, false
+	}
+	var list []model.Playlist
+	if json.Unmarshal(raw, &list) != nil {
+		return nil, false, false
+	}
+	model.KnowImages(list)
+	return list, age < PolicyPlaylist.Fresh, true
+}
+
+func (pc *PlaylistCache) WriteList(source string, list []model.Playlist) {
+	if pc == nil || pc.c == nil || pc.c.Data == nil {
+		return
+	}
+	pc.c.Data.Put(pc.c.key(source, "library/playlists"), PolicyMine, list)
+}
+
+func (pc *PlaylistCache) DeleteList(source string) {
+	if pc == nil || pc.c == nil || pc.c.Data == nil {
+		return
+	}
+	pc.c.Data.Delete(pc.c.key(source, "library/playlists"))
+}
+
+func (pc *PlaylistCache) ReadDetail(source, id string) (*model.PlaylistDetail, bool, bool) {
+	if pc == nil || pc.c == nil || pc.c.Data == nil {
+		return nil, false, false
+	}
+	raw, age, ok := pc.c.Data.Peek(pc.c.key(source, "playlist/"+url.PathEscape(id)), PolicyPlaylist)
+	if !ok {
+		return nil, false, false
+	}
+	var detail model.PlaylistDetail
+	if json.Unmarshal(raw, &detail) != nil {
+		return nil, false, false
+	}
+	model.KnowImages(&detail)
+	return &detail, age < PolicyPlaylist.Fresh, true
+}
+
+func (pc *PlaylistCache) WriteDetail(source, id string, detail *model.PlaylistDetail) {
+	if pc == nil || pc.c == nil || pc.c.Data == nil || detail == nil {
+		return
+	}
+	pc.c.Data.Put(pc.c.key(source, "playlist/"+url.PathEscape(id)), PolicyPlaylist, detail)
+}
+
+func (pc *PlaylistCache) DeleteDetail(source, id string) {
+	if pc == nil || pc.c == nil || pc.c.Data == nil {
+		return
+	}
+	pc.c.Data.Delete(pc.c.key(source, "playlist/"+url.PathEscape(id)))
 }
 
 // Similar are songs like one.

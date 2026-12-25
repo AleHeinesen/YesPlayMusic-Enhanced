@@ -6,6 +6,7 @@ import (
 	"log"
 	"maps"
 	"math"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -106,6 +107,7 @@ type SourceOptions struct {
 	AppVersion    string // to check minAppVersion; empty skips the check
 	Log           func(level, message string)
 	Slice         time.Duration                                // how long JS may run at once; 0 is the default
+	Client        *http.Client                                 // HTTP client for plugin fetch calls; nil uses default
 	LogFor        func(dir string) func(level, message string) // StartAll's Log per plugin
 	Ask           func(s *Source, op string, args map[string]any) (any, error)
 	// Closing is told when a plugin closes or fails to load, so what it asked
@@ -155,7 +157,7 @@ func StartSource(dir string, o SourceOptions) (*Source, error) {
 	maps.Copy(s.settings, readSettings(s.dataDir))
 	opts := Options{
 		Manifest: m, Dir: dir, DataDir: s.dataDir, Settings: s.settings, Language: o.Language,
-		Log: o.Log, Slice: o.Slice, AllowPrograms: o.AllowPrograms && len(m.Process) > 0,
+		Log: o.Log, Slice: o.Slice, Client: o.Client, AllowPrograms: o.AllowPrograms && len(m.Process) > 0,
 		OnBroken: func(why *Error) { s.stop(why) },
 	}
 	if o.Ask != nil {

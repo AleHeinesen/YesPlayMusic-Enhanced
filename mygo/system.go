@@ -80,7 +80,7 @@ func sameDir(a, b string, caseInsensitive bool) bool {
 	return a == b
 }
 
-func caches(post func(func()), space *cache.Space, colors *cache.Colors, data *online.Data, prefs *settings.Settings, def string) pages.Caches {
+func caches(post func(func()), space *cache.Space, colors *cache.Colors, data *online.Data, onClearAPI func(), prefs *settings.Settings, def string) pages.Caches {
 	audio, thumbs := space.Audio, space.Thumbs
 	space.Others = data.Size
 	space.TrimSoon()
@@ -109,6 +109,9 @@ func caches(post func(func()), space *cache.Space, colors *cache.Colors, data *o
 						_ = audio.Clear()
 					case models.CacheAPI:
 						data.Clear()
+						if onClearAPI != nil {
+							post(onClearAPI)
+						}
 					case models.CacheColors:
 						_ = colors.Clear()
 					}
@@ -135,6 +138,9 @@ func caches(post func(func()), space *cache.Space, colors *cache.Colors, data *o
 				_ = thumbs.Clear()
 				_ = audio.Clear()
 				data.Clear()
+				if onClearAPI != nil {
+					post(onClearAPI)
+				}
 				_ = colors.Clear()
 				audio.SetDir(dir)
 				thumbs.SetDir(dir)

@@ -192,6 +192,37 @@ func (d *Data) peek(key string, p Policy) (json.RawMessage, time.Duration, bool)
 	return s.Data, age, true
 }
 
+// Peek returns cached bytes for key and their age if present and within p.MaxAge.
+func (d *Data) Peek(key string, p Policy) (json.RawMessage, time.Duration, bool) {
+	return d.peek(key, p)
+}
+
+// Put marshals value and stores it in memory and on disk under key.
+func (d *Data) Put(key string, p Policy, value any) {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return
+	}
+	d.mu.Lock()
+	gen := d.gen
+	d.mu.Unlock()
+	d.store(key, p, raw, gen)
+}
+
+// Delete removes a single key from memory and disk without scanning the cache directory.
+func (d *Data) Delete(key string) {
+	d.mu.Lock()
+	d.gen++
+	d.forget(key)
+	delete(d.failed, key)
+	done := d.forgettingWhere(func(k string) bool { return k == key })
+	d.mu.Unlock()
+	defer done()
+	if d.dir() != "" {
+		_ = os.Remove(d.file(key))
+	}
+}
+
 // store keeps raw as key if nothing was invalidated since gen.
 func (d *Data) store(key string, p Policy, raw json.RawMessage, gen uint64) {
 	s := stored{Key: key, At: d.now(), Data: raw}

@@ -284,3 +284,150 @@ func TestALateAnswerOfAnotherAccountIsDropped(t *testing.T) {
 		t.Error("it still loads")
 	}
 }
+
+type memCache struct {
+	lists        map[string][]model.Playlist
+	details      map[string]*model.PlaylistDetail
+	listFresh    bool
+	detailFresh  bool
+	deletedLists int
+	deletedDets  int
+}
+
+func newMemCache() *memCache {
+	return &memCache{
+		lists:   map[string][]model.Playlist{},
+		details: map[string]*model.PlaylistDetail{},
+	}
+}
+
+func (m *memCache) ReadList(source string) ([]model.Playlist, bool, bool) {
+	l, ok := m.lists[source]
+	return l, m.listFresh, ok
+}
+func (m *memCache) WriteList(source string, list []model.Playlist) { m.lists[source] = list }
+func (m *memCache) DeleteList(source string) {
+	delete(m.lists, source)
+	m.deletedLists++
+}
+func (m *memCache) ReadDetail(source, id string) (*model.PlaylistDetail, bool, bool) {
+	d, ok := m.details[source+":"+id]
+	return d, m.detailFresh, ok
+}
+func (m *memCache) WriteDetail(source, id string, detail *model.PlaylistDetail) {
+	cp := *detail
+	m.details[source+":"+id] = &cp
+}
+func (m *memCache) DeleteDetail(source, id string) {
+	delete(m.details, source+":"+id)
+	m.deletedDets++
+}
+
+type countingSource struct {
+	fake
+	detailCalls int
+	detailName  string
+	failDetail  bool
+}
+
+func (c *countingSource) Playlist(_ context.Context, id string) (model.PlaylistDetail, error) {
+	c.detailCalls++
+	if c.failDetail {
+		return model.PlaylistDetail{}, errOffline
+	}
+	name := c.detailName
+	if name == "" {
+		name = "Fresh"
+	}
+	return model.PlaylistDetail{
+		Playlist: model.Playlist{ID: id, Name: name},
+		Rows:     []model.PlaylistRow{{Track: &model.Track{Source: "fake", ID: "t1", Title: name}}},
+	}, nil
+}
+
+func TestDetailOpensImmediatelyFromCacheAndRefreshesWhenStale(t *testing.T) {
+	mc := newMemCache()
+	mc.details[":p1"] = &model.PlaylistDetail{
+		Playlist: model.Playlist{ID: "p1", Name: "Cached"},
+		Rows:     []model.PlaylistRow{{Track: &model.Track{Source: "fake", ID: "old", Title: "Old"}}},
+	}
+
+	// Fresh cache hit: shows immediately with zero network calls.
+	mc.detailFresh = true
+	src := &countingSource{detailName: "Fresh"}
+	k := newKept(src)
+	k.Cache = mc
+	d := k.Detail("", "p1")
+	if v := d.Value().Peek(); v == nil || v.Name != "Cached" {
+		t.Fatalf("fresh cache did not show immediately: %v", v)
+	}
+	if src.detailCalls != 0 {
+		t.Fatalf("fresh cache still called source (%d times)", src.detailCalls)
+	}
+
+	// ClearCache wipes in-memory cache; stale disk cache opens immediately and refreshes in background.
+	k.ClearCache()
+	mc.detailFresh = false
+	d2 := k.Detail("", "p1")
+	if v := d2.Value().Peek(); v == nil || v.Name != "Cached" {
+		t.Fatalf("stale cache did not show immediately: %v", v)
+	}
+	k.settle(t)
+	if v := d2.Value().Peek(); v == nil || v.Name != "Fresh" {
+		t.Fatalf("background refresh did not update detail: %v", v)
+	}
+	if mc.details[":p1"].Name != "Fresh" {
+		t.Errorf("disk cache was not updated after refresh: %v", mc.details[":p1"].Name)
+	}
+}
+
+func TestBackgroundRefreshErrorKeepsCachedPlaylist(t *testing.T) {
+	mc := newMemCache()
+	mc.details[":p1"] = &model.PlaylistDetail{
+		Playlist: model.Playlist{ID: "p1", Name: "Cached"},
+	}
+	src := &countingSource{failDetail: true}
+	k := newKept(src)
+	k.Cache = mc
+
+	d := k.Detail("", "p1")
+	k.settle(t)
+	if v := d.Value().Peek(); v == nil || v.Name != "Cached" {
+		t.Fatalf("cached playlist lost on refresh error: %v", v)
+	}
+	if d.Err().Peek() != nil {
+		t.Errorf("unexpected error surfaced over valid cached playlist: %v", d.Err().Peek())
+	}
+}
+
+func TestDeleteAndChangedInvalidateDiskCache(t *testing.T) {
+	mc := newMemCache()
+	mc.lists[""] = []model.Playlist{{ID: "p1", Name: "Mine", Mine: true}}
+	mc.details[":p1"] = &model.PlaylistDetail{Playlist: model.Playlist{ID: "p1", Name: "Mine"}}
+
+	f := &fake{ops: allOps()}
+	k := newKept(f)
+	k.Cache = mc
+	k.Load()
+	// Cached list populates immediately before network finishes.
+	if len(k.List().Peek()) != 1 || k.Loading().Peek() {
+		t.Fatalf("cached list did not populate immediately: len=%d loading=%v", len(k.List().Peek()), k.Loading().Peek())
+	}
+	k.settle(t)
+
+	k.Delete("", "p1", func(err error) {
+		if err != nil {
+			t.Errorf("delete failed: %v", err)
+		}
+	})
+	k.settle(t)
+	if _, exists := mc.details[":p1"]; exists {
+		t.Error("deleted playlist detail still in disk cache")
+	}
+
+	mc.details[":p2"] = &model.PlaylistDetail{Playlist: model.Playlist{ID: "p2", Name: "Other"}}
+	k.Changed("", "p2")
+	if _, exists := mc.details[":p2"]; exists {
+		t.Error("changed playlist detail was not invalidated")
+	}
+}

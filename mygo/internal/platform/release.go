@@ -23,7 +23,8 @@ func LatestRelease(ctx context.Context, appVersion string) (version, page string
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "YesPlayMusic/"+appVersion)
-	res, err := http.DefaultClient.Do(req)
+	client := &http.Client{Transport: SharedSmartTransport()}
+	res, err := client.Do(req)
 	if err != nil {
 		return "", "", false, err
 	}
