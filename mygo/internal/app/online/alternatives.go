@@ -451,52 +451,79 @@ func (c *Content) rememberMatchMeta(source, trackKey string, m MatchMeta) {
 	c.bestMu.Unlock()
 }
 
-func (c *Content) matchTrackInSource(src *plugin.Source, t *model.Track, trackKey string) (MatchMeta, bool, error) {
-	path := "alt4/" + url.PathEscape(trackKey)
-	box, err := Get(c.Data, c.key(src.ID(), path), PolicyQualities, func() (*MatchMeta, error) {
-		best, sc, err := searchBestMatch(src, t)
+const maxMatchCandidates = 3
+
+type matchBox struct {
+	Candidates []MatchMeta
+}
+
+func (c *Content) matchTrackCandidatesInSource(src *plugin.Source, t *model.Track, trackKey string) ([]MatchMeta, error) {
+	path := "alt5/" + url.PathEscape(trackKey)
+	box, err := Get(c.Data, c.key(src.ID(), path), PolicyQualities, func() (*matchBox, error) {
+		ranked, err := searchBestMatches(src, t, maxMatchCandidates)
 		if err != nil {
 			return nil, err
 		}
-		if best == nil {
-			return &MatchMeta{}, nil
+		if len(ranked) == 0 {
+			return &matchBox{}, nil
 		}
-		return &MatchMeta{
-			TrackID:     best.ID,
-			Title:       best.Title,
-			Artist:      best.ArtistNames(),
-			Album:       best.Album.Name,
-			Approximate: sc.tier == 1,
-		}, nil
+		out := make([]MatchMeta, 0, len(ranked))
+		for _, rc := range ranked {
+			out = append(out, MatchMeta{
+				TrackID:     rc.track.ID,
+				Title:       rc.track.Title,
+				Artist:      rc.track.ArtistNames(),
+				Album:       rc.track.Album.Name,
+				Approximate: rc.score.tier == 1,
+			})
+		}
+		return &matchBox{Candidates: out}, nil
 	})
-	if err != nil || box == nil || box.TrackID == "" {
+	if err != nil || box == nil || len(box.Candidates) == 0 {
+		return nil, err
+	}
+	c.rememberMatchMeta(src.ID(), trackKey, box.Candidates[0])
+	return box.Candidates, nil
+}
+
+func (c *Content) matchTrackInSource(src *plugin.Source, t *model.Track, trackKey string) (MatchMeta, bool, error) {
+	cands, err := c.matchTrackCandidatesInSource(src, t, trackKey)
+	if err != nil || len(cands) == 0 || cands[0].TrackID == "" {
 		return MatchMeta{}, false, err
 	}
-	c.rememberMatchMeta(src.ID(), trackKey, *box)
-	return *box, true, nil
+	return cands[0], true, nil
 }
 
 func (c *Content) findAlternativeVerified(src *plugin.Source, t *model.Track, trackKey, lang string) (AlternativeSource, bool, error) {
-	m, ok, err := c.matchTrackInSource(src, t, trackKey)
-	if err != nil || !ok {
+	cands, err := c.matchTrackCandidatesInSource(src, t, trackKey)
+	if err != nil || len(cands) == 0 {
 		return AlternativeSource{}, false, err
 	}
-	opts, qErr := c.qualitiesSync(src.ID(), m.TrackID, lang)
-	if qErr != nil && c.SourceCan(src.ID(), plugin.OpQualities) {
-		// Do not auto-pick unverified VIP/availability options from another source.
-		return AlternativeSource{}, false, qErr
+	var lastErr error
+	for _, m := range cands {
+		if m.TrackID == "" {
+			continue
+		}
+		opts, qErr := c.qualitiesSync(src.ID(), m.TrackID, lang)
+		if qErr != nil && c.SourceCan(src.ID(), plugin.OpQualities) {
+			lastErr = qErr
+			continue
+		}
+		if len(opts) > 0 && !hasPlayableQuality(opts) {
+			// Candidate #1 is unavailable (e.g. deleted compilation); try next ranked candidate.
+			continue
+		}
+		c.rememberMatchMeta(src.ID(), trackKey, m)
+		return AlternativeSource{
+			Source:       src.ID(),
+			SourceName:   c.SourceName(src.ID()),
+			TrackID:      m.TrackID,
+			Options:      opts,
+			MatchSummary: m.Summary(),
+			Approximate:  m.Approximate,
+		}, true, nil
 	}
-	if len(opts) > 0 && !hasPlayableQuality(opts) {
-		return AlternativeSource{}, false, nil
-	}
-	return AlternativeSource{
-		Source:       src.ID(),
-		SourceName:   c.SourceName(src.ID()),
-		TrackID:      m.TrackID,
-		Options:      opts,
-		MatchSummary: m.Summary(),
-		Approximate:  m.Approximate,
-	}, true, nil
+	return AlternativeSource{}, false, lastErr
 }
 
 // AlternativeQualities searches all other enabled source plugins (skipping any
@@ -564,22 +591,29 @@ func (c *Content) AlternativeQualities(t *model.Track, exclude []string, done fu
 }
 
 func (c *Content) findAlternative(src *plugin.Source, t *model.Track, trackKey, lang string) (AlternativeSource, bool, error) {
-	m, ok, err := c.matchTrackInSource(src, t, trackKey)
-	if err != nil || !ok {
+	cands, err := c.matchTrackCandidatesInSource(src, t, trackKey)
+	if err != nil || len(cands) == 0 {
 		return AlternativeSource{}, false, err
 	}
-	opts, _ := c.qualitiesSync(src.ID(), m.TrackID, lang)
-	if len(opts) > 0 && !hasPlayableQuality(opts) {
-		return AlternativeSource{}, false, nil
+	for _, m := range cands {
+		if m.TrackID == "" {
+			continue
+		}
+		opts, _ := c.qualitiesSync(src.ID(), m.TrackID, lang)
+		if len(opts) > 0 && !hasPlayableQuality(opts) {
+			continue
+		}
+		c.rememberMatchMeta(src.ID(), trackKey, m)
+		return AlternativeSource{
+			Source:       src.ID(),
+			SourceName:   c.SourceName(src.ID()),
+			TrackID:      m.TrackID,
+			Options:      opts,
+			MatchSummary: m.Summary(),
+			Approximate:  m.Approximate,
+		}, true, nil
 	}
-	return AlternativeSource{
-		Source:       src.ID(),
-		SourceName:   c.SourceName(src.ID()),
-		TrackID:      m.TrackID,
-		Options:      opts,
-		MatchSummary: m.Summary(),
-		Approximate:  m.Approximate,
-	}, true, nil
+	return AlternativeSource{}, false, nil
 }
 
 func hasPlayableQuality(opts []model.QualityOption) bool {
@@ -591,10 +625,15 @@ func hasPlayableQuality(opts []model.QualityOption) bool {
 	return false
 }
 
-func searchBestMatch(src *plugin.Source, t *model.Track) (*model.Track, matchScore, error) {
+type rankedCandidate struct {
+	track *model.Track
+	score matchScore
+}
+
+func searchBestMatches(src *plugin.Source, t *model.Track, limit int) ([]rankedCandidate, error) {
 	rawTitle := strings.TrimSpace(t.Title)
 	if rawTitle == "" {
-		return nil, matchScore{}, nil
+		return nil, nil
 	}
 	title := stripArtistPrefix(rawTitle, t.Artists)
 	var artistNames []string
@@ -629,8 +668,7 @@ func searchBestMatch(src *plugin.Source, t *model.Track) (*model.Track, matchSco
 
 	var lastErr error
 	succeeded := false
-	var best *model.Track
-	bestScore := matchScore{}
+	byID := map[string]rankedCandidate{}
 	for _, q := range queries {
 		res, err := src.Search(q, model.SearchTracks, 0)
 		if err != nil {
@@ -639,24 +677,47 @@ func searchBestMatch(src *plugin.Source, t *model.Track) (*model.Track, matchSco
 		}
 		succeeded = true
 		if res != nil {
-			if cand, sc := matchTrackScored(t, res.Tracks); cand != nil {
-				if best == nil || sc.betterThan(bestScore) {
-					best, bestScore = cand, sc
+			for _, rc := range rankTrackCandidates(t, res.Tracks, limit) {
+				prev, exists := byID[rc.track.ID]
+				if !exists || rc.score.betterThan(prev.score) {
+					byID[rc.track.ID] = rc
 				}
-				// Stop early on a playable Tier-3 (artist) or Tier-2 (album) match.
-				if bestScore.tier >= 2 && bestScore.playable {
-					return best, bestScore, nil
+			}
+			// Stop early once we have a playable Tier-2/3 match on this page.
+			for _, rc := range byID {
+				if rc.score.tier >= 2 && rc.score.playable {
+					return sortAndCapCandidates(byID, limit), nil
 				}
 			}
 		}
 	}
-	if best != nil {
-		return best, bestScore, nil
+	if len(byID) > 0 {
+		return sortAndCapCandidates(byID, limit), nil
 	}
 	if !succeeded && lastErr != nil {
-		return nil, matchScore{}, lastErr
+		return nil, lastErr
 	}
-	return nil, matchScore{}, nil
+	return nil, nil
+}
+
+func sortAndCapCandidates(byID map[string]rankedCandidate, limit int) []rankedCandidate {
+	out := make([]rankedCandidate, 0, len(byID))
+	for _, rc := range byID {
+		out = append(out, rc)
+	}
+	slices.SortFunc(out, func(a, b rankedCandidate) int {
+		if a.score.betterThan(b.score) {
+			return -1
+		}
+		if b.score.betterThan(a.score) {
+			return 1
+		}
+		return cmp.Compare(a.track.ID, b.track.ID)
+	})
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out
 }
 
 type matchScore struct {
@@ -729,13 +790,19 @@ func stripArtistPrefix(title string, artists []model.ArtistRef) string {
 }
 
 func matchTrackScored(target *model.Track, candidates []*model.Track) (*model.Track, matchScore) {
-	if strings.TrimSpace(target.Title) == "" {
+	ranked := rankTrackCandidates(target, candidates, 1)
+	if len(ranked) == 0 {
 		return nil, matchScore{}
 	}
-	wantArtists := target.Artists
+	return ranked[0].track, ranked[0].score
+}
 
-	var best *model.Track
-	var bestScore matchScore
+func rankTrackCandidates(target *model.Track, candidates []*model.Track, limit int) []rankedCandidate {
+	if strings.TrimSpace(target.Title) == "" {
+		return nil
+	}
+	wantArtists := target.Artists
+	byID := map[string]rankedCandidate{}
 	for _, c := range candidates {
 		if c == nil || c.ID == "" {
 			continue
@@ -762,11 +829,7 @@ func matchTrackScored(target *model.Track, candidates []*model.Track) (*model.Tr
 			if diff < 0 {
 				diff = -diff
 			}
-			maxDiff := maxAltDurationDiff
-			if artistHit && albumHit {
-				maxDiff = maxExactAllDurationDiff
-			}
-			if diff > maxDiff {
+			if diff > allowedDurationDiff(target.Duration, artistHit, albumHit) {
 				continue
 			}
 		}
@@ -790,12 +853,11 @@ func matchTrackScored(target *model.Track, candidates []*model.Track) (*model.Tr
 			titleSim:    titleSim,
 			diff:        diff,
 		}
-		if best == nil || sc.betterThan(bestScore) {
-			best = c
-			bestScore = sc
+		if prev, exists := byID[c.ID]; !exists || sc.betterThan(prev.score) {
+			byID[c.ID] = rankedCandidate{track: c, score: sc}
 		}
 	}
-	return best, bestScore
+	return sortAndCapCandidates(byID, limit)
 }
 
 func normalizedArtists(artists []model.ArtistRef) []string {
@@ -830,18 +892,17 @@ func artistsOverlap(a, b []string) bool {
 }
 
 // normMatchText normalizes track titles and artist names for cross-platform
-// matching by folding case/fullwidth/Trad-Simp characters, dropping
-// parenthesized suffixes, and stripping whitespace and punctuation.
+// matching by applying NFKC, Latin accent stripping, Trad/Simp CJK folding,
+// dropping parenthesized suffixes, and stripping whitespace and punctuation.
 func normMatchText(s string) string {
-	s = stripBracketed(s)
+	s = normalizeInput(stripBracketed(s))
 	var b strings.Builder
 	b.Grow(len(s))
 	for _, r := range s {
 		if r == 0x3000 {
 			continue
 		}
-		r = foldRune(r)
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == 'ー' {
 			b.WriteRune(r)
 		}
 	}

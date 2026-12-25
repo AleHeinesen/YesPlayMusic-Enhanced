@@ -878,3 +878,120 @@ func TestTokenSetMatchingTracksAlbumsAndArtists(t *testing.T) {
 		t.Fatal("single artist must not match multi-artist collaboration group")
 	}
 }
+
+func TestMatchingUpgradesKanaQualifiersNFKCDurationAndTop3Fallback(t *testing.T) {
+	// 1. Kana <-> Romaji matching for artists and titles (Hepburn & Kunrei).
+	if !matchSingleArtistName("ヨルシカ", "Yorushika") {
+		t.Fatal("expected ヨルシカ <-> Yorushika artist match")
+	}
+	if !matchSingleArtistName("あいみょん", "Aimyon") {
+		t.Fatal("expected あいみょん <-> Aimyon artist match")
+	}
+	kanaTrack := &model.Track{
+		Title:    "キラキラ",
+		Artists:  []model.ArtistRef{{Name: "ヨルシカ"}},
+		Duration: 210 * time.Second,
+	}
+	romajiTrack := &model.Track{
+		ID:       "rom1",
+		Title:    "kirakira",
+		Artists:  []model.ArtistRef{{Name: "Yorushika"}},
+		Duration: 211 * time.Second,
+	}
+	if got := matchTrack(kanaTrack, []*model.Track{romajiTrack}); got == nil || got.ID != "rom1" {
+		t.Fatalf("kana <-> romaji track match = %+v, want rom1", got)
+	}
+
+	// 2. Fine-grained qualifiers reject mismatches while harmless Remastered noise matches.
+	orig := &model.Track{Title: "晴天", Artists: []model.ArtistRef{{Name: "周杰伦"}}, Duration: 269 * time.Second}
+	remastered := &model.Track{ID: "rem", Title: "晴天 (Remastered)", Artists: []model.ArtistRef{{Name: "周杰伦"}}, Duration: 269 * time.Second}
+	yue := &model.Track{ID: "yue", Title: "晴天 (粤语版)", Artists: []model.ArtistRef{{Name: "周杰伦"}}, Duration: 269 * time.Second}
+	piano := &model.Track{ID: "pno", Title: "晴天 (钢琴版)", Artists: []model.ArtistRef{{Name: "周杰伦"}}, Duration: 269 * time.Second}
+	slowed := &model.Track{ID: "slw", Title: "晴天 (降调版)", Artists: []model.ArtistRef{{Name: "周杰伦"}}, Duration: 269 * time.Second}
+	acoustic := &model.Track{ID: "aco", Title: "晴天 (不插电)", Artists: []model.ArtistRef{{Name: "周杰伦"}}, Duration: 269 * time.Second}
+	if bad := matchTrack(orig, []*model.Track{yue, piano, slowed, acoustic}); bad != nil {
+		t.Fatalf("studio track unexpectedly matched qualifier variant: %+v", bad)
+	}
+	if got := matchTrack(orig, []*model.Track{remastered}); got == nil || got.ID != "rem" {
+		t.Fatalf("Remastered track should match original: got %+v", got)
+	}
+	pianoEn := &model.Track{ID: "pno_en", Title: "晴天 - Piano Ver.", Artists: []model.ArtistRef{{Name: "周杰伦"}}, Duration: 269 * time.Second}
+	if got := matchTrack(piano, []*model.Track{orig, pianoEn}); got == nil || got.ID != "pno_en" {
+		t.Fatalf("piano variant should match Piano Ver.: got %+v", got)
+	}
+
+	// 3. Unicode NFKC + Latin accent stripping + 3% relative duration tolerance for long tracks.
+	longA := &model.Track{
+		Title:    "Symphony Ⅱ · ｷﾗｷﾗ",
+		Artists:  []model.ArtistRef{{Name: "Édith Piaf"}},
+		Duration: 600 * time.Second,
+	}
+	longB := &model.Track{
+		ID:       "long_ok",
+		Title:    "Symphony II - キラキラ",
+		Artists:  []model.ArtistRef{{Name: "Edith Piaf"}},
+		Duration: 615 * time.Second, // 15s diff <= 3% of 600s (18s)
+	}
+	if got := matchTrack(longA, []*model.Track{longB}); got == nil || got.ID != "long_ok" {
+		t.Fatalf("NFKC + accent + 3%% long-track match = %+v, want long_ok", got)
+	}
+	// Ensure Japanese dakuten is NOT stripped (が != か).
+	if normMatchText("が") == normMatchText("か") {
+		t.Fatal("Japanese dakuten must be preserved (が must not collapse to か)")
+	}
+
+	// 4. Top-3 candidate fallback: when #1 has all qualities unavailable, #2 playable candidate wins.
+	makePlugin := func(id, name, js string) *plugin.Source {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), id)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		manifest := `{"id":"` + id + `","name":"` + name + `","version":"1.0.0","main":"index.js"}`
+		if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "index.js"), []byte(js), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s, err := plugin.StartSource(dir, plugin.SourceOptions{DataRoot: t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		return s
+	}
+	kg := makePlugin("kugou-lite", "酷狗音乐 Lite", `
+export function qualities() { return [{ id: "standard", size: 3000000 }]; }
+export function stream({ id, quality }) { return { url: "https://kg.test/" + id, type: "mp3", quality }; }
+`)
+	ne := makePlugin("netease", "网易云音乐", `
+export function search() {
+  return {
+    tracks: [
+      { id: "dead_comp", name: "晴天", artists: [{ name: "周杰伦" }], album: { name: "合辑" }, duration: 269000 },
+      { id: "good_alb", name: "晴天", artists: [{ name: "周杰伦" }], album: { name: "叶惠美" }, duration: 270000 },
+    ],
+  };
+}
+export function qualities({ id }) {
+  if (id === "dead_comp") return [{ id: "hires", available: false }, { id: "lossless", available: false }];
+  return [{ id: "hires", size: 50000000, available: true }];
+}
+export function stream({ id, quality }) { return { url: "https://ne.test/" + id, type: "flac", quality }; }
+`)
+	pluginsMap := map[string]*plugin.Source{"kugou-lite": kg, "netease": ne}
+	c := &Content{
+		Data:     &Data{Dir: t.TempDir()},
+		Plugin:   func(id string) *plugin.Source { return pluginsMap[id] },
+		Sources:  func() []*plugin.Source { return []*plugin.Source{kg, ne} },
+		Chosen:   func() string { return "kugou-lite" },
+		AutoBest: func() bool { return true },
+		Post:     func(f func()) { f() },
+	}
+	tr := &model.Track{Source: "kugou-lite", ID: "kg1", Title: "晴天", Artists: []model.ArtistRef{{Name: "周杰伦"}}, Duration: 269 * time.Second}
+	src, id, q, ok := c.ResolveBestTarget(tr)
+	if !ok || src != "netease" || id != "good_alb" || q != "hires" {
+		t.Fatalf("Top-3 playable fallback = (%q, %q, %q, %v), want (netease, good_alb, hires, true)", src, id, q, ok)
+	}
+}
