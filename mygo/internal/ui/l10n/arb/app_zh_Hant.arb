@@ -673,5 +673,8 @@
   "pluginGitDirtyToast": "{name} 本機有未提交修改，已略過自動更新",
   "actionExpand": "展開",
   "albumIntro": "專輯介紹",
-  "artistIntro": "歌手介紹"
+  "artistIntro": "歌手介紹",
+  "settingsCoverStyle": "播放頁封面",
+  "coverStyleTilt": "經典傾斜",
+  "coverStyleFull": "完整顯示"
 }

@@ -673,5 +673,8 @@
   "pluginGitDirtyToast": "{name} has uncommitted local changes; auto-update skipped",
   "actionExpand": "Expand",
   "albumIntro": "About the Album",
-  "artistIntro": "About the Artist"
+  "artistIntro": "About the Artist",
+  "settingsCoverStyle": "Now Playing cover",
+  "coverStyleTilt": "Classic Tilt",
+  "coverStyleFull": "Full Cover"
 }

@@ -8,6 +8,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/qier222/YesPlayMusic/mygo/internal/app/settings"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/theme"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/widget"
 )
@@ -24,14 +25,36 @@ const (
 // place is a square in the window.
 type place struct{ left, top, side float32 }
 
-// coverPlace is where the cover lies in a window: in the middle of the room
-// at the right of the lyrics, a little of it past the edge.
+// coverPlace is where the cover lies in a window in the classic tilted layout:
+// in the middle of the room at the right of the lyrics, a little past the edge.
 func coverPlace(width, height float32) place {
 	sin, cos := math.Sincos(tilt * math.Pi / 180)
 	w, h := max(160, width-coverLeft), max(200, height-titleRoom-barRoom)
 	side := min(w/float32(0.5-bleed+0.5*(cos+sin)), h*0.83)
 	side = min(max(side, 200), 1200)
 	return place{left: width - side + side*bleed, top: titleRoom + h/2 - side/2, side: side}
+}
+
+// coverPlaceFull is where the cover lies in the straight, uncropped Full Cover
+// layout: upright, centered in the right region with standard window margin.
+func coverPlaceFull(width, height float32) place {
+	w := max(160, width-coverLeft-margin)
+	h := max(200, height-titleRoom-barRoom)
+	side := min(w, h*0.80)
+	side = min(max(side, 200), 1200)
+	left := coverLeft + (w-side)/2
+	if right := width - margin; left+side > right {
+		left = max(margin, right-side)
+	}
+	return place{left: left, top: titleRoom + h/2 - side/2, side: side}
+}
+
+func lerpPlace(a, b place, t float32) place {
+	return place{
+		left: a.left + (b.left-a.left)*t,
+		top:  a.top + (b.top-a.top)*t,
+		side: a.side + (b.side-a.side)*t,
+	}
 }
 
 // card is a cover on the deck, or on its way to it or off it.
@@ -180,8 +203,35 @@ func (n *Page) deck() {
 		}
 		cards.Set(deck)
 	})
+	fullCover := func() bool {
+		return n.Settings != nil && n.Settings.CoverStyle() == settings.CoverStyleFull
+	}
+	initStraight := float32(0)
+	if ui.Untrack(fullCover) {
+		initStraight = 1
+	}
+	straight := ui.NewAnimated(initStraight, ui.Animation{})
+	ui.Watch(fullCover, func(on, _ bool) {
+		to := float32(0)
+		if on {
+			to = 1
+		}
+		straight.Animate(to, theme.Curve(360*time.Millisecond, theme.EaseOutCubic))
+	})
 	size := ui.Current().Size()
-	at := ui.NewMemo(func() place { return coverPlace(size.Get().Width, size.Get().Height) })
+	at := ui.NewMemo(func() place {
+		sz := size.Get()
+		t := straight.Get()
+		tilted := coverPlace(sz.Width, sz.Height)
+		if t <= 0 {
+			return tilted
+		}
+		full := coverPlaceFull(sz.Width, sz.Height)
+		if t >= 1 {
+			return full
+		}
+		return lerpPlace(tilted, full, t)
+	})
 	ui.Box().PassThrough(true).Style(
 		s.Position(s.Absolute),
 		s.Dynamic(func() s.Attr {
@@ -194,7 +244,7 @@ func (n *Page) deck() {
 	).Children(func() {
 		ui.For(cards, func(c *card) *card { return c }, func(c *card) {
 			c.animate()
-			n.card(c, at)
+			n.card(c, at, straight)
 			ui.Watch(func() bool { return c.out.Get() >= 1 }, func(gone, _ bool) {
 				if !gone {
 					return
@@ -205,7 +255,7 @@ func (n *Page) deck() {
 	})
 }
 
-func (n *Page) card(c *card, at ui.Reader[place]) {
+func (n *Page) card(c *card, at ui.Reader[place], straight *ui.Animated) {
 	radius := func() float32 { return min(max(at.Get().side*28/580, 20), 44) }
 	cover := ui.Box()
 	n.SongMenu(cover, n.Playback.Current().Get)
@@ -215,7 +265,8 @@ func (n *Page) card(c *card, at ui.Reader[place]) {
 		ui.LiveOpacity(func() float32 { return c.look().opacity }),
 		ui.LivePose(func() s.Transform {
 			l, side := c.look(), at.Get().side
-			return s.Transform{X: l.x * side, Y: l.y * side, Rotate: tilt + l.turn, Scale: l.scale}
+			baseTilt := tilt * (1 - straight.Get())
+			return s.Transform{X: l.x * side, Y: l.y * side, Rotate: baseTilt + l.turn, Scale: l.scale}
 		}),
 	).Children(func() { widget.Picture(n.Artwork, c.cover, radius) })
 }

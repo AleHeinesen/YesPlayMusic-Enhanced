@@ -77,6 +77,28 @@ func (s *Settings) SetLyricFont(font LyricFont) {
 	}
 }
 
+// CoverStyle names how the album cover is laid out on the Now Playing page.
+// Empty and unknown saved values use the classic tilted style.
+type CoverStyle string
+
+const (
+	CoverStyleTilt CoverStyle = ""
+	CoverStyleFull CoverStyle = "full"
+)
+
+func (s *Settings) CoverStyle() CoverStyle {
+	if s.read(func(p *platform.Prefs) any { return p.CoverStyle }).(string) == string(CoverStyleFull) {
+		return CoverStyleFull
+	}
+	return CoverStyleTilt
+}
+
+func (s *Settings) SetCoverStyle(style CoverStyle) {
+	if style == CoverStyleTilt || style == CoverStyleFull {
+		s.change(func(p *platform.Prefs) { p.CoverStyle = string(style) })
+	}
+}
+
 // Start is the page the app began at last, "" when that is not known.
 func (s *Settings) Start() string {
 	return s.read(func(p *platform.Prefs) any { return p.Start }).(string)

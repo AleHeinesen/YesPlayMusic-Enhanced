@@ -673,5 +673,8 @@
   "pluginGitDirtyToast": "{name} hat ungespeicherte lokale Änderungen; Update übersprungen",
   "actionExpand": "Mehr",
   "albumIntro": "Über das Album",
-  "artistIntro": "Über den Künstler"
+  "artistIntro": "Über den Künstler",
+  "settingsCoverStyle": "Cover-Ansicht",
+  "coverStyleTilt": "Klassisch geneigt",
+  "coverStyleFull": "Vollständig"
 }

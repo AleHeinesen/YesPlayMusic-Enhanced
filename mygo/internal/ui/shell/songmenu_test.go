@@ -113,7 +113,7 @@ export function addToPlaylist({ id, trackIds }) {
 	}
 	w.RightClickAt(ui.Point{X: width * 0.8, Y: height / 2})
 	w.waitFor("Source action")
-	want := append(rows(), "|", "睡眠定时")
+	want := append(rows(), "|", "播放页封面", "睡眠定时")
 	w.Key(0, ui.KeyEscape)
 	w.step(300 * time.Millisecond)
 	w.click("更多")

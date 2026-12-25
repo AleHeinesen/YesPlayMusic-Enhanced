@@ -673,5 +673,8 @@
   "pluginGitDirtyToast": "{name}에 커밋되지 않은 변경 사항이 있어 건너뛰었습니다",
   "actionExpand": "펼치기",
   "albumIntro": "앨범 소개",
-  "artistIntro": "아티스트 소개"
+  "artistIntro": "아티스트 소개",
+  "settingsCoverStyle": "재생 화면 커버",
+  "coverStyleTilt": "클래식 기울임",
+  "coverStyleFull": "전체 표시"
 }

@@ -13,6 +13,7 @@ type Live struct {
 	*Settings
 	lang         *ui.Signal[string]
 	lyricFont    *ui.Signal[LyricFont]
+	coverStyle   *ui.Signal[CoverStyle]
 	changes      *ui.Signal[int]
 	lyricDisplay *ui.Signal[model.LyricDisplay]
 	// OnLang is called with the language chosen before the interface is
@@ -25,7 +26,8 @@ type Live struct {
 // NewLive follows s; on the main thread.
 func NewLive(s *Settings) *Live {
 	return &Live{
-		Settings: s, lang: ui.NewSignal(s.Lang()), changes: ui.NewSignal(0), lyricFont: ui.NewSignal(s.LyricFont()),
+		Settings: s, lang: ui.NewSignal(s.Lang()), changes: ui.NewSignal(0),
+		lyricFont: ui.NewSignal(s.LyricFont()), coverStyle: ui.NewSignal(s.CoverStyle()),
 		lyricDisplay: ui.NewSignal(s.Prefs().LyricDisplay.Valid()),
 	}
 }
@@ -36,6 +38,19 @@ func (l *Live) LyricFont() LyricFont { return l.lyricFont.Get() }
 func (l *Live) SetLyricFont(font LyricFont) {
 	l.Settings.SetLyricFont(font)
 	l.lyricFont.Set(l.Settings.LyricFont())
+}
+
+// CoverStyle follows the Now Playing cover presentation style.
+func (l *Live) CoverStyle() CoverStyle {
+	if l == nil {
+		return CoverStyleTilt
+	}
+	return l.coverStyle.Get()
+}
+
+func (l *Live) SetCoverStyle(style CoverStyle) {
+	l.Settings.SetCoverStyle(style)
+	l.coverStyle.Set(l.Settings.CoverStyle())
 }
 
 // Language is the language code chosen, "system" to follow the system's.

@@ -673,5 +673,8 @@
   "pluginGitDirtyToast": "{name} ha modifiche locali non salvate; saltato",
   "actionExpand": "Espandi",
   "albumIntro": "Informazioni sull’album",
-  "artistIntro": "Informazioni sull’artista"
+  "artistIntro": "Informazioni sull’artista",
+  "settingsCoverStyle": "Copertina in riproduzione",
+  "coverStyleTilt": "Inclinata classica",
+  "coverStyleFull": "Completa"
 }

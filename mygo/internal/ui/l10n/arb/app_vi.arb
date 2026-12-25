@@ -673,5 +673,8 @@
   "pluginGitDirtyToast": "{name} có thay đổi chưa commit; đã bỏ qua",
   "actionExpand": "Mở rộng",
   "albumIntro": "Giới thiệu album",
-  "artistIntro": "Giới thiệu nghệ sĩ"
+  "artistIntro": "Giới thiệu nghệ sĩ",
+  "settingsCoverStyle": "Ảnh bìa đang phát",
+  "coverStyleTilt": "Nghiêng cổ điển",
+  "coverStyleFull": "Hiển thị đầy đủ"
 }

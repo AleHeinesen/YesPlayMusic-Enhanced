@@ -673,5 +673,8 @@
   "pluginGitDirtyToast": "{name} に未コミットの変更があるため自動更新をスキップしました",
   "actionExpand": "展開",
   "albumIntro": "アルバム紹介",
-  "artistIntro": "アーティスト紹介"
+  "artistIntro": "アーティスト紹介",
+  "settingsCoverStyle": "再生画面のカバー",
+  "coverStyleTilt": "クラシック傾斜",
+  "coverStyleFull": "フル表示"
 }

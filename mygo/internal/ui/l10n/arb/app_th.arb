@@ -673,5 +673,8 @@
   "pluginGitDirtyToast": "{name} มีการแก้ไขที่ยังไม่คอมมิต ข้ามการอัปเดตแล้ว",
   "actionExpand": "ขยาย",
   "albumIntro": "เกี่ยวกับอัลบั้ม",
-  "artistIntro": "เกี่ยวกับศิลปิน"
+  "artistIntro": "เกี่ยวกับศิลปิน",
+  "settingsCoverStyle": "หน้าปกขณะเล่น",
+  "coverStyleTilt": "เอียงคลาสสิก",
+  "coverStyleFull": "แสดงเต็มภาพ"
 }

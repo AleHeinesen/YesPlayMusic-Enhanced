@@ -59,3 +59,18 @@ func TestCardsMoveWithoutJumps(t *testing.T) {
 		}
 	}
 }
+
+func TestCoverPlaceFullStaysInsideWindow(t *testing.T) {
+	for _, size := range [][2]float32{{1280, 720}, {1440, 900}, {1728, 1117}, {2560, 1440}} {
+		p := coverPlaceFull(size[0], size[1])
+		if p.left < coverLeft-0.5 && p.side > 200 {
+			t.Errorf("at %v full cover overlaps lyrics: left=%v coverLeft=%v", size, p.left, coverLeft)
+		}
+		if right := p.left + p.side; right > size[0]-margin+0.5 {
+			t.Errorf("at %v full cover clipped on right: right=%v max=%v", size, right, size[0]-margin)
+		}
+		if middle, want := p.top+p.side/2, (titleRoom+size[1]-barRoom)/2; math.Abs(float64(middle-want)) > 0.5 {
+			t.Errorf("at %v full cover middle=%v want=%v", size, middle, want)
+		}
+	}
+}

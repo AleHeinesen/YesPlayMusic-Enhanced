@@ -2210,5 +2210,17 @@
   "artistIntro": "歌手介绍",
   "@artistIntro": {
     "description": "Section heading for an artist biography on the artist page"
+  },
+  "settingsCoverStyle": "播放页封面",
+  "@settingsCoverStyle": {
+    "description": "Setting label for the Now Playing album cover presentation style"
+  },
+  "coverStyleTilt": "经典倾斜",
+  "@coverStyleTilt": {
+    "description": "Classic tilted and edge-bled Now Playing cover layout"
+  },
+  "coverStyleFull": "完整展示",
+  "@coverStyleFull": {
+    "description": "Straight, upright, uncropped Now Playing cover layout"
   }
 }

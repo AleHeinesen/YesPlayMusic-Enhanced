@@ -673,5 +673,8 @@
   "pluginGitDirtyToast": "{name} a des modifications locales non validées ; ignoré",
   "actionExpand": "Déplier",
   "albumIntro": "À propos de l’album",
-  "artistIntro": "À propos de l’artiste"
+  "artistIntro": "À propos de l’artiste",
+  "settingsCoverStyle": "Pochette en lecture",
+  "coverStyleTilt": "Inclinée classique",
+  "coverStyleFull": "Complète"
 }
