@@ -981,7 +981,17 @@ export function search({ query, kind }) {
   if (kind === "albums") {
     return { albums: [{ id: "kg_al_18905", name: "叶惠美", artists: [{ name: "周杰伦" }], released: "2003-07-31" }] };
   }
+  if (kind === "artists") {
+    return { artists: [{ id: "kg_jay", name: "周杰伦" }] };
+  }
   return { tracks: [] };
+}
+export function artist({ id }) {
+  return {
+    artist: { id, name: "周杰伦", description: "酷狗歌手简介：周杰伦创作才子。" },
+    tracks: [],
+    albums: []
+  };
 }
 export function albumComments({ id }) {
   return {
@@ -1168,11 +1178,15 @@ export function trackStats({ id }) {
 		return !w.app.Navigation.NowPlaying().Peek() && r.Page == navigation.Album && r.ID == "18905" && r.Source == "netease"
 	})
 
-	// On the Album page, verify album intro appears, then switch to Album Comments and verify
-	// comments, pagination, floor replies, and multi-platform switching to Kugou!
+	// On the Album page, verify album intro appears AND can switch between NetEase and Kugou!
 	w.until(func() bool {
-		return w.HasText("曲目") && w.HasText("评论") && w.HasText("专辑介绍") && w.HasText("2003年发行的经典专辑介绍")
+		return w.HasText("曲目") && w.HasText("评论") && w.HasText("专辑介绍") &&
+			w.HasText("2003年发行的经典专辑介绍") && w.HasText("酷狗音乐 Lite")
 	})
+	if err := w.Click("酷狗音乐 Lite"); err != nil {
+		t.Fatalf("switch album intro to Kugou: %v", err)
+	}
+	w.until(func() bool { return w.HasText("酷狗专辑简介") })
 	if err := w.Click("评论"); err != nil {
 		t.Fatalf("click album comments tab: %v", err)
 	}
@@ -1192,11 +1206,16 @@ export function trackStats({ id }) {
 	}
 	w.until(func() bool { return w.HasText("这是酷狗平台的专辑评论") })
 
-	// Navigate to Artist page and verify Artist bio is shown for the current platform.
+	// Navigate to Artist page and verify Artist bio can also switch between NetEase and Kugou!
 	w.app.Navigation.Go(navigation.Route{Page: navigation.Artist, ID: "6452", Source: "netease"})
+	w.step(500 * time.Millisecond)
 	w.until(func() bool {
-		return w.HasText("歌手介绍") && w.HasText("周杰伦，华语流行乐男歌手与音乐人。")
+		return w.HasText("歌手介绍") && w.HasText("周杰伦，华语流行乐男歌手与音乐人。") && w.HasText("酷狗音乐 Lite")
 	})
+	if err := w.Click("酷狗音乐 Lite"); err != nil {
+		t.Fatalf("switch artist bio to Kugou: %v", err)
+	}
+	w.until(func() bool { return w.HasText("酷狗歌手简介：周杰伦创作才子。") })
 }
 
 func TestApproximateMatchNoticeInQualityAndComments(t *testing.T) {

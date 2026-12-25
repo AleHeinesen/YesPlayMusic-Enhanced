@@ -3,6 +3,7 @@ package plugins
 import (
 	"context"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
@@ -149,6 +150,14 @@ func (m *Manager) SetAutoUpdate(id string, on bool) {
 	m.o.Prefs.EditPlugins(func(p *platform.PluginPrefs) { p.AutoUpdatePlugins = toggle(p.AutoUpdatePlugins, id, on) })
 	m.changed()
 	if on {
+		if m.IsGitUpstream(id) {
+			go func() {
+				if _, err := m.SyncGitPlugin(id, false); err != nil {
+					log.Printf("plugin %s: git upstream sync: %v", id, err)
+				}
+			}()
+			return
+		}
 		go m.autoUpdate()
 	}
 }
@@ -162,27 +171,9 @@ func (m *Manager) plays(id string) bool {
 	return at != nil && *at == id
 }
 
-func (m *Manager) gitAutoEnabled() bool {
-	return m.o.AutoCheckGit == nil || m.o.AutoCheckGit()
-}
-
-func (m *Manager) hasGitUpstreamPlugins() bool {
-	st := m.State()
-	for _, s := range st.Plugins {
-		if platform.HasUpstreamRepo(s.Dir()) {
-			return true
-		}
-	}
-	for dir := range st.Disabled {
-		if platform.HasUpstreamRepo(dir) {
-			return true
-		}
-	}
-	return false
-}
-
 // CheckUpdates checks every plugin that can be, then installs the updates
-// of those that update themselves (and rebases git-upstream plugins).
+// of those that update themselves (and rebases git-upstream plugins whose own
+// auto-update switch is enabled).
 func (m *Manager) CheckUpdates() {
 	st := m.State()
 	ids := map[string]bool{}
@@ -192,9 +183,10 @@ func (m *Manager) CheckUpdates() {
 	for _, x := range st.Disabled {
 		ids[x.ID()] = true
 	}
+	auto := m.AutoUpdates()
 	for id := range ids {
 		if m.IsGitUpstream(id) {
-			if m.gitAutoEnabled() {
+			if slices.Contains(auto, id) {
 				if _, err := m.SyncGitPlugin(id, false); err != nil {
 					log.Printf("plugin %s: git upstream sync: %v", id, err)
 				}
@@ -251,8 +243,8 @@ func (m *Manager) autoUpdate() {
 	}
 }
 
-// Schedule checks plugins that update themselves (and git-upstream plugins)
-// shortly after start, then every UpdateInterval (24h), until stop is closed.
+// Schedule checks plugins that update themselves shortly after start, then
+// every UpdateInterval (24h), until stop is closed.
 func (m *Manager) Schedule(stop <-chan struct{}) {
 	go func() {
 		wait := FirstUpdate
@@ -263,7 +255,7 @@ func (m *Manager) Schedule(stop <-chan struct{}) {
 			case <-time.After(wait):
 			}
 			wait = UpdateInterval
-			if len(m.AutoUpdates()) > 0 || (m.gitAutoEnabled() && m.hasGitUpstreamPlugins()) {
+			if len(m.AutoUpdates()) > 0 {
 				m.CheckUpdates()
 			}
 		}

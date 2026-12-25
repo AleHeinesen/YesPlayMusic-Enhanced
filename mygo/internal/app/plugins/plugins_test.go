@@ -629,17 +629,21 @@ func TestSyncGitPluginAutoRebaseAndConflictAbort(t *testing.T) {
 		t.Fatal("git-upstream plugin should support update check")
 	}
 
-	// 1. Clean upstream commit -> auto-rebases and reloads new version cleanly.
+	// 1. With per-plugin AutoUpdate OFF, CheckUpdates() must NOT auto-rebase git.demo.
 	if err := os.WriteFile(filepath.Join(upstreamDir, "plugin.json"), []byte(`{"id":"git.demo","name":"Git Demo","version":"1.1.0","main":"index.js"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	gitCmd(upstreamDir, "add", ".")
 	gitCmd(upstreamDir, "commit", "-m", "bump to 1.1.0")
 
-	res, err := e.m.SyncGitPlugin("git.demo", false)
-	if err != nil || res.Outcome != platform.SyncUpdated {
-		t.Fatalf("clean SyncGitPlugin = (%+v, %v), want SyncUpdated", res, err)
+	e.m.CheckUpdates()
+	if e.version("git.demo") != "1.0.0" {
+		t.Fatalf("version updated while AutoUpdate OFF: %q", e.version("git.demo"))
 	}
+
+	// Enabling per-plugin AutoUpdate triggers rebase via CheckUpdates() -> reloads 1.1.0 cleanly.
+	e.m.o.Prefs.EditPlugins(func(p *platform.PluginPrefs) { p.AutoUpdatePlugins = []string{"git.demo"} })
+	e.m.CheckUpdates()
 	if e.version("git.demo") != "1.1.0" {
 		t.Fatalf("version after auto-rebase = %q, want 1.1.0", e.version("git.demo"))
 	}
@@ -660,7 +664,7 @@ func TestSyncGitPluginAutoRebaseAndConflictAbort(t *testing.T) {
 	gitCmd(upstreamDir, "add", ".")
 	gitCmd(upstreamDir, "commit", "-m", "upstream edits index.js")
 
-	res, err = e.m.SyncGitPlugin("git.demo", false)
+	res, err := e.m.SyncGitPlugin("git.demo", false)
 	if err != nil || res.Outcome != platform.SyncConflict {
 		t.Fatalf("conflict SyncGitPlugin = (%+v, %v), want SyncConflict", res, err)
 	}

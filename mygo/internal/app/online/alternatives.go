@@ -973,3 +973,45 @@ func matchAlbumScored(target *model.Album, candidates []*model.Album) (*model.Al
 	}
 	return best, bestTier
 }
+
+func (c *Content) matchArtistInSource(src *plugin.Source, a *model.Artist, artistKey string) (MatchMeta, bool, error) {
+	path := "aralt/" + url.PathEscape(artistKey)
+	box, err := Get(c.Data, c.key(src.ID(), path), PolicyArtist, func() (*MatchMeta, error) {
+		best, err := searchBestArtistMatch(src, a)
+		if err != nil {
+			return nil, err
+		}
+		if best == nil {
+			return &MatchMeta{}, nil
+		}
+		return &MatchMeta{
+			TrackID: best.ID,
+			Title:   best.Name,
+		}, nil
+	})
+	if err != nil || box == nil || box.TrackID == "" {
+		return MatchMeta{}, false, err
+	}
+	return *box, true, nil
+}
+
+func searchBestArtistMatch(src *plugin.Source, a *model.Artist) (*model.Artist, error) {
+	name := strings.TrimSpace(a.Name)
+	want := normMatchText(name)
+	if want == "" {
+		return nil, nil
+	}
+	res, err := src.Search(name, model.SearchArtists, 0)
+	if err != nil || res == nil {
+		return nil, err
+	}
+	for _, cand := range res.Artists {
+		if cand == nil || cand.ID == "" {
+			continue
+		}
+		if normMatchText(cand.Name) == want {
+			return cand, nil
+		}
+	}
+	return nil, nil
+}

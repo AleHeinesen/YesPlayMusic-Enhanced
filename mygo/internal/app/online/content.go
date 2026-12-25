@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -643,6 +644,200 @@ func (c *Content) CommentRepliesOf(source, trackID, commentID, cursor string, of
 			page, err = s.CommentReplies(trackID, commentID, cursor, offset, ctx)
 		}
 		c.Post(func() { done(page, err) })
+	}()
+}
+
+// IntroEntry holds an album or artist description fetched from one plugin source.
+type IntroEntry struct {
+	Source       string
+	SourceName   string
+	Text         string
+	MatchSummary string
+	Approximate  bool
+}
+
+// AlbumDescriptions collects non-empty album descriptions across enabled
+// online sources: the album's own source first (if non-empty), followed by
+// matched equivalents in other searchable sources.
+func (c *Content) AlbumDescriptions(a *model.Album, done func([]IntroEntry)) {
+	if a == nil || a.Source == "" || a.Source == model.SourceLocal || a.ID == "" {
+		c.Post(func() { done(nil) })
+		return
+	}
+	var base []IntroEntry
+	seen := map[string]bool{a.Source: true}
+	if text := strings.TrimSpace(a.Description); text != "" {
+		base = append(base, IntroEntry{
+			Source:     a.Source,
+			SourceName: c.SourceName(a.Source),
+			Text:       text,
+		})
+	}
+	var others []*plugin.Source
+	if c.Sources != nil && strings.TrimSpace(a.Name) != "" {
+		for _, s := range c.Sources() {
+			if s == nil || seen[s.ID()] {
+				continue
+			}
+			if s.Can(plugin.OpAlbum) && s.Can(plugin.OpSearch) {
+				others = append(others, s)
+			}
+		}
+		slices.SortFunc(others, func(x, y *plugin.Source) int { return cmp.Compare(x.ID(), y.ID()) })
+	}
+	if len(others) == 0 {
+		c.Post(func() { done(base) })
+		return
+	}
+	albumKey := a.Source + ":" + a.ID
+	go func() {
+		type found struct {
+			idx   int
+			entry IntroEntry
+			ok    bool
+		}
+		ch := make(chan found, len(others))
+		for i, s := range others {
+			idx, src := i, s
+			go func() {
+				m, ok, _ := c.matchAlbumInSource(src, a, albumKey)
+				if !ok || m.TrackID == "" {
+					ch <- found{idx: idx}
+					return
+				}
+				page, err := Get(c.Data, c.key(src.ID(), "album/"+url.PathEscape(m.TrackID)), PolicyAlbum,
+					on(c, src.ID(), func(p *plugin.Source) (*model.AlbumPage, error) { return p.Album(m.TrackID) }))
+				if err != nil || page == nil || page.Album == nil {
+					ch <- found{idx: idx}
+					return
+				}
+				text := strings.TrimSpace(page.Album.Description)
+				if text == "" {
+					ch <- found{idx: idx}
+					return
+				}
+				ch <- found{
+					idx: idx,
+					entry: IntroEntry{
+						Source:       src.ID(),
+						SourceName:   c.SourceName(src.ID()),
+						Text:         text,
+						MatchSummary: m.Summary(),
+						Approximate:  m.Approximate,
+					},
+					ok: true,
+				}
+			}()
+		}
+		extras := make([]IntroEntry, len(others))
+		has := make([]bool, len(others))
+		for range len(others) {
+			f := <-ch
+			if f.ok {
+				extras[f.idx] = f.entry
+				has[f.idx] = true
+			}
+		}
+		out := slices.Clone(base)
+		for i, ok := range has {
+			if ok {
+				out = append(out, extras[i])
+			}
+		}
+		c.Post(func() { done(out) })
+	}()
+}
+
+// ArtistDescriptions collects non-empty artist biographies across enabled
+// online sources: the artist's own source first (if non-empty), followed by
+// exact-name matches in other searchable sources.
+func (c *Content) ArtistDescriptions(a *model.Artist, done func([]IntroEntry)) {
+	if a == nil || a.Source == "" || a.Source == model.SourceLocal || strings.TrimSpace(a.Name) == "" {
+		c.Post(func() { done(nil) })
+		return
+	}
+	var base []IntroEntry
+	seen := map[string]bool{a.Source: true}
+	if text := strings.TrimSpace(a.Description); text != "" {
+		base = append(base, IntroEntry{
+			Source:     a.Source,
+			SourceName: c.SourceName(a.Source),
+			Text:       text,
+		})
+	}
+	var others []*plugin.Source
+	if c.Sources != nil {
+		for _, s := range c.Sources() {
+			if s == nil || seen[s.ID()] {
+				continue
+			}
+			if s.Can(plugin.OpArtist) && s.Can(plugin.OpSearch) {
+				others = append(others, s)
+			}
+		}
+		slices.SortFunc(others, func(x, y *plugin.Source) int { return cmp.Compare(x.ID(), y.ID()) })
+	}
+	if len(others) == 0 {
+		c.Post(func() { done(base) })
+		return
+	}
+	artistKey := a.Source + ":" + a.ID
+	if a.ID == "" {
+		artistKey = a.Source + ":" + a.Name
+	}
+	go func() {
+		type found struct {
+			idx   int
+			entry IntroEntry
+			ok    bool
+		}
+		ch := make(chan found, len(others))
+		for i, s := range others {
+			idx, src := i, s
+			go func() {
+				m, ok, _ := c.matchArtistInSource(src, a, artistKey)
+				if !ok || m.TrackID == "" {
+					ch <- found{idx: idx}
+					return
+				}
+				page, err := Get(c.Data, c.key(src.ID(), "artist/"+url.PathEscape(m.TrackID)), PolicyArtist,
+					on(c, src.ID(), func(p *plugin.Source) (*model.ArtistPage, error) { return p.Artist(m.TrackID) }))
+				if err != nil || page == nil || page.Artist == nil {
+					ch <- found{idx: idx}
+					return
+				}
+				text := strings.TrimSpace(page.Artist.Description)
+				if text == "" {
+					ch <- found{idx: idx}
+					return
+				}
+				ch <- found{
+					idx: idx,
+					entry: IntroEntry{
+						Source:     src.ID(),
+						SourceName: c.SourceName(src.ID()),
+						Text:       text,
+					},
+					ok: true,
+				}
+			}()
+		}
+		extras := make([]IntroEntry, len(others))
+		has := make([]bool, len(others))
+		for range len(others) {
+			f := <-ch
+			if f.ok {
+				extras[f.idx] = f.entry
+				has[f.idx] = true
+			}
+		}
+		out := slices.Clone(base)
+		for i, ok := range has {
+			if ok {
+				out = append(out, extras[i])
+			}
+		}
+		c.Post(func() { done(out) })
 	}()
 }
 
