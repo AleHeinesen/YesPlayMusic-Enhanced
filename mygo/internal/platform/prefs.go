@@ -47,6 +47,7 @@ type Prefs struct {
 	ShowLibraryFolders bool                `json:"showLibraryFolders,omitempty"`
 	DynamicBackdrop    bool                `json:"dynamicBackdrop,omitempty"`
 	LyricFont          string              `json:"lyricFont,omitempty"`
+	CoverStyle         string              `json:"coverStyle,omitempty"`
 	LyricDisplay       model.LyricDisplay  `json:"lyricDisplay,omitempty"`
 	// These are on unless turned off, so nil is on.
 	KeepRunning             *bool `json:"keepRunning,omitempty"`

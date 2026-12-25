@@ -8,6 +8,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/qier222/YesPlayMusic/mygo/internal/app/settings"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/l10n"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/widget"
 )
@@ -29,6 +30,18 @@ func (n *Page) more(button ui.Element) {
 			if t := n.Playback.Current().Peek(); t != nil {
 				n.SongMenuItems(menu, t)
 				widget.MenuLine(menu.Separator())
+			}
+			if n.Settings != nil {
+				cur := ui.Untrack(n.Settings.CoverStyle)
+				widget.Submenu(menu, widget.MenuRow{Label: l10n.SettingsCoverStyle()}, widget.MenuHeight(2, 0, false),
+					func(sub *ui.MenuParts, _ func(float32)) {
+						widget.MenuItem(sub.Item(), widget.MenuRow{Label: l10n.CoverStyleTilt(), Checked: cur == settings.CoverStyleTilt}).OnClick(func() {
+							n.Settings.SetCoverStyle(settings.CoverStyleTilt)
+						})
+						widget.MenuItem(sub.Item(), widget.MenuRow{Label: l10n.CoverStyleFull(), Checked: cur == settings.CoverStyleFull}).OnClick(func() {
+							n.Settings.SetCoverStyle(settings.CoverStyleFull)
+						})
+					})
 			}
 			rows, lines, sleep := len(sleepChoices)+2, 1, n.Playback.Sleep().Peek()
 			on := sleep.AfterSong || !sleep.At.IsZero()

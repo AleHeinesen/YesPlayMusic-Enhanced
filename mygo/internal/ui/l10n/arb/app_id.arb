@@ -678,5 +678,8 @@
   "pluginGitDirtyToast": "{name} memiliki perubahan lokal belum di-commit; dilewati",
   "actionExpand": "Perluas",
   "albumIntro": "Tentang Album",
-  "artistIntro": "Tentang Artis"
+  "artistIntro": "Tentang Artis",
+  "settingsCoverStyle": "Sampul Sedang Diputar",
+  "coverStyleTilt": "Miring Klasik",
+  "coverStyleFull": "Penuh"
 }

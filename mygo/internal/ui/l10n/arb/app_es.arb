@@ -677,5 +677,8 @@
   "pluginGitDirtyToast": "{name} tiene cambios locales sin confirmar; omitido",
   "actionExpand": "Expandir",
   "albumIntro": "Acerca del álbum",
-  "artistIntro": "Acerca del artista"
+  "artistIntro": "Acerca del artista",
+  "settingsCoverStyle": "Portada en reproducción",
+  "coverStyleTilt": "Inclinación clásica",
+  "coverStyleFull": "Completa"
 }

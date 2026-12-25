@@ -678,5 +678,8 @@
   "pluginGitDirtyToast": "{name} içinde commit edilmemiş değişiklikler var; atlandı",
   "actionExpand": "Genişlet",
   "albumIntro": "Albüm Hakkında",
-  "artistIntro": "Sanatçı Hakkında"
+  "artistIntro": "Sanatçı Hakkında",
+  "settingsCoverStyle": "Çalma kapağı",
+  "coverStyleTilt": "Klasik Eğik",
+  "coverStyleFull": "Tam Kapak"
 }

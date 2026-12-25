@@ -678,5 +678,8 @@
   "pluginGitDirtyToast": "{name} heeft niet-gecommitte wijzigingen; overgeslagen",
   "actionExpand": "Uitvouwen",
   "albumIntro": "Over het album",
-  "artistIntro": "Over de artiest"
+  "artistIntro": "Over de artiest",
+  "settingsCoverStyle": "Hoes tijdens afspelen",
+  "coverStyleTilt": "Klassiek gekanteld",
+  "coverStyleFull": "Volledig"
 }

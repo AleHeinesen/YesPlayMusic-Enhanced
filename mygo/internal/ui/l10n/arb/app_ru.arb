@@ -677,5 +677,8 @@
   "pluginGitDirtyToast": "{name} имеет незафиксированные изменения; пропущено",
   "actionExpand": "Развернуть",
   "albumIntro": "Об альбоме",
-  "artistIntro": "Об исполнителе"
+  "artistIntro": "Об исполнителе",
+  "settingsCoverStyle": "Обложка плеера",
+  "coverStyleTilt": "Классический наклон",
+  "coverStyleFull": "Полностью"
 }

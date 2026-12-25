@@ -170,6 +170,21 @@ func (p *Pages) appearance() {
 		})
 	})
 	settingsRule()
+	settingsRow(64, l10n.SettingsCoverStyle(), "", nil, func() {
+		pick(l10n.SettingsCoverStyle(), func() string {
+			if set.CoverStyle() == settings.CoverStyleFull {
+				return l10n.CoverStyleFull()
+			}
+			return l10n.CoverStyleTilt()
+		}, func() []widget.Option {
+			cur := set.CoverStyle()
+			return []widget.Option{
+				{Label: l10n.CoverStyleTilt(), Chosen: cur == settings.CoverStyleTilt, Choose: func() { set.SetCoverStyle(settings.CoverStyleTilt) }},
+				{Label: l10n.CoverStyleFull(), Chosen: cur == settings.CoverStyleFull, Choose: func() { set.SetCoverStyle(settings.CoverStyleFull) }},
+			}
+		})
+	})
+	settingsRule()
 	settingsRow(64, l10n.SettingsLibraryFolders(), "", nil, func() {
 		widget.Toggle(l10n.SettingsLibraryFolders(), func() bool { return set.On(settings.ShowLibraryFolders) }, func(v bool) { set.Set(settings.ShowLibraryFolders, v) })
 	})

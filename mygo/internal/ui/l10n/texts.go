@@ -16,6 +16,9 @@ func ActionCollapse() string                  { return t("actionCollapse") }
 func ActionExpand() string                    { return t("actionExpand") }
 func AlbumIntro() string                      { return t("albumIntro") }
 func ArtistIntro() string                     { return t("artistIntro") }
+func SettingsCoverStyle() string              { return t("settingsCoverStyle") }
+func CoverStyleTilt() string                  { return t("coverStyleTilt") }
+func CoverStyleFull() string                  { return t("coverStyleFull") }
 func ActionExpandAllCategories() string       { return t("actionExpandAllCategories") }
 func ActionPrevPage() string                  { return t("actionPrevPage") }
 func ActionNextPage() string                  { return t("actionNextPage") }
