@@ -48,7 +48,7 @@ func (p *Pages) modes(source string, modes []model.Mode) {
 
 // playMode plays what a card starts, or pauses the station it started.
 func (p *Pages) playMode(source string, m model.Mode) {
-	songs := playableOf(m)
+	songs := p.playableOf(m)
 	switch {
 	case p.stationOn(source, m):
 		p.Playback.Toggle()
@@ -61,8 +61,8 @@ func (p *Pages) playMode(source string, m model.Mode) {
 	}
 }
 
-func playableOf(m model.Mode) []*model.Track {
-	return slices.DeleteFunc(slices.Clone(m.Tracks), func(t *model.Track) bool { return t.Unavailable })
+func (p *Pages) playableOf(m model.Mode) []*model.Track {
+	return slices.DeleteFunc(slices.Clone(m.Tracks), func(t *model.Track) bool { return !p.canPlay(t) })
 }
 
 // stationOn is whether the queue is that of a card's station.
@@ -129,7 +129,7 @@ func (p *Pages) modeHero(source string, m model.Mode) {
 			ui.Text(m.Subtitle).Style(s.MarginTop(8), theme.Text(14, 500, theme.Body), s.TextColor(theme.Muted))
 			ui.Box().Style(s.Grow(1))
 			ui.Row().Children(func() {
-				can := func() bool { return m.Playlist != "" || len(playableOf(m)) > 0 }
+				can := func() bool { return m.Playlist != "" || len(p.playableOf(m)) > 0 }
 				widget.Btn(l10n.ActionPlay(), "play", widget.BtnM, widget.Primary, can, false, func() { p.playMode(source, m) })
 			})
 		})

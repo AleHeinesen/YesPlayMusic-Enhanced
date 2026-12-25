@@ -37,10 +37,21 @@ func (p *Playback) Shuffle() ui.Reader[bool] { return p.shuffle }
 // Repeat says what follows the last song.
 func (p *Playback) Repeat() ui.Reader[Repeat] { return p.repeat }
 
+// CanPlay reports whether t can be played directly or via cross-source fallback.
+func (p *Playback) CanPlay(t *model.Track) bool {
+	if t == nil {
+		return false
+	}
+	if !t.Unavailable {
+		return true
+	}
+	return p != nil && p.canPlay != nil && p.canPlay(t)
+}
+
 // Play replaces the queue and plays its song at index. The songs after it are
 // shuffled when the user has that on.
 func (p *Playback) Play(s Songs, index int) {
-	tracks, index := playable(s.Tracks, index)
+	tracks, index := p.playable(s.Tracks, index)
 	if len(tracks) == 0 {
 		return
 	}
@@ -60,7 +71,7 @@ func (p *Playback) PlayInOrder(s Songs) {
 
 // PlayShuffled replaces the queue, turns shuffling on and plays any song.
 func (p *Playback) PlayShuffled(s Songs) {
-	tracks, _ := playable(s.Tracks, 0)
+	tracks, _ := p.playable(s.Tracks, 0)
 	if len(tracks) == 0 {
 		return
 	}
@@ -70,16 +81,16 @@ func (p *Playback) PlayShuffled(s Songs) {
 	p.startQueue(s.Origin)
 }
 
-// playable leaves out the songs their source can't play, and gives the place
+// playable leaves out the songs that cannot be played, and gives the place
 // of the one at index, or of the next that plays.
-func playable(tracks []*model.Track, index int) ([]*model.Track, int) {
-	if !slices.ContainsFunc(tracks, func(t *model.Track) bool { return t.Unavailable }) {
+func (p *Playback) playable(tracks []*model.Track, index int) ([]*model.Track, int) {
+	if !slices.ContainsFunc(tracks, func(t *model.Track) bool { return !p.CanPlay(t) }) {
 		return tracks, index
 	}
 	var out []*model.Track
 	at := -1
 	for i, t := range tracks {
-		if t.Unavailable {
+		if !p.CanPlay(t) {
 			continue
 		}
 		if at < 0 && i >= index {

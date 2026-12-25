@@ -268,7 +268,7 @@ func (p *Pages) topSongs(v *model.Profile) {
 	place := make([]int, len(v.TopTracks)) // of each song among those that play
 	for i, t := range v.TopTracks {
 		place[i] = len(songs.Tracks)
-		if !t.Track.Unavailable {
+		if p.canPlay(t.Track) {
 			songs.Tracks = append(songs.Tracks, t.Track)
 		}
 	}
@@ -285,9 +285,10 @@ func (p *Pages) topSong(songs playback.Songs, place, i int, top model.TopTrack) 
 		c := p.Playback.Current().Get()
 		return c != nil && c.Key() == t.Key()
 	}
+	canPlay := p.canPlay(t)
 	play := func() {
 		switch {
-		case t.Unavailable:
+		case !canPlay:
 		case ui.Untrack(current):
 			p.Playback.Toggle()
 		default:
@@ -307,6 +308,8 @@ func (p *Pages) topSong(songs playback.Songs, place, i int, top model.TopTrack) 
 		title := theme.Ink
 		if t.Unavailable {
 			title = theme.Faint
+		}
+		if !canPlay {
 			ui.Text(l10n.Count(i+1)).Style(s.Width(18), s.TextAlign(s.Center), theme.Text(13, 700, theme.Body), theme.Digits, s.TextColor(theme.Faint))
 		} else {
 			rowIndex(p.Playback, i+1, 18, s.Center, theme.Faint, current, held, play)

@@ -199,6 +199,23 @@ func TestSongsTheSourceCannotPlayAreLeftOut(t *testing.T) {
 	if c := b.Current().Peek(); c != nil {
 		t.Errorf("plays %s", c.ID)
 	}
+
+	// When CanPlay permits cross-source fallback, Unavailable tracks stay in the
+	// queue and start playing directly at their requested index.
+	eng := &recorder{}
+	p := New(eng, Options{
+		Session: &memory{},
+		Post:    func(fn func()) { fn() },
+		CanPlay: func(tr *model.Track) bool { return tr != nil },
+	})
+	s := list()
+	p.Play(s, 2)
+	if c := p.Current().Peek(); c == nil || c.ID != "c" {
+		t.Fatalf("with CanPlay, current = %v, want c", c)
+	}
+	if len(p.Entries().Peek()) != 4 {
+		t.Fatalf("with CanPlay, queue length = %d, want 4", len(p.Entries().Peek()))
+	}
 }
 
 func TestRepeat(t *testing.T) {

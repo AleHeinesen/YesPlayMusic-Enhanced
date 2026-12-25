@@ -253,10 +253,23 @@ func (s *Streams) Resolve(t *model.Track) (*model.AudioStream, error) {
 			return nil, err
 		}
 	}
+	baseSrc, _ := s.target(t)
+	// When a track is unavailable on its home source and has not been
+	// explicitly redirected to another source, try a cross-source fallback
+	// first instead of waiting for the unavailable source to fail.
+	if t.Unavailable && baseSrc == t.Source && s.FallbackTarget != nil {
+		if altSrc, altID, altQ, ok := s.FallbackTarget(t, baseSrc); ok {
+			if fb, ferr := s.ResolveTarget(altSrc, altID, altQ); ferr == nil {
+				return fb, nil
+			}
+			if s.ClearBest != nil {
+				s.ClearBest(t)
+			}
+		}
+	}
 	st, err := s.ResolveQuality(t, s.PreferredQuality(t))
-	if err != nil && s.FallbackTarget != nil {
-		failedSrc, _ := s.target(t)
-		if altSrc, altID, altQ, ok := s.FallbackTarget(t, failedSrc); ok {
+	if err != nil && s.FallbackTarget != nil && !(t.Unavailable && baseSrc == t.Source) {
+		if altSrc, altID, altQ, ok := s.FallbackTarget(t, baseSrc); ok {
 			if fb, ferr := s.ResolveTarget(altSrc, altID, altQ); ferr == nil {
 				return fb, nil
 			}

@@ -752,9 +752,10 @@ func (p *Pages) songCell(songs playback.Songs, i int) {
 		c := p.Playback.Current().Get()
 		return c != nil && c.Key() == t.Key()
 	}
+	canPlay := p.canPlay(t)
 	play := func() {
 		switch {
-		case t.Unavailable:
+		case !canPlay:
 		case current():
 			p.Playback.Toggle()
 		default:
@@ -770,7 +771,7 @@ func (p *Pages) songCell(songs playback.Songs, i int) {
 	held := p.contextMenu(row, func() menu { return p.trackMenu(t) })
 	row.Style(
 		s.Height(songRowH), s.PaddingLeft(8), s.PaddingRight(8), s.Radius(12), s.Align(s.Center), theme.FadeColors,
-		s.Background(theme.Clear(homeCard)), dimUnavailable(t), s.When(!t.Unavailable, s.Hover(s.Background(homeCard)), s.When(held, s.Background(homeCard))),
+		s.Background(theme.Clear(homeCard)), dimUnavailable(t), s.When(canPlay, s.Hover(s.Background(homeCard)), s.When(held, s.Background(homeCard))),
 	).Children(func() {
 		p.songCover(t, 6, 0.4, 20, current, held, play, func() { widget.WhiteBars(p.Playback.Playing(), p.Playback.Levels) })
 		ui.Column().Style(s.MarginLeft(12), s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {

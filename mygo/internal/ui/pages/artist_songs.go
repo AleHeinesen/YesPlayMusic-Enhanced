@@ -148,7 +148,7 @@ func (p *Pages) artistSongsView(id string, a *model.Artist, fallback []*model.Tr
 		return model.Origin{Kind: model.FromLibrary, Name: l10n.HotTracksOf(a.Name), Source: a.Source, ID: id}
 	}
 	playableList := func() playback.Songs {
-		list := slices.DeleteFunc(slices.Clone(tracks.Peek()), func(t *model.Track) bool { return t == nil || t.Unavailable })
+		list := slices.DeleteFunc(slices.Clone(tracks.Peek()), func(t *model.Track) bool { return !p.canPlay(t) })
 		return playback.Songs{Tracks: list, Origin: originFor()}
 	}
 	playAll := func() {
@@ -308,8 +308,9 @@ func (p *Pages) artistSongsView(id string, a *model.Artist, fallback []*model.Tr
 }
 
 func (p *Pages) artistSongListRow(t *model.Track, i int, scrollKey string, current func() bool, playAt func()) {
+	canPlay := p.canPlay(t)
 	play := func() {
-		if t.Unavailable {
+		if !canPlay {
 			return
 		}
 		if cur := p.Playback.Current().Peek(); cur != nil && cur.Key() == t.Key() {
@@ -319,7 +320,7 @@ func (p *Pages) artistSongListRow(t *model.Track, i int, scrollKey string, curre
 		playAt()
 	}
 	var playClick func()
-	if !t.Unavailable {
+	if canPlay {
 		playClick = play
 	}
 	detail := theme.Text(13, 500, theme.Body)

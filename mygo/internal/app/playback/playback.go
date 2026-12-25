@@ -42,6 +42,9 @@ type Options struct {
 	Streams Streams
 	// Station finds more songs of a station.
 	Station Station
+	// CanPlay optionally reports whether a track marked Unavailable on its home
+	// source can still be played (e.g. via another enabled source plugin).
+	CanPlay func(*model.Track) bool
 }
 
 // Streams finds where songs from online sources play from.
@@ -66,6 +69,7 @@ type Playback struct {
 	saver     *saver
 	post      func(func())
 	streams   Streams
+	canPlay   func(*model.Track) bool
 
 	queue      queue
 	file       uint64 // ID of the file the engine plays
@@ -130,6 +134,7 @@ func New(e Engine, o Options) *Playback {
 		saver:        &saver{session: o.Session},
 		post:         o.Post,
 		streams:      o.Streams,
+		canPlay:      o.CanPlay,
 		station:      station{more: o.Station},
 		listening:    listening{now: time.Now},
 		sleep:        sleepTimer{now: time.Now, state: ui.NewSignal(Sleep{})},
