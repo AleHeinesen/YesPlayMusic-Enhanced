@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/qier222/YesPlayMusic/mygo/internal/model"
 )
 
 func writePicture(t *testing.T, path string, w, h int, c color.Color) {
@@ -139,5 +141,31 @@ func TestPicturesOnTheWebAreFetchedOnce(t *testing.T) {
 	}
 	if hits.Load() != 1 {
 		t.Errorf("fetched %d times", hits.Load())
+	}
+}
+
+func TestLoadFallsBackToOriginalURLWhenUpgradedFails(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 200, 200))
+	var buf bytes.Buffer
+	_ = png.Encode(&buf, img)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/large.png" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(buf.Bytes())
+	}))
+	defer srv.Close()
+
+	orig := srv.URL + "/orig.png"
+	model.KnowImage(orig, model.ImageSet{Small: orig, Medium: orig, Large: srv.URL + "/large.png"})
+
+	th := NewThumbs(t.TempDir())
+	got, err := th.Load(orig, 1536)
+	if err != nil {
+		t.Fatalf("Load did not fall back to original URL: %v", err)
+	}
+	if b := got.Bounds().Size(); b != image.Pt(200, 200) {
+		t.Errorf("fallback bounds = %v, want 200x200", b)
 	}
 }

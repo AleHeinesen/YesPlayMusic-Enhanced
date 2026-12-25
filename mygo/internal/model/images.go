@@ -1,7 +1,10 @@
 package model
 
 import (
+	"net/url"
 	"reflect"
+	"regexp"
+	"strings"
 	"sync"
 )
 
@@ -33,24 +36,147 @@ func KnowImage(url string, set ImageSet) {
 	m.now[url] = set
 }
 
-// SizesOf is the sizes known of the image at url, none when it has one size.
-func SizesOf(url string) (set ImageSet, known bool) {
+// SizesOf is the sizes known of the image at url, falling back to inferred
+// CDN size tiers for well-known music platforms so small lists stay fast while
+// large covers (Now Playing, album detail) always load high-resolution art.
+func SizesOf(rawURL string) (set ImageSet, known bool) {
 	m := &imageSets
 	m.RLock()
-	defer m.RUnlock()
-	if set, known = m.now[url]; !known {
-		set, known = m.before[url]
+	if set, known = m.now[rawURL]; !known {
+		set, known = m.before[rawURL]
 	}
-	return set, known
+	m.RUnlock()
+	if known {
+		return set, true
+	}
+	return inferredImageSet(rawURL)
+}
+
+var (
+	kugouSizedPathRE = regexp.MustCompile(`^/(stdmusic|uploadpic/softhead|soft/collection)/(?:(\d+)/)?(\d{6,8}/.+)$`)
+	qqPhotoRE        = regexp.MustCompile(`^(/music/photo_new/T00[12])R\d+x\d+(M000.+)$`)
+	kuwoCoverRE      = regexp.MustCompile(`^(/star/(?:albumcover|starheads)/)(?:\d+/)(.+)$`)
+	mzStaticRE       = regexp.MustCompile(`^(.+/)\d+x\d+(bb\.\w+)$`)
+)
+
+// inferredImageSet derives Small / Medium / Large URLs for known music CDN
+// URL patterns (Kugou, NetEase, QQ Music, Kuwo, Apple/iTunes).
+func inferredImageSet(rawURL string) (ImageSet, bool) {
+	if !strings.HasPrefix(rawURL, "https://") && !strings.HasPrefix(rawURL, "http://") {
+		return ImageSet{}, false
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Host == "" {
+		return ImageSet{}, false
+	}
+	host := strings.ToLower(u.Hostname())
+	scheme := "https"
+
+	switch {
+	case host == "imge.kugou.com" || host == "singerimg.kugou.com" || strings.HasSuffix(host, ".kugou.com"):
+		m := kugouSizedPathRE.FindStringSubmatch(u.Path)
+		if m == nil {
+			return ImageSet{}, false
+		}
+		prefix, rest := m[1], m[3]
+		makeURL := func(size string) string {
+			cp := *u
+			cp.Scheme = scheme
+			if size == "" {
+				cp.Path = "/" + prefix + "/" + rest
+			} else {
+				cp.Path = "/" + prefix + "/" + size + "/" + rest
+			}
+			return cp.String()
+		}
+		return ImageSet{
+			Small:  makeURL("240"),
+			Medium: makeURL("480"),
+			Large:  makeURL(""),
+		}, true
+
+	case strings.HasSuffix(host, ".music.126.net"):
+		// Strip any existing param= resize query to obtain the full-resolution original.
+		q := u.Query()
+		q.Del("param")
+		base := *u
+		base.Scheme = scheme
+		base.RawQuery = q.Encode()
+		large := base.String()
+		withParam := func(px string) string {
+			q2 := base.Query()
+			q2.Set("param", px+"y"+px)
+			cp := base
+			cp.RawQuery = q2.Encode()
+			return cp.String()
+		}
+		return ImageSet{
+			Small:  withParam("256"),
+			Medium: withParam("512"),
+			Large:  large,
+		}, true
+
+	case host == "y.gtimg.cn" || host == "y.qq.com":
+		m := qqPhotoRE.FindStringSubmatch(u.Path)
+		if m == nil {
+			return ImageSet{}, false
+		}
+		makeURL := func(sz string) string {
+			cp := *u
+			cp.Scheme = scheme
+			cp.Path = m[1] + "R" + sz + "x" + sz + m[2]
+			return cp.String()
+		}
+		return ImageSet{
+			Small:  makeURL("300"),
+			Medium: makeURL("500"),
+			Large:  makeURL("1500"),
+		}, true
+
+	case strings.HasSuffix(host, ".kuwo.cn"):
+		m := kuwoCoverRE.FindStringSubmatch(u.Path)
+		if m == nil {
+			return ImageSet{}, false
+		}
+		makeURL := func(sz string) string {
+			cp := *u
+			cp.Scheme = scheme
+			cp.Path = m[1] + sz + "/" + m[2]
+			return cp.String()
+		}
+		return ImageSet{
+			Small:  makeURL("240"),
+			Medium: makeURL("500"),
+			Large:  makeURL("0"),
+		}, true
+
+	case strings.HasSuffix(host, ".mzstatic.com"):
+		m := mzStaticRE.FindStringSubmatch(u.Path)
+		if m == nil {
+			return ImageSet{}, false
+		}
+		makeURL := func(sz string) string {
+			cp := *u
+			cp.Scheme = scheme
+			cp.Path = m[1] + sz + "x" + sz + m[2]
+			return cp.String()
+		}
+		return ImageSet{
+			Small:  makeURL("256"),
+			Medium: makeURL("512"),
+			Large:  makeURL("1500"),
+		}, true
+	}
+	return ImageSet{}, false
 }
 
 // ImageAt is the URL to load of the image at url for showing it px pixels
 // wide: the smallest size that is enough, url itself when it has no sizes.
-func ImageAt(url string, px int) string {
-	if set, known := SizesOf(url); known {
-		return set.Pick(px, url)
+func ImageAt(rawURL string, px int) string {
+	if set, known := SizesOf(rawURL); known {
+		return set.Pick(px, rawURL)
 	}
-	return url
+	return rawURL
 }
 
 // KnowImages remembers the sizes of the images in what was read from disk:

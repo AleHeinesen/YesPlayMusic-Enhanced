@@ -49,9 +49,10 @@ type key struct {
 
 type picture struct {
 	key
-	bitmap *ui.Signal[*ui.Bitmap]
-	users  int
-	unhold func()
+	fallback string // original canonical URL if resolved high-res variant fails
+	bitmap   *ui.Signal[*ui.Bitmap]
+	users    int
+	unhold   func()
 }
 
 // New returns an Artwork of the pictures that load reads, which it calls in the
@@ -67,11 +68,12 @@ func (a *Artwork) Covered() bool { return a.Cover != nil && ui.Untrack(a.Cover) 
 // pixels, from the smallest size its source has that is enough. It is nil until it is loaded, or for good if that fails. The caller
 // calls release once it no longer shows it.
 func (a *Artwork) Use(path string, side int) (bitmap ui.Reader[*ui.Bitmap], release func()) {
+	orig := path
 	path = model.ImageAt(path, side)
 	k := key{path, side}
 	p := a.pictures[k]
 	if p == nil {
-		p = &picture{key: k, bitmap: ui.NewSignal[*ui.Bitmap](nil)}
+		p = &picture{key: k, fallback: orig, bitmap: ui.NewSignal[*ui.Bitmap](nil)}
 		a.pictures[k] = p
 		a.enqueue(p)
 	}
@@ -147,6 +149,9 @@ func (a *Artwork) work() {
 		a.mu.Unlock()
 
 		img, err := a.load(p.path, p.side)
+		if err != nil && p.fallback != "" && p.fallback != p.path {
+			img, err = a.load(p.fallback, p.side)
+		}
 		if err != nil {
 			log.Printf("artwork: %s: %v", p.path, err)
 			continue
