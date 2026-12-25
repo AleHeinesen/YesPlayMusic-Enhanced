@@ -675,6 +675,7 @@
   "albumIntro": "Tentang Album",
   "artistIntro": "Tentang Artis",
   "introUnavailable": "Deskripsi tidak tersedia",
+  "actionLocateCurrent": "Temukan lagu saat ini",
   "settingsCoverStyle": "Sampul Sedang Diputar",
   "coverStyleTilt": "Miring Klasik",
   "coverStyleFull": "Penuh"

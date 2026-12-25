@@ -92,6 +92,7 @@ type Pages struct {
 	stations      map[string]*ui.Signal[[]*model.Track] // see stationSongs
 	albumFeeds    map[[3]string]*albumCommentFeed
 	albumFeedKeys [][3]string
+	autoLocated   map[string]string
 }
 
 // New returns the pages, each at its top.
@@ -101,7 +102,7 @@ func New(app App) *Pages {
 	if app.LoadSearches != nil {
 		recent, hits = app.LoadSearches()
 	}
-	p := &Pages{App: app, scrolls: newScrolls(256), saved: likes.New(), tabs: map[string]int{},
+	p := &Pages{App: app, scrolls: newScrolls(256), saved: likes.New(), tabs: map[string]int{}, autoLocated: map[string]string{},
 		settingsTab: ui.NewSignal(tabGeneral), officialTab: ui.NewSignal(false), pd: newPluginDialogs(), search: newSearch(recent, hits), discover: map[string]discovering{}, layouts: map[string][]string{},
 		newList: makeNewList(), asks: newPlaylistAsks(), marks: newMarks(), stations: map[string]*ui.Signal[[]*model.Track]{},
 		links: links.Links{Navigation: app.Navigation, Content: app.Content}}

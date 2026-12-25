@@ -19,15 +19,29 @@ import (
 
 // songList is the list of songs with the timeline beside it.
 type songList struct {
-	timeline *ui.Memo[*songTimeline]
-	playback *playback.Playback
-	artwork  *artwork.Artwork
-	scroll   *ui.ScrollState
-	play     func(index int)
-	links    links.Links
-	liked    func(t *model.Track) bool
-	like     func(t *model.Track)
-	menu     func(row ui.Element, t *model.Track) (held func() bool) // gives a row its menu
+	pages     *Pages
+	scrollKey string
+	timeline  *ui.Memo[*songTimeline]
+	playback  *playback.Playback
+	artwork   *artwork.Artwork
+	scroll    *ui.ScrollState
+	play      func(index int)
+	links     links.Links
+	liked     func(t *model.Track) bool
+	like      func(t *model.Track)
+	menu      func(row ui.Element, t *model.Track) (held func() bool) // gives a row its menu
+}
+
+func findSongRowIndex(rows []songRow, key string) int {
+	if key == "" {
+		return -1
+	}
+	for i, r := range rows {
+		if r.track != nil && r.track.Key() == key {
+			return i
+		}
+	}
+	return -1
 }
 
 func (l songList) view() {
@@ -37,10 +51,17 @@ func (l songList) view() {
 		}
 		return ""
 	})))
+	autoIdx := -1
+	if o := l.playback.Origin().Peek(); o.Kind == model.FromLibrary && o.Name == "" {
+		if cur := l.playback.Current().Peek(); cur != nil {
+			if idx := findSongRowIndex(ui.Untrack(l.timeline.Get).rows, cur.Key()); idx >= 0 && l.pages.shouldAutoLocate(l.scrollKey, cur.Key()) {
+				autoIdx = idx
+			}
+		}
+	}
 	// Only the rows that the page opens with come in one after the other.
 	// Those that scrolling makes are there at once.
-	opening := ui.Untrack(l.scroll.Y) <= 0
-	ui.Current().Post(func() { opening = false })
+	opening := ui.Untrack(l.scroll.Y) <= 0 && autoIdx < 0
 
 	ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 		// The room for the last song to come clear of the player bar is a
@@ -66,8 +87,26 @@ func (l songList) view() {
 		list.Style(
 			s.Size(s.Fill), s.PaddingTop(songsTop), s.PaddingLeft(32), s.PaddingRight(122),
 		)
+		ui.Current().Post(func() {
+			opening = false
+			if autoIdx >= 0 {
+				list.ScrollTo(autoIdx, s.Center)
+			}
+		})
 		edgeFade(l.scroll)
 		yearScrubber(l.timeline, l.scroll)
+		currentIdx := func() int {
+			cur := l.playback.Current().Get()
+			if cur == nil {
+				return -1
+			}
+			return findSongRowIndex(l.timeline.Get().rows, cur.Key())
+		}
+		locateCurrentButton(func() bool { return currentIdx() >= 0 }, 116, barInset+20, func() {
+			if idx := ui.Untrack(currentIdx); idx >= 0 {
+				list.ScrollTo(idx, s.Center, locateScrollAnim)
+			}
+		})
 	})
 }
 

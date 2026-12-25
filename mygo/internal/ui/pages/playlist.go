@@ -372,14 +372,53 @@ func (pp *playlistPage) tracks() {
 	})
 }
 
-func (pp *playlistPage) trackList(shown *ui.Memo[[]playlistEntry], reorder bool) {
+func (pp *playlistPage) scrollKey() string {
 	dir := "asc"
 	if ui.Untrack(pp.descending.Get) {
 		dir = "desc"
 	}
-	scroll := pp.scrolls.at("detail/playlist/" + pp.source + "/" + pp.id + "/sort/" + strconv.Itoa(ui.Untrack(pp.order.Get)) + "/" + dir)
-	opening := ui.Untrack(scroll.Y) <= 0
-	ui.Current().Post(func() { opening = false })
+	return "detail/playlist/" + pp.source + "/" + pp.id + "/sort/" + strconv.Itoa(ui.Untrack(pp.order.Get)) + "/" + dir
+}
+
+func (pp *playlistPage) isPlayingOrigin() bool {
+	o := pp.Playback.Origin().Peek()
+	wantKind := model.FromPlaylist
+	if pp.folder {
+		wantKind = model.FromFolder
+	}
+	if o.Kind != wantKind {
+		return false
+	}
+	if o.ID != "" {
+		return o.ID == pp.id && (o.Source == "" || o.Source == pp.source)
+	}
+	return o.Name != "" && o.Name == ui.Untrack(pp.info).Name
+}
+
+func findPlaylistEntryIndex(entries []playlistEntry, key string) int {
+	if key == "" {
+		return -1
+	}
+	for i, e := range entries {
+		if e.row.Track != nil && e.row.Track.Key() == key {
+			return i
+		}
+	}
+	return -1
+}
+
+func (pp *playlistPage) trackList(shown *ui.Memo[[]playlistEntry], reorder bool) {
+	sKey := pp.scrollKey()
+	scroll := pp.scrolls.at(sKey)
+	autoIdx := -1
+	if pp.isPlayingOrigin() {
+		if cur := pp.Playback.Current().Peek(); cur != nil {
+			if idx := findPlaylistEntryIndex(ui.Untrack(shown.Get), cur.Key()); idx >= 0 && pp.shouldAutoLocate(sKey, cur.Key()) {
+				autoIdx = idx
+			}
+		}
+	}
+	opening := ui.Untrack(scroll.Y) <= 0 && autoIdx < 0
 	// The rows end with room under them, in which they scroll, as the padding
 	// of Flutter's list: a list makes rows only within its own padding.
 	tail := playlistEntry{place: -1}
@@ -418,7 +457,25 @@ func (pp *playlistPage) trackList(shown *ui.Memo[[]playlistEntry], reorder bool)
 	}
 	list.TrackScroll(scroll).Scrollbars(false)
 	list.Style(s.Size(s.Fill), s.PaddingTop(11))
+	ui.Current().Post(func() {
+		opening = false
+		if autoIdx >= 0 {
+			list.ScrollTo(autoIdx, s.Center)
+		}
+	})
 	trackFade(scroll)
+	currentIdx := func() int {
+		cur := pp.Playback.Current().Get()
+		if cur == nil {
+			return -1
+		}
+		return findPlaylistEntryIndex(shown.Get(), cur.Key())
+	}
+	locateCurrentButton(func() bool { return currentIdx() >= 0 }, 16, barInset+20, func() {
+		if idx := ui.Untrack(currentIdx); idx >= 0 {
+			list.ScrollTo(idx, s.Center, locateScrollAnim)
+		}
+	})
 }
 
 // play plays the playlist from a song, or pauses or goes on with it.
@@ -430,6 +487,7 @@ func (pp *playlistPage) play(e playlistEntry) {
 		pp.Playback.Toggle()
 		return
 	}
+	pp.markAutoLocated(pp.scrollKey(), e.row.Track.Key())
 	pp.Playback.Play(pp.songs(), e.place)
 }
 

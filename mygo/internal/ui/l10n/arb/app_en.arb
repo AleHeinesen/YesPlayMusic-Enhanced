@@ -675,6 +675,7 @@
   "albumIntro": "About the Album",
   "artistIntro": "About the Artist",
   "introUnavailable": "No description available",
+  "actionLocateCurrent": "Locate current song",
   "settingsCoverStyle": "Now Playing cover",
   "coverStyleTilt": "Classic Tilt",
   "coverStyleFull": "Full Cover"

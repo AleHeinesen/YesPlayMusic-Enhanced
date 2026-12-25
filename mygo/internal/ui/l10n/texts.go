@@ -17,6 +17,7 @@ func ActionExpand() string                    { return t("actionExpand") }
 func AlbumIntro() string                      { return t("albumIntro") }
 func ArtistIntro() string                     { return t("artistIntro") }
 func IntroUnavailable() string                { return t("introUnavailable") }
+func ActionLocateCurrent() string             { return t("actionLocateCurrent") }
 func SettingsCoverStyle() string              { return t("settingsCoverStyle") }
 func CoverStyleTilt() string                  { return t("coverStyleTilt") }
 func CoverStyleFull() string                  { return t("coverStyleFull") }

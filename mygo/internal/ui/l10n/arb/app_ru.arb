@@ -675,6 +675,7 @@
   "albumIntro": "Об альбоме",
   "artistIntro": "Об исполнителе",
   "introUnavailable": "Описание недоступно",
+  "actionLocateCurrent": "Найти текущий трек",
   "settingsCoverStyle": "Обложка плеера",
   "coverStyleTilt": "Классический наклон",
   "coverStyleFull": "Полностью"

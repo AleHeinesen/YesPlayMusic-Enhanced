@@ -675,6 +675,7 @@
   "albumIntro": "Giới thiệu album",
   "artistIntro": "Giới thiệu nghệ sĩ",
   "introUnavailable": "Không có mô tả",
+  "actionLocateCurrent": "Định vị bài hát đang phát",
   "settingsCoverStyle": "Ảnh bìa đang phát",
   "coverStyleTilt": "Nghiêng cổ điển",
   "coverStyleFull": "Hiển thị đầy đủ"

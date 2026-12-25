@@ -675,6 +675,7 @@
   "albumIntro": "O albumie",
   "artistIntro": "O wykonawcy",
   "introUnavailable": "Brak dostępnego opisu",
+  "actionLocateCurrent": "Znajdź bieżący utwór",
   "settingsCoverStyle": "Okładka odtwarzania",
   "coverStyleTilt": "Klasycznie pochylona",
   "coverStyleFull": "Pełna"

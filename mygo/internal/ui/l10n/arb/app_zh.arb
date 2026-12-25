@@ -2215,6 +2215,10 @@
   "@introUnavailable": {
     "description": "Placeholder text shown when an album or artist description is unavailable on the selected platform"
   },
+  "actionLocateCurrent": "定位当前播放歌曲",
+  "@actionLocateCurrent": {
+    "description": "Tooltip and accessible label for the floating button that scrolls to the currently playing track"
+  },
   "settingsCoverStyle": "播放页封面",
   "@settingsCoverStyle": {
     "description": "Setting label for the Now Playing album cover presentation style"

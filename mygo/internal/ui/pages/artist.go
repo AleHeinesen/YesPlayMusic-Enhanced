@@ -40,12 +40,45 @@ func (p *Pages) artist(id string) {
 
 func (p *Pages) artistView(id string, work library.ArtistWork, similar []*model.Artist) {
 	a := work.Artist
-	scroll := p.scrolls.at("detail/artist/" + a.Source + "/" + id + "/page")
+	scrollKey := "detail/artist/" + a.Source + "/" + id + "/page"
+	scroll := p.scrolls.at(scrollKey)
 	sticky := ui.NewMemo(func() bool { return scroll.Y() > stickyAfter })
 	hot := playback.Songs{Tracks: work.Songs, Origin: model.Origin{Kind: model.FromLibrary, Name: l10n.HotTracksOf(a.Name)}}
 	play := func() {
 		if len(hot.Tracks) > 0 {
+			p.markAutoLocated(scrollKey, hot.Tracks[0].Key())
 			p.Playback.PlayInOrder(hot)
+		}
+	}
+	allHot := ui.NewSignal(false)
+	hotRows := map[int]ui.Element{}
+	scrollToHot := func(idx int, animated bool) {
+		doScroll := func() {
+			if el, ok := hotRows[idx]; ok {
+				opts := ui.ScrollIntoViewOptions{Align: s.Center}
+				if animated {
+					anim := locateScrollAnim
+					opts.Animation = &anim
+				}
+				el.ScrollIntoView(opts)
+			}
+		}
+		if idx >= hotShown && !allHot.Peek() {
+			allHot.Set(true)
+			ui.Current().Post(doScroll)
+			return
+		}
+		doScroll()
+	}
+	if cur := p.Playback.Current().Peek(); cur != nil {
+		if idx := findTrackIndex(work.Songs, cur.Key()); idx >= 0 {
+			o := p.Playback.Origin().Peek()
+			if o.Kind == model.FromLibrary && (o.Name == l10n.HotTracksOf(a.Name) || o.Name == a.Name) && p.shouldAutoLocate(scrollKey, cur.Key()) {
+				if idx >= hotShown {
+					allHot.Set(true)
+				}
+				ui.Current().Post(func() { scrollToHot(idx, false) })
+			}
 		}
 	}
 
@@ -73,7 +106,7 @@ func (p *Pages) artistView(id string, work library.ArtistWork, similar []*model.
 				}
 				if len(work.Albums) > 0 || len(work.Songs) > 0 {
 					top := ui.Row().Style(s.MarginTop(48), s.Align(s.Start))
-					top.Children(func() { p.artistTop(work, hot) })
+					top.Children(func() { p.artistTop(work, hot, scrollKey, allHot, hotRows) })
 					widget.ComeIn(top, 60*time.Millisecond)
 				}
 				if len(work.Albums) > 0 {
@@ -86,6 +119,18 @@ func (p *Pages) artistView(id string, work library.ArtistWork, similar []*model.
 		})
 		edgeFade(scroll)
 		p.artistSticky(a, sticky, play)
+		currentIdx := func() int {
+			cur := p.Playback.Current().Get()
+			if cur == nil {
+				return -1
+			}
+			return findTrackIndex(work.Songs, cur.Key())
+		}
+		locateCurrentButton(func() bool { return currentIdx() >= 0 }, 40, barInset+20, func() {
+			if idx := ui.Untrack(currentIdx); idx >= 0 {
+				scrollToHot(idx, true)
+			}
+		})
 	})
 }
 
@@ -127,7 +172,7 @@ func (p *Pages) artistSticky(a *model.Artist, sticky *ui.Memo[bool], play func()
 }
 
 // artistTop is the latest release beside the songs of the artist.
-func (p *Pages) artistTop(work library.ArtistWork, hot playback.Songs) {
+func (p *Pages) artistTop(work library.ArtistWork, hot playback.Songs, scrollKey string, all *ui.Signal[bool], hotRows map[int]ui.Element) {
 	if len(work.Albums) > 0 {
 		ui.Column().Style(s.Width(400), s.NoShrink(true), s.MarginRight(56)).Children(func() {
 			sectionTitle(l10n.ArtistLatest(), "", nil)
@@ -137,7 +182,6 @@ func (p *Pages) artistTop(work library.ArtistWork, hot playback.Songs) {
 	if len(hot.Tracks) == 0 {
 		return
 	}
-	all := ui.NewSignal(false)
 	ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
 		var toggle func()
 		if len(hot.Tracks) > hotShown {
@@ -165,7 +209,9 @@ func (p *Pages) artistTop(work library.ArtistWork, hot playback.Songs) {
 				}
 				return out
 			}
-			ui.For(rows, func(r row) int { return r.i }, func(r row) { p.hotRow(hot, r.t, r.i) })
+			ui.For(rows, func(r row) int { return r.i }, func(r row) {
+				hotRows[r.i] = p.hotRow(hot, r.t, r.i, scrollKey)
+			})
 		})
 	})
 }
@@ -274,7 +320,7 @@ func (p *Pages) latestCard(a *model.Album) {
 }
 
 // hotRow is a song of the artist, its number large.
-func (p *Pages) hotRow(hot playback.Songs, t *model.Track, i int) {
+func (p *Pages) hotRow(hot playback.Songs, t *model.Track, i int, scrollKey string) ui.Element {
 	current := func() bool {
 		c := p.Playback.Current().Get()
 		return c != nil && c.Key() == t.Key()
@@ -285,6 +331,7 @@ func (p *Pages) hotRow(hot playback.Songs, t *model.Track, i int) {
 			p.Playback.Toggle()
 			return
 		}
+		p.markAutoLocated(scrollKey, t.Key())
 		p.Playback.Play(hot, i)
 	}
 	liked := func() bool { return p.Likes.Has(t.Key()) }
@@ -330,6 +377,7 @@ func (p *Pages) hotRow(hot playback.Songs, t *model.Track, i int) {
 		ui.Text(songLength(t)).Style(theme.Text(13, 600, theme.Body), theme.Digits, s.TextColor(theme.Faint), s.MarginLeft(14))
 	})
 	p.contextMenu(row, func() menu { return p.trackMenu(t) })
+	return row
 }
 
 // discGroup is a tab of an artist's discs: albums, or singles and EPs.
