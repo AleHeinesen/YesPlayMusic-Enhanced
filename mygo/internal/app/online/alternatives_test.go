@@ -995,3 +995,82 @@ export function stream({ id, quality }) { return { url: "https://ne.test/" + id,
 		t.Fatalf("Top-3 playable fallback = (%q, %q, %q, %v), want (netease, good_alb, hires, true)", src, id, q, ok)
 	}
 }
+
+func TestSelectBestQualityPrefersNonApproximateOverHigherApproximate(t *testing.T) {
+	// Non-approximate lossless must beat approximate hires.
+	best, ok := SelectBestQuality([]QualityCandidate{
+		{Source: "kugou-lite", TrackID: "kg1", Option: model.QualityOption{ID: "lossless", Size: 20_000_000}, Approximate: false},
+		{Source: "netease", TrackID: "ne_approx", Option: model.QualityOption{ID: "hires", Size: 60_000_000}, Approximate: true},
+	}, "kugou-lite")
+	if !ok || best.Source != "kugou-lite" || best.Option.ID != "lossless" {
+		t.Fatalf("SelectBestQuality = %+v (ok=%v), want non-approximate kugou-lite lossless", best, ok)
+	}
+
+	// Only when no non-approximate source has a playable option should an approximate match win.
+	best, ok = SelectBestQuality([]QualityCandidate{
+		{Source: "kugou-lite", TrackID: "kg1", Option: model.QualityOption{ID: "lossless", Unavailable: true}, Approximate: false},
+		{Source: "netease", TrackID: "ne_approx", Option: model.QualityOption{ID: "hires", Size: 60_000_000}, Approximate: true},
+	}, "kugou-lite")
+	if !ok || best.Source != "netease" || best.Option.ID != "hires" {
+		t.Fatalf("SelectBestQuality fallback = %+v (ok=%v), want approximate netease hires", best, ok)
+	}
+}
+
+func TestResolveBestTargetPrefersExactSourceOverApproximateHigherTier(t *testing.T) {
+	makePlugin := func(id, name, js string) *plugin.Source {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), id)
+		_ = os.MkdirAll(dir, 0o755)
+		manifest := `{"id":"` + id + `","name":"` + name + `","version":"1.0.0","main":"index.js"}`
+		if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "index.js"), []byte(js), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s, err := plugin.StartSource(dir, plugin.SourceOptions{DataRoot: t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		return s
+	}
+	kg := makePlugin("kugou-lite", "酷狗音乐 Lite", `
+export function qualities({ id }) {
+  return [{ id: "lossless", size: 20000000, available: true }];
+}
+export function stream({ id, quality }) { return { url: "https://kg.test/" + id, type: "flac", quality }; }
+`)
+	// NetEase returns only a Tier 1 approximate match (same title + duration, different artist & album) with Hi-Res.
+	ne := makePlugin("netease", "网易云音乐", `
+export function search({ query, kind }) {
+  return {
+    tracks: [
+      { id: "approx_hi", name: "红茶", artists: [{ name: "完全不同的歌手" }], album: { name: "其他翻唱辑" }, duration: 195000 },
+    ],
+  };
+}
+export function qualities({ id }) {
+  return [{ id: "hires", size: 55000000, available: true }];
+}
+export function stream({ id, quality }) { return { url: "https://ne.test/" + id, type: "flac", quality }; }
+`)
+	pluginsMap := map[string]*plugin.Source{"kugou-lite": kg, "netease": ne}
+	c := &Content{
+		Data:     &Data{Dir: t.TempDir()},
+		Plugin:   func(id string) *plugin.Source { return pluginsMap[id] },
+		Sources:  func() []*plugin.Source { return []*plugin.Source{kg, ne} },
+		Chosen:   func() string { return "kugou-lite" },
+		AutoBest: func() bool { return true },
+		Post:     func(f func()) { f() },
+	}
+	tr := &model.Track{Source: "kugou-lite", ID: "kg1", Title: "红茶", Artists: []model.ArtistRef{{Name: "葛雨晴"}}, Album: model.AlbumRef{Name: "红茶"}, Duration: 195 * time.Second}
+	src, id, q, ok := c.ResolveBestTarget(tr)
+	if !ok || src != "kugou-lite" || id != "kg1" || q != "lossless" {
+		t.Fatalf("ResolveBestTarget = (%q, %q, %q, %v), want exact (kugou-lite, kg1, lossless, true)", src, id, q, ok)
+	}
+	// Verify PeekBestTarget is populated by ResolveBestTarget.
+	if pSrc, pID, pQ, pOK := c.PeekBestTarget(tr); !pOK || pSrc != "kugou-lite" || pID != "kg1" || pQ != "lossless" {
+		t.Fatalf("PeekBestTarget = (%q, %q, %q, %v), want cached (kugou-lite, kg1, lossless, true)", pSrc, pID, pQ, pOK)
+	}
+}
