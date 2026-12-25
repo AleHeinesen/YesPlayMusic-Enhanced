@@ -131,11 +131,11 @@ func (cp *CoverPreview) OpenReader() ui.Reader[bool] { return cp.open }
 // View mounts the cover preview lightbox over the window.
 func (cp *CoverPreview) View(art *artwork.Artwork, save func(cover, title string, done func(savedPath string, err error)), notify func(string)) {
 	ui.DialogBase(cp.open, func(backdrop, panel ui.Element) {
-		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.82)))
+		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.88)))
 		winSize := ui.Current().Size()
 		side := func() float32 {
 			sz := winSize.Get()
-			return min(max(min(sz.Width-96, sz.Height-176), 240), 720)
+			return min(max(min(sz.Width-120, sz.Height-196), 240), 680)
 		}
 		panel.Label(l10n.CoverPreview()).Focusable().FocusRing(false).AutoFocus().Style(
 			s.Align(s.Center), s.Padding(0),
@@ -153,22 +153,49 @@ func (cp *CoverPreview) View(art *artwork.Artwork, save func(cover, title string
 				ui.OnCleanup(release)
 			}
 
-			ui.Box().Style(
-				s.Size(side), s.Radius(20), s.Background(theme.Raised), s.Overflow(s.Clip),
-				s.Shadow(deepShadow, nearShadow),
-			).Children(func() {
-				ui.Image(func() ui.ImageSource {
-					if bitmap != nil {
-						if b := bitmap.Get(); b != nil {
-							return b
+			// Cover container with a crisp, high-contrast close button anchored
+			// cleanly at the top-right corner instead of competing with the
+			// bottom action bar or underlying player controls.
+			ui.Box().Style(s.Size(side)).Children(func() {
+				ui.Box().Style(
+					s.Size(s.Fill), s.Radius(20), s.Background(theme.Raised), s.Overflow(s.Clip),
+					s.Shadow(deepShadow, nearShadow),
+				).Children(func() {
+					ui.Image(func() ui.ImageSource {
+						if bitmap != nil {
+							if b := bitmap.Get(); b != nil {
+								return b
+							}
 						}
-					}
-					return nil
-				}).Fit(ui.Contain).Style(s.Size(s.Fill), s.Radius(20))
+						return nil
+					}).Fit(ui.Contain).Style(s.Size(s.Fill), s.Radius(20))
+				})
+
+				ui.ButtonBase().Label(l10n.ActionClose()).OnClick(cp.Close).Style(
+					s.Position(s.Absolute), s.Top(-14), s.Right(-14),
+					s.Size(38), s.Radius(19), s.Align(s.Center), s.Justify(s.Center),
+					s.Background(s.Hex("#242429")), s.Hover(s.Background(s.Hex("#323238"))),
+					s.Shadow(
+						s.BoxShadow{Spread: 1, Inset: true, Color: s.RGBA(255, 255, 255, 0.16)},
+						s.BoxShadow{Y: 6, Blur: 18, Color: s.RGBA(0, 0, 0, 0.65)},
+					),
+					theme.FadeColors,
+				).Children(func() {
+					Icon("close", 16, theme.White)
+				})
 			})
 
+			// Solid dark frosted pill bar keeps metadata and the Save button
+			// completely legible regardless of what lies beneath the backdrop.
 			ui.Row().Style(
-				s.MarginTop(20), s.MaxWidth(side), s.Gap(12), s.Align(s.Center), s.Justify(s.Center),
+				s.MarginTop(18), s.MaxWidth(side), s.Height(48),
+				s.Padding(0, 6, 0, 18), s.Gap(14), s.Radius(24),
+				s.Align(s.Center), s.Justify(s.Center),
+				s.Background(s.Hex("#1A1A1E")),
+				s.Shadow(
+					s.BoxShadow{Spread: 1, Inset: true, Color: s.RGBA(255, 255, 255, 0.10)},
+					s.BoxShadow{Y: 10, Blur: 28, Color: s.RGBA(0, 0, 0, 0.55)},
+				),
 			).Children(func() {
 				ui.Dynamic(func() {
 					var info string
@@ -193,7 +220,7 @@ func (cp *CoverPreview) View(art *artwork.Artwork, save func(cover, title string
 					}
 					ui.Text(label).Style(
 						s.Shrink(1), s.MinWidth(0),
-						theme.Text(13, 600, theme.Body), theme.Digits, s.TextColor(s.RGBA(255, 255, 255, 0.72)),
+						theme.Text(13, 600, theme.Body), theme.Digits, s.TextColor(s.RGBA(255, 255, 255, 0.82)),
 					)
 				})
 
@@ -221,7 +248,7 @@ func (cp *CoverPreview) View(art *artwork.Artwork, save func(cover, title string
 							}
 						})
 					}).Style(
-						s.Height(40), s.PaddingX(18), s.Radius(20), s.Gap(8), s.Align(s.Center), s.NoShrink(true),
+						s.Height(36), s.PaddingX(16), s.Radius(18), s.Gap(7), s.Align(s.Center), s.NoShrink(true),
 						s.Background(theme.White), s.Hover(s.Background(s.RGBA(255, 255, 255, 0.9))),
 						s.Disabled(s.Opacity(0.5)), theme.FadeColors,
 					).Children(func() {
@@ -234,14 +261,6 @@ func (cp *CoverPreview) View(art *artwork.Artwork, save func(cover, title string
 						}).Style(theme.Text(13, 700, theme.Semi), s.TextColor(theme.Ground))
 					})
 				}
-
-				ui.ButtonBase().Label(l10n.ActionClose()).OnClick(cp.Close).Style(
-					s.Size(40), s.Radius(20), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
-					s.Background(s.RGBA(255, 255, 255, 0.14)), s.Hover(s.Background(s.RGBA(255, 255, 255, 0.24))),
-					theme.FadeColors,
-				).Children(func() {
-					Icon("close", 16, theme.White)
-				})
 			})
 		})
 	})

@@ -232,6 +232,23 @@ func (p *Playback) CycleRepeat() {
 	p.savePlace()
 }
 
+// SetPlayMode atomically selects a shuffle and repeat combination.
+func (p *Playback) SetPlayMode(shuffle bool, repeat Repeat) {
+	p.repeat.Set(repeat)
+	if p.shuffle.Peek() != shuffle {
+		p.shuffle.Set(shuffle)
+		p.edit(func() {
+			if shuffle {
+				p.queue.shuffle()
+			} else {
+				p.queue.unshuffle()
+			}
+		})
+	}
+	p.arm()
+	p.savePlace()
+}
+
 // edit changes the queue around the current song, which plays on.
 func (p *Playback) edit(change func()) {
 	wasEmpty := p.queue.empty()

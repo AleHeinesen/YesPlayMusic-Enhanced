@@ -25,6 +25,12 @@ type ProgressLook struct {
 	// Chorus optionally supplies the current song's chorus/highlight ranges to
 	// mark along the timeline.
 	Chorus func() []model.ChorusSegment
+	// ChorusUnplayed and ChorusPlayed tint the chorus mini-waveform bars over
+	// unplayed and played portions of the bar (plus their hover intensities).
+	ChorusUnplayed      s.Color
+	ChorusUnplayedHover s.Color
+	ChorusPlayed        s.Color
+	ChorusPlayedHover   s.Color
 	// Over paints over the parts, which meet at x.
 	Over func(p *ui.Painter, r ui.Rect, x float32)
 	// Moved is called as the pointer moves over the bar or drags it.
@@ -181,28 +187,115 @@ func (b *Progress) draw(p *ui.Painter, r ui.Rect) {
 			p.Fill(ui.Rect{X: r.X + pointer - 1, Y: r.Y, W: 2, H: r.H}, b.look.Pointer, 0)
 		}
 		if dur > 0 {
-			for _, seg := range b.chorusSegments() {
-				if seg.Start <= 0 || seg.Start >= dur {
-					continue
-				}
-				sx := r.W * float32(fractionOf(seg.Start, dur))
-				if seg.End > seg.Start {
-					ex := r.W * float32(fractionOf(min(seg.End, dur), dur))
-					if ex-sx >= 2 {
-						p.Fill(ui.Rect{X: r.X + sx, Y: r.Y + r.H - 4, W: ex - sx, H: 3}, theme.Accent.Alpha(0.6), 1.5)
-					}
-				}
-				dot := float32(5)
-				if pointer >= 0 && float32(math.Abs(float64(pointer-sx))) <= chorusSnapPixels {
-					dot = 7
-				}
-				p.Fill(ui.Rect{X: r.X + sx - dot/2, Y: r.Y + r.H - 2.5 - dot/2, W: dot, H: dot}, theme.Accent, dot/2)
-			}
+			b.drawChorusWaveform(p, r, dur, played, pointer)
 		}
 		if b.look.Over != nil {
 			b.look.Over(p, r, r.X+played)
 		}
 	})
+}
+
+func (b *Progress) chorusColors(hovered bool) (unplayed, played s.Color) {
+	unplayed = b.look.ChorusUnplayed
+	if unplayed == (s.Color{}) {
+		unplayed = s.RGBA(255, 255, 255, 0.34)
+	}
+	played = b.look.ChorusPlayed
+	if played == (s.Color{}) {
+		played = s.RGBA(255, 255, 255, 0.44)
+	}
+	if hovered {
+		if b.look.ChorusUnplayedHover != (s.Color{}) {
+			unplayed = b.look.ChorusUnplayedHover
+		} else {
+			unplayed = s.RGBA(255, 255, 255, 0.85)
+		}
+		if b.look.ChorusPlayedHover != (s.Color{}) {
+			played = b.look.ChorusPlayedHover
+		} else {
+			played = s.RGBA(255, 255, 255, 0.90)
+		}
+	}
+	return unplayed, played
+}
+
+// drawChorusWaveform paints a minimal, adaptive-contrast micro-waveform along
+// the bottom inset of each chorus segment. Bars gently taper at both ends and
+// lift slightly on hover, splitting seamlessly between played and unplayed
+// colors at the playhead edge.
+func (b *Progress) drawChorusWaveform(p *ui.Painter, r ui.Rect, dur time.Duration, played, pointer float32) {
+	const (
+		bottomPad = float32(7)
+		barW      = float32(2)
+		step      = float32(4.5)
+	)
+	baseY := r.Y + r.H - bottomPad
+	for _, seg := range b.chorusSegments() {
+		if seg.Start <= 0 || seg.Start >= dur {
+			continue
+		}
+		sx := r.W * float32(fractionOf(seg.Start, dur))
+		ex := sx
+		if seg.End > seg.Start {
+			ex = r.W * float32(fractionOf(min(seg.End, dur), dur))
+		}
+		hovered := false
+		if pointer >= 0 {
+			if ex > sx {
+				hovered = pointer >= sx-chorusSnapPixels && pointer <= ex+chorusSnapPixels
+			} else {
+				hovered = float32(math.Abs(float64(pointer-sx))) <= chorusSnapPixels
+			}
+		}
+		unplayedCol, playedCol := b.chorusColors(hovered)
+
+		minH, maxH := float32(3.0), float32(8.5)
+		if hovered {
+			minH, maxH = 4.0, 11.0
+		}
+
+		type bar struct{ x, h float32 }
+		var bars []bar
+		span := ex - sx
+		if span < step*2 {
+			// Start-only or very short marker: render a compact 3-bar pulse.
+			pulse := [3]float32{0.55, 1.0, 0.55}
+			for i, k := range pulse {
+				bx := r.X + sx + float32(i-1)*step - barW/2
+				bh := minH + (maxH-minH)*k
+				bars = append(bars, bar{x: bx, h: bh})
+			}
+		} else {
+			count := int(span/step) + 1
+			if count < 3 {
+				count = 3
+			}
+			actualStep := span / float32(count-1)
+			for i := range count {
+				u := float32(i) / float32(count-1)
+				// Smooth bell envelope tapering neatly at the chorus edges,
+				// layered with a subtle organic rhythmic ripple.
+				env := math.Pow(math.Sin(float64(u)*math.Pi), 0.6)
+				ripple := 0.66 + 0.34*math.Abs(math.Sin(float64(i)*1.18+0.65))
+				bh := minH + (maxH-minH)*float32(env*ripple)
+				bx := r.X + sx + float32(i)*actualStep - barW/2
+				bars = append(bars, bar{x: bx, h: bh})
+			}
+		}
+
+		paintBars := func(col s.Color) {
+			for _, br := range bars {
+				p.Fill(ui.Rect{X: br.x, Y: baseY - br.h, W: barW, H: br.h}, col, barW/2)
+			}
+		}
+		splitX := r.X + played
+		if splitX > r.X {
+			p.Clip(ui.Rect{X: r.X, Y: r.Y, W: splitX - r.X, H: r.H}, 0, func() { paintBars(playedCol) })
+		}
+		if splitX < r.X+r.W {
+			p.Clip(ui.Rect{X: splitX, Y: r.Y, W: r.X + r.W - splitX, H: r.H}, 0, func() { paintBars(unplayedCol) })
+		}
+	}
 }
 
 // tip tells the time under the pointer, over the bar.

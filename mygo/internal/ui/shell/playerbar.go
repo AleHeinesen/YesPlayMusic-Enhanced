@@ -92,9 +92,8 @@ func playerBar(app App, menu songMenu, quality *QualityController, chorus func()
 				ui.Show(func() bool { return !empty() }, func() {
 					nowSegment(app, menu)
 					progressSegment(pb, app.Lyrics, app.Settings, chorus)
-					shuffleSegment(pb)
 					controlsSegment(pb)
-					repeatSegment(pb)
+					playModeSegment(pb)
 					volumeSegment(pb)
 					ui.Show(func() bool { return pb.Current().Get().FromPlugin() && quality != nil }, func() {
 						qualitySegment(quality)
@@ -178,14 +177,18 @@ func nowButton(app App, text func(of func(*model.Track) string) func() string) {
 // sung, always or only while the pointer is over it.
 func progressSegment(pb *playback.Playback, words *lyrics.Lyrics, set *settings.Live, chorus func() []model.ChorusSegment) {
 	b := widget.NewProgress(pb, widget.ProgressLook{
-		Box:       s.Of(segment, s.Width(300)),
-		Radius:    segmentRadius,
-		LineInset: 12,
-		Played:    s.RGBA(255, 255, 255, 0.18),
-		Ahead:     s.RGBA(255, 255, 255, 0.08),
-		Pointer:   theme.Ink,
-		Tip:       s.Of(s.Background(theme.Tip), s.Shadow(s.BoxShadow{Y: 6, Blur: 19.5, Color: s.RGBA(0, 0, 0, 0.4)})),
-		Chorus:    chorus,
+		Box:                 s.Of(segment, s.Width(300)),
+		Radius:              segmentRadius,
+		LineInset:           12,
+		Played:              s.RGBA(255, 255, 255, 0.18),
+		Ahead:               s.RGBA(255, 255, 255, 0.08),
+		Pointer:             theme.Ink,
+		Tip:                 s.Of(s.Background(theme.Tip), s.Shadow(s.BoxShadow{Y: 6, Blur: 19.5, Color: s.RGBA(0, 0, 0, 0.4)})),
+		Chorus:              chorus,
+		ChorusUnplayed:      s.RGBA(255, 255, 255, 0.30),
+		ChorusUnplayedHover: s.RGBA(255, 255, 255, 0.85),
+		ChorusPlayed:        s.RGBA(255, 255, 255, 0.45),
+		ChorusPlayedHover:   s.RGBA(255, 255, 255, 0.92),
 	})
 	active := ui.NewMemo(func() int { return lyrics.At(words.Lines().Get(), pb.Position().Get()).Active() })
 	line := func() string {
@@ -244,16 +247,8 @@ func controlsSegment(pb *playback.Playback) {
 	})
 }
 
-func shuffleSegment(pb *playback.Playback) {
-	widget.Segment(button, 24, pb.ToggleShuffle, func() widget.SegmentState {
-		return widget.ShuffleState(pb, theme.Accent, theme.Muted)
-	})
-}
-
-func repeatSegment(pb *playback.Playback) {
-	widget.Segment(button, 24, pb.CycleRepeat, func() widget.SegmentState {
-		return widget.RepeatState(pb, theme.Accent, theme.Muted)
-	})
+func playModeSegment(pb *playback.Playback) {
+	widget.PlayModeButton(pb, button, theme.Accent, theme.Muted)
 }
 
 func queueSegment(nav *navigation.Navigation) {
