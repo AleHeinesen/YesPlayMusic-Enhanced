@@ -53,7 +53,10 @@ type AlternativeSource struct {
 	Approximate  bool
 }
 
-const maxAltDurationDiff = 3 * time.Second
+const (
+	maxAltDurationDiff      = 4 * time.Second
+	maxExactAllDurationDiff = 8 * time.Second
+)
 
 // AutoBestTimeout caps how long ResolveBestTarget waits for other enabled
 // plugins to answer before falling back to the already-available results.
@@ -449,7 +452,7 @@ func (c *Content) rememberMatchMeta(source, trackKey string, m MatchMeta) {
 }
 
 func (c *Content) matchTrackInSource(src *plugin.Source, t *model.Track, trackKey string) (MatchMeta, bool, error) {
-	path := "alt3/" + url.PathEscape(trackKey)
+	path := "alt4/" + url.PathEscape(trackKey)
 	box, err := Get(c.Data, c.key(src.ID(), path), PolicyQualities, func() (*MatchMeta, error) {
 		best, sc, err := searchBestMatch(src, t)
 		if err != nil {
@@ -609,10 +612,11 @@ func searchBestMatch(src *plugin.Source, t *model.Track) (*model.Track, matchSco
 			queries = append(queries, q)
 		}
 	}
+	// Fast path: clean title + first artist handles single and multi-artist OSTs cleanly.
 	if len(artistNames) > 0 {
-		addQuery(title + " " + strings.Join(artistNames, " "))
-		if rawTitle != title {
-			addQuery(rawTitle + " " + strings.Join(artistNames, " "))
+		addQuery(title + " " + artistNames[0])
+		if len(artistNames) > 1 {
+			addQuery(title + " " + strings.Join(artistNames[:min(3, len(artistNames))], " "))
 		}
 	}
 	if album != "" {
@@ -656,10 +660,12 @@ func searchBestMatch(src *plugin.Source, t *model.Track) (*model.Track, matchSco
 }
 
 type matchScore struct {
-	tier     int // 3: artist overlap, 2: exact album match, 1: exact title + tight duration (<=2s)
-	albumHit bool
-	playable bool
-	diff     time.Duration
+	tier        int // 3: artist set overlap, 2: album token-set match, 1: title match + tight duration (<=2s)
+	albumHit    bool
+	playable    bool
+	artistRatio float64 // symmetric artist-set overlap ratio
+	titleSim    float64 // substantive token-set similarity
+	diff        time.Duration
 }
 
 func (a matchScore) betterThan(b matchScore) bool {
@@ -672,27 +678,31 @@ func (a matchScore) betterThan(b matchScore) bool {
 	if a.albumHit != b.albumHit {
 		return a.albumHit
 	}
+	if a.artistRatio != b.artistRatio {
+		return a.artistRatio > b.artistRatio
+	}
+	if a.titleSim != b.titleSim {
+		return a.titleSim > b.titleSim
+	}
 	return a.diff < b.diff
 }
 
 // matchTrack finds the highest-confidence equivalent of target among candidates
-// by requiring exact normalized title match and duration alignment, preferring:
-//   - Tier 3: overlapping artist (within 3s)
-//   - Tier 2: matching normalized album name when artists differ (e.g. doujin/ACG
-//     tracks crediting vocalist vs circle, within 3s)
-//   - Tier 1: exact normalized title (>=4 runes) with tight duration match (<=2s)
-//
-// Playable candidates always outrank stale search-unavailable candidates within
-// the same tier; final playability is verified via qualities().
+// using order-independent substantive token-set similarity, version-attribute
+// compatibility (inst/live/remix/cover), multi-artist set overlap, and tiered
+// duration alignment.
 func matchTrack(target *model.Track, candidates []*model.Track) *model.Track {
 	best, _ := matchTrackScored(target, candidates)
 	return best
 }
 
-// stripArtistPrefix strips a leading "<Artist> - " prefix that sources like
-// Kugou sometimes bake into track titles (e.g. "无限暖暖、FoldEcho - 亿万如此的星"),
-// only when the left side overlaps the track's credited artists.
+// stripArtistPrefix strips a leading "<Artist(s)> - " prefix that sources like
+// Kugou sometimes bake into track titles, delegating to model.CleanTrackTitle
+// with fallback overlap for partial artist lists.
 func stripArtistPrefix(title string, artists []model.ArtistRef) string {
+	if cleaned := model.CleanTrackTitle(title, artists); cleaned != strings.TrimSpace(title) {
+		return cleaned
+	}
 	trimmed := strings.TrimSpace(title)
 	if trimmed == "" || len(artists) == 0 {
 		return trimmed
@@ -718,25 +728,11 @@ func stripArtistPrefix(title string, artists []model.ArtistRef) string {
 	return trimmed
 }
 
-func trackNormalizedTitles(title string, artists []model.ArtistRef) []string {
-	var out []string
-	if stripped := normMatchText(stripArtistPrefix(title, artists)); stripped != "" {
-		out = append(out, stripped)
-	}
-	if raw := normMatchText(title); raw != "" && !slices.Contains(out, raw) {
-		out = append(out, raw)
-	}
-	return out
-}
-
 func matchTrackScored(target *model.Track, candidates []*model.Track) (*model.Track, matchScore) {
-	wantTitles := trackNormalizedTitles(target.Title, target.Artists)
-	if len(wantTitles) == 0 {
+	if strings.TrimSpace(target.Title) == "" {
 		return nil, matchScore{}
 	}
-	wantArtists := normalizedArtists(target.Artists)
-	wantAlbum := normMatchText(target.Album.Name)
-	titleRunes := len([]rune(wantTitles[0]))
+	wantArtists := target.Artists
 
 	var best *model.Track
 	var bestScore matchScore
@@ -744,10 +740,21 @@ func matchTrackScored(target *model.Track, candidates []*model.Track) (*model.Tr
 		if c == nil || c.ID == "" {
 			continue
 		}
-		candTitles := trackNormalizedTitles(c.Title, c.Artists)
-		if !artistsOverlap(wantTitles, candTitles) {
+		titleOK, titleSim, titleRunes := matchTitleSimilarity(target.Title, target.Artists, c.Title, c.Artists)
+		if !titleOK {
 			continue
 		}
+
+		artistHit := len(wantArtists) == 0
+		artistRatio := 0.0
+		if !artistHit {
+			artistHit, artistRatio = matchArtistSets(wantArtists, c.Artists)
+		}
+		albumHit := false
+		if strings.TrimSpace(target.Album.Name) != "" && strings.TrimSpace(c.Album.Name) != "" {
+			albumHit, _, _ = matchAlbumNameSimilarity(target.Album.Name, c.Album.Name)
+		}
+
 		var diff time.Duration
 		bothDur := target.Duration > 0 && c.Duration > 0
 		if bothDur {
@@ -755,15 +762,14 @@ func matchTrackScored(target *model.Track, candidates []*model.Track) (*model.Tr
 			if diff < 0 {
 				diff = -diff
 			}
-			if diff > maxAltDurationDiff {
+			maxDiff := maxAltDurationDiff
+			if artistHit && albumHit {
+				maxDiff = maxExactAllDurationDiff
+			}
+			if diff > maxDiff {
 				continue
 			}
 		}
-
-		candArtists := normalizedArtists(c.Artists)
-		candAlbum := normMatchText(c.Album.Name)
-		artistHit := len(wantArtists) == 0 || (len(candArtists) > 0 && artistsOverlap(wantArtists, candArtists))
-		albumHit := wantAlbum != "" && candAlbum != "" && wantAlbum == candAlbum
 
 		tier := 0
 		switch {
@@ -777,10 +783,12 @@ func matchTrackScored(target *model.Track, candidates []*model.Track) (*model.Tr
 			continue
 		}
 		sc := matchScore{
-			tier:     tier,
-			albumHit: albumHit,
-			playable: !c.Unavailable,
-			diff:     diff,
+			tier:        tier,
+			albumHit:    albumHit,
+			playable:    !c.Unavailable,
+			artistRatio: artistRatio,
+			titleSim:    titleSim,
+			diff:        diff,
 		}
 		if best == nil || sc.betterThan(bestScore) {
 			best = c
@@ -805,7 +813,7 @@ func normalizedArtists(artists []model.ArtistRef) []string {
 func splitArtistText(s string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool {
 		switch r {
-		case '/', '、', ',', '，', '&', ';', '；':
+		case '/', '、', ',', '，', '&', ';', '；', '+', '×':
 			return true
 		}
 		return false
@@ -822,20 +830,17 @@ func artistsOverlap(a, b []string) bool {
 }
 
 // normMatchText normalizes track titles and artist names for cross-platform
-// matching by folding case/fullwidth characters, dropping parenthesized
-// suffixes, and stripping whitespace and punctuation.
+// matching by folding case/fullwidth/Trad-Simp characters, dropping
+// parenthesized suffixes, and stripping whitespace and punctuation.
 func normMatchText(s string) string {
 	s = stripBracketed(s)
 	var b strings.Builder
 	b.Grow(len(s))
 	for _, r := range s {
-		// Fold ASCII fullwidth variants (！..～ -> !..~).
-		if r >= 0xFF01 && r <= 0xFF5E {
-			r -= 0xFEE0
-		} else if r == 0x3000 {
+		if r == 0x3000 {
 			continue
 		}
-		r = unicode.ToLower(r)
+		r = foldRune(r)
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
 			b.WriteRune(r)
 		}
@@ -866,7 +871,7 @@ func stripBracketed(s string) string {
 }
 
 func (c *Content) matchAlbumInSource(src *plugin.Source, a *model.Album, albumKey string) (MatchMeta, bool, error) {
-	path := "alalt2/" + url.PathEscape(albumKey)
+	path := "alalt3/" + url.PathEscape(albumKey)
 	box, err := Get(c.Data, c.key(src.ID(), path), PolicyAlbum, func() (*MatchMeta, error) {
 		best, tier, err := searchBestAlbumMatch(src, a)
 		if err != nil {
@@ -1118,18 +1123,16 @@ func searchAlbumViaTracks(src *plugin.Source, a *model.Album) (*model.Album, boo
 		rankSum int
 	}
 	votes := map[string]*albumVote{}
-	albumArtists := albumNormalizedArtists(a)
 	fallbackArtist := albumPrimaryArtistName(a)
 
 	for _, tr := range sampled {
 		title := stripArtistPrefix(strings.TrimSpace(tr.Title), tr.Artists)
-		wantTitles := trackNormalizedTitles(tr.Title, tr.Artists)
-		if len(wantTitles) == 0 {
+		if title == "" {
 			continue
 		}
-		trArtists := normalizedArtists(tr.Artists)
+		trArtists := tr.Artists
 		if len(trArtists) == 0 {
-			trArtists = albumArtists
+			trArtists = albumArtistRefs(a)
 		}
 		query := title
 		if len(tr.Artists) > 0 && strings.TrimSpace(tr.Artists[0].Name) != "" {
@@ -1146,7 +1149,7 @@ func searchAlbumViaTracks(src *plugin.Source, a *model.Album) (*model.Album, boo
 			if cand == nil || cand.Album.ID == "" || hitAlbums[cand.Album.ID] {
 				continue
 			}
-			if !artistsOverlap(wantTitles, trackNormalizedTitles(cand.Title, cand.Artists)) {
+			if ok, _, _ := matchTitleSimilarity(tr.Title, tr.Artists, cand.Title, cand.Artists); !ok {
 				continue
 			}
 			if tr.Duration > 0 && cand.Duration > 0 {
@@ -1158,9 +1161,10 @@ func searchAlbumViaTracks(src *plugin.Source, a *model.Album) (*model.Album, boo
 					continue
 				}
 			}
-			candArtists := normalizedArtists(cand.Artists)
-			if len(trArtists) > 0 && (len(candArtists) == 0 || !artistsOverlap(trArtists, candArtists)) {
-				continue
+			if len(trArtists) > 0 {
+				if hit, _ := matchArtistSets(trArtists, cand.Artists); !hit {
+					continue
+				}
 			}
 			hitAlbums[cand.Album.ID] = true
 			v := votes[cand.Album.ID]
@@ -1234,7 +1238,10 @@ func searchBestAlbumMatch(src *plugin.Source, a *model.Album) (*model.Album, int
 		}
 	}
 	if len(artistNames) > 0 {
-		addQuery(name + " " + strings.Join(artistNames, " "))
+		addQuery(name + " " + artistNames[0])
+		if len(artistNames) > 1 {
+			addQuery(name + " " + strings.Join(artistNames[:min(3, len(artistNames))], " "))
+		}
 	}
 	addQuery(name)
 
@@ -1267,41 +1274,45 @@ func searchBestAlbumMatch(src *plugin.Source, a *model.Album) (*model.Album, int
 	return nil, 0, nil
 }
 
-func albumNormalizedArtists(a *model.Album) []string {
+func albumArtistRefs(a *model.Album) []model.ArtistRef {
 	if len(a.Artists) > 0 {
-		return normalizedArtists(a.Artists)
+		return a.Artists
 	}
 	if strings.TrimSpace(a.Artist) != "" {
-		return normalizedArtists([]model.ArtistRef{{Name: a.Artist}})
+		return []model.ArtistRef{{Name: a.Artist}}
 	}
 	return nil
 }
 
 // matchAlbumScored picks the highest-confidence album equivalent across
-// platforms:
-//   - Tier 3: exact normalized album name + overlapping artist
-//   - Tier 2: exact normalized album name + matching release year
-//   - Tier 1: exact normalized album name (>= 4 runes) only (marked approximate)
+// platforms using substantive token-set similarity and multi-artist set overlap:
+//   - Tier 3: matching album token-set + overlapping artist set
+//   - Tier 2: matching album token-set + matching release year
+//   - Tier 1: matching album token-set (>= 4 runes) only (marked approximate)
 func matchAlbumScored(target *model.Album, candidates []*model.Album) (*model.Album, int) {
-	wantName := normMatchText(target.Name)
-	if wantName == "" {
+	if strings.TrimSpace(target.Name) == "" {
 		return nil, 0
 	}
-	wantArtists := albumNormalizedArtists(target)
-	nameRunes := len([]rune(wantName))
+	wantArtists := albumArtistRefs(target)
 
 	var best *model.Album
 	bestTier := 0
+	bestArtistRatio := 0.0
+	bestNameSim := 0.0
 	bestCountDiff := 1 << 30
 	for _, c := range candidates {
 		if c == nil || c.ID == "" {
 			continue
 		}
-		if normMatchText(c.Name) != wantName {
+		nameOK, nameSim, nameRunes := matchAlbumNameSimilarity(target.Name, c.Name)
+		if !nameOK {
 			continue
 		}
-		candArtists := albumNormalizedArtists(c)
-		artistHit := len(wantArtists) == 0 || (len(candArtists) > 0 && artistsOverlap(wantArtists, candArtists))
+		artistHit := len(wantArtists) == 0
+		artistRatio := 0.0
+		if !artistHit {
+			artistHit, artistRatio = matchArtistSets(wantArtists, albumArtistRefs(c))
+		}
 		yearHit := target.Year > 0 && c.Year > 0 && target.Year == c.Year
 
 		tier := 0
@@ -1322,9 +1333,16 @@ func matchAlbumScored(target *model.Album, candidates []*model.Album) (*model.Al
 				countDiff = -countDiff
 			}
 		}
-		if best == nil || tier > bestTier || (tier == bestTier && countDiff < bestCountDiff) {
+		better := best == nil ||
+			tier > bestTier ||
+			(tier == bestTier && artistRatio > bestArtistRatio) ||
+			(tier == bestTier && artistRatio == bestArtistRatio && nameSim > bestNameSim) ||
+			(tier == bestTier && artistRatio == bestArtistRatio && nameSim == bestNameSim && countDiff < bestCountDiff)
+		if better {
 			best = c
 			bestTier = tier
+			bestArtistRatio = artistRatio
+			bestNameSim = nameSim
 			bestCountDiff = countDiff
 		}
 	}
@@ -1399,7 +1417,7 @@ func searchExactArtists(src *plugin.Source, name string) ([]*model.Artist, error
 			if cand == nil || cand.ID == "" || seen[cand.ID] {
 				continue
 			}
-			if normMatchText(cand.Name) == want {
+			if matchSingleArtistName(trimmed, cand.Name) {
 				seen[cand.ID] = true
 				out = append(out, cand)
 				if len(out) >= 3 {

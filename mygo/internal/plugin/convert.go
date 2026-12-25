@@ -121,9 +121,10 @@ func (s *Source) track(j obj) *model.Track {
 			fallback = &model.TrackRef{Source: src, ID: id}
 		}
 	}
+	artists := artistRefs(j["artists"])
 	return &model.Track{
-		Source: s.ID(), ID: str(j["id"]), Title: str(j["name"]),
-		Artists:       artistRefs(j["artists"]),
+		Source: s.ID(), ID: str(j["id"]), Title: model.CleanTrackTitle(str(j["name"]), artists),
+		Artists:       artists,
 		Album:         model.AlbumRef{ID: str(album["id"]), Name: str(album["name"]), ContentRating: model.ParseContentRating(str(album["contentRating"]))},
 		ContentRating: model.ParseContentRating(str(j["contentRating"])),
 		Duration:      time.Duration(intOf(j["duration"])) * time.Millisecond,
