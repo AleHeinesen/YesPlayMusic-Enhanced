@@ -681,5 +681,11 @@
   "settingsCoverStyle": "Okładka odtwarzania",
   "coverStyleTilt": "Klasycznie pochylona",
   "coverStyleFull": "Pełna",
-  "artistAllSongs": "Wszystkie utwory"
+  "artistAllSongs": "Wszystkie utwory",
+  "chorus": "Refren",
+  "coverPreview": "Podgląd okładki",
+  "coverSaveImage": "Zapisz obraz",
+  "coverSaving": "Zapisywanie…",
+  "coverSaved": "Obraz zapisany",
+  "coverSaveFailed": "Nie udało się zapisać obrazu"
 }

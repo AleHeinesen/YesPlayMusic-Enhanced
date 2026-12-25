@@ -50,6 +50,7 @@ type App struct {
 	QualityOptions     func(source string) []model.QualityOption
 	QualitySelected    func(source string) string
 	SelectQuality      func(source, id string)
+	PreviewCover       func(cover, title string)
 	System
 }
 
@@ -59,6 +60,7 @@ type System struct {
 	OpenPath   func(path string)           // in the file manager
 	PickFolder func(done func(dir string)) // done gets "" when cancelled
 	PickZip    func(done func(file string))
+	SaveImage  func(cover, title string, done func(savedPath string, err error))
 	Copy       func(text string)
 	Post       func(func()) // runs on the main thread
 	// NewWebView makes a web view for the window, as for a sign-in page.

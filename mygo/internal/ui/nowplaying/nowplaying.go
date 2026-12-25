@@ -71,6 +71,12 @@ type Page struct {
 	QualityState  func() widget.QualityMenuState
 	QualityOpen   func()
 	QualitySelect func(source, trackID, qualityID string)
+	// Chorus supplies the current song's chorus/highlight ranges for the
+	// timeline bar; may be nil.
+	Chorus func() []model.ChorusSegment
+	// PreviewCover opens the full-size cover lightbox for cover with a
+	// suggested filename title; may be nil.
+	PreviewCover func(cover, title string)
 
 	drafting *ui.Signal[*draft] // the comment being written, if one is
 	// feeds are the comments read, and feedKeys in which order they were

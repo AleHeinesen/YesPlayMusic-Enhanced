@@ -29,6 +29,7 @@ import (
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/nowplaying"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/pages"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/theme"
+	"github.com/qier222/YesPlayMusic/mygo/internal/ui/widget"
 )
 
 // App is what the window shows and controls.
@@ -99,6 +100,25 @@ func View(app App) func() {
 		setUp(app)
 		toast := newToaster()
 		quality := newQualityController(app, toast.Show)
+		coverPreview := widget.NewCoverPreview()
+		chorusRes := ui.NewSignalFunc[*online.Result[[]model.ChorusSegment]](nil, nil)
+		loadChorus := func(t *model.Track) {
+			if app.Content == nil || t == nil || !t.FromPlugin() {
+				chorusRes.Set(nil)
+				return
+			}
+			chorusRes.Set(app.Content.Chorus(t))
+		}
+		chorus := func() []model.ChorusSegment {
+			r := chorusRes.Get()
+			if r == nil {
+				return nil
+			}
+			if v := r.Value().Get(); v != nil {
+				return *v
+			}
+			return nil
+		}
 		ui.Watch(func() string {
 			if app.Plugins != nil {
 				app.Plugins.Watch()
@@ -118,7 +138,9 @@ func View(app App) func() {
 			}
 			return t.Key() + "|" + src + "|" + tid + "|" + streamSrc
 		}, func(string, string) {
-			quality.EnsureLoaded(app.Playback.Current().Peek())
+			cur := app.Playback.Current().Peek()
+			quality.EnsureLoaded(cur)
+			loadChorus(cur)
 		})
 		ui.Watch(app.language, func(now, prev string) {
 			if now != prev {
@@ -128,8 +150,10 @@ func View(app App) func() {
 		if app.Content != nil {
 			ui.Watch(app.Content.Revision().Get, func(now, prev int) {
 				if now != prev {
+					cur := app.Playback.Current().Peek()
 					quality.Reset()
-					quality.EnsureLoaded(app.Playback.Current().Peek())
+					quality.EnsureLoaded(cur)
+					loadChorus(cur)
 				}
 			})
 		}
@@ -141,6 +165,7 @@ func View(app App) func() {
 			Caches: app.Caches, Settings: app.Settings, Shortcuts: app.Shortcuts,
 			Updater: app.Updater, Analytics: app.Analytics, MCP: app.MCP, AppVersion: app.AppVersion, LogDir: app.LogDir,
 			QualityOptions: quality.SourceOptions, QualitySelected: quality.Preferred, SelectQuality: quality.SelectSource,
+			PreviewCover: coverPreview.Open,
 		})
 		if app.Toasts != nil {
 			app.Toasts(toast.Show)
@@ -166,7 +191,7 @@ func View(app App) func() {
 							)
 							rail(app.Navigation, app.hasTab, views.SourceAvatar)
 						})
-						playerBar(app, views.SongMenu, quality)
+						playerBar(app, views.SongMenu, quality, chorus)
 					})
 					now := nowplaying.Page{
 						Navigation: app.Navigation, Playback: app.Playback, Artwork: app.Artwork, Tone: app.Tone, Lyrics: app.Lyrics,
@@ -178,6 +203,8 @@ func View(app App) func() {
 						QualityState:  quality.State,
 						QualityOpen:   quality.Open,
 						QualitySelect: quality.SelectCurrent,
+						Chorus:        chorus,
+						PreviewCover:  coverPreview.Open,
 					}
 					// What Now Playing covers costs nothing: it takes no frames.
 					covered := now.View().Get
@@ -187,6 +214,7 @@ func View(app App) func() {
 					}
 				})
 				views.PluginRequests()
+				coverPreview.View(app.Artwork, app.System.SaveImage, toast.Show)
 				toast.view(app.Navigation, func() bool { return hasBar(app) })
 				if app.Caption != nil {
 					app.Caption.view()

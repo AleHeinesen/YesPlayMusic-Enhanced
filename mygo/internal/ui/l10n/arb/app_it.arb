@@ -681,5 +681,11 @@
   "settingsCoverStyle": "Copertina in riproduzione",
   "coverStyleTilt": "Inclinata classica",
   "coverStyleFull": "Completa",
-  "artistAllSongs": "Tutti i brani"
+  "artistAllSongs": "Tutti i brani",
+  "chorus": "Ritornello",
+  "coverPreview": "Anteprima copertina",
+  "coverSaveImage": "Salva immagine",
+  "coverSaving": "Salvataggio…",
+  "coverSaved": "Immagine salvata",
+  "coverSaveFailed": "Impossibile salvare l'immagine"
 }

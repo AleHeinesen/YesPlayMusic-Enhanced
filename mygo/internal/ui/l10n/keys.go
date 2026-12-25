@@ -319,3 +319,10 @@ func QualityHighDesc() string              { return t("qualityHighDesc") }
 func QualityLossless() string              { return t("qualityLossless") }
 func QualityLosslessShort() string         { return t("qualityLosslessShort") }
 func QualityLosslessDesc() string          { return t("qualityLosslessDesc") }
+
+func Chorus() string          { return t("chorus") }
+func CoverPreview() string    { return t("coverPreview") }
+func CoverSaveImage() string  { return t("coverSaveImage") }
+func CoverSaving() string     { return t("coverSaving") }
+func CoverSaved() string      { return t("coverSaved") }
+func CoverSaveFailed() string { return t("coverSaveFailed") }

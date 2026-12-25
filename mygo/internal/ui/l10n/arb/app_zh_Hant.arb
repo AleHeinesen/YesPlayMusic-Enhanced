@@ -681,5 +681,11 @@
   "settingsCoverStyle": "播放頁封面",
   "coverStyleTilt": "經典傾斜",
   "coverStyleFull": "完整顯示",
-  "artistAllSongs": "全部歌曲"
+  "artistAllSongs": "全部歌曲",
+  "chorus": "副歌",
+  "coverPreview": "封面預覽",
+  "coverSaveImage": "儲存圖片",
+  "coverSaving": "正在儲存…",
+  "coverSaved": "圖片已儲存",
+  "coverSaveFailed": "儲存圖片失敗"
 }

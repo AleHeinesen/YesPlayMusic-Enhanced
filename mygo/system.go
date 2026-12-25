@@ -2,9 +2,12 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/jpeg"
+	"io"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -46,6 +49,124 @@ var pick = func(folder bool, post func(func()), done func(string)) {
 // openURL opens a web page in the browser; the e2e build only logs it.
 var openURL = func(url string) { go func() { _ = mygo.Shell.OpenExternal(url) }() }
 
+var saveImageClient = &http.Client{Timeout: 20 * time.Second}
+
+func fetchOriginalCover(cover string) ([]byte, error) {
+	if cover == "" {
+		return nil, errors.New("empty cover path")
+	}
+	candidates := []string{models.ImageAt(cover, models.MediumImagePixels+1)}
+	if candidates[0] != cover {
+		candidates = append(candidates, cover)
+	}
+	var lastErr error
+	for _, src := range candidates {
+		if src == "" {
+			continue
+		}
+		if !strings.HasPrefix(src, "http://") && !strings.HasPrefix(src, "https://") {
+			data, err := os.ReadFile(src)
+			if err == nil && len(data) > 0 {
+				return data, nil
+			}
+			lastErr = err
+			continue
+		}
+		req, err := http.NewRequest(http.MethodGet, src, nil)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		req.Header.Set("User-Agent", "Mozilla/5.0")
+		resp, err := saveImageClient.Do(req)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		data, rerr := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+		resp.Body.Close()
+		if rerr == nil && resp.StatusCode >= 200 && resp.StatusCode < 300 && len(data) > 0 {
+			return data, nil
+		}
+		if rerr != nil {
+			lastErr = rerr
+		} else {
+			lastErr = errors.New("http " + resp.Status)
+		}
+	}
+	if lastErr == nil {
+		lastErr = errors.New("cover unavailable")
+	}
+	return nil, lastErr
+}
+
+func coverFileExt(data []byte) string {
+	switch http.DetectContentType(data) {
+	case "image/png":
+		return ".png"
+	case "image/webp":
+		return ".webp"
+	case "image/gif":
+		return ".gif"
+	default:
+		return ".jpg"
+	}
+}
+
+func sanitizeCoverFileName(title, ext string) string {
+	replacer := strings.NewReplacer(
+		"/", "-", "\\", "-", ":", "-", "*", "", "?", "", "\"", "", "<", "", ">", "", "|", "-", "\n", " ", "\r", " ",
+	)
+	name := strings.TrimSpace(replacer.Replace(title))
+	name = strings.Trim(name, ".")
+	if name == "" {
+		name = "cover"
+	}
+	if runes := []rune(name); len(runes) > 80 {
+		name = strings.TrimSpace(string(runes[:80]))
+	}
+	return name + ext
+}
+
+// saveImage fetches the full-resolution cover image, asks the user where to
+// save it via the native save dialog, and writes the original bytes there.
+var saveImage = func(window func() *mygo.Window, post func(func()), cover, title string, done func(string, error)) {
+	go func() {
+		data, err := fetchOriginalCover(cover)
+		if err != nil {
+			post(func() { done("", err) })
+			return
+		}
+		ext := coverFileExt(data)
+		defaultName := sanitizeCoverFileName(title, ext)
+		var parent *mygo.Window
+		if window != nil {
+			parent = window()
+		}
+		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+			Parent:            parent,
+			DefaultPath:       defaultName,
+			CreateDirectories: true,
+			Filters: []mygo.FileFilter{{
+				Name:       "Image",
+				Extensions: []string{"jpg", "jpeg", "png", "webp", "gif"},
+			}},
+		})
+		if err != nil || path == "" {
+			post(func() { done("", err) })
+			return
+		}
+		if filepath.Ext(path) == "" {
+			path += ext
+		}
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			post(func() { done("", err) })
+			return
+		}
+		post(func() { done(path, nil) })
+	}()
+}
+
 func system(post func(func()), window func() *mygo.Window, dataDir string) pages.System {
 	history := platform.NewSearches(dataDir)
 	return pages.System{
@@ -53,6 +174,7 @@ func system(post func(func()), window func() *mygo.Window, dataDir string) pages
 		OpenPath:     func(path string) { go func() { _ = mygo.Shell.OpenPath(path) }() },
 		PickFolder:   func(done func(string)) { pick(true, post, done) },
 		PickZip:      func(done func(string)) { pick(false, post, done) },
+		SaveImage:    func(cover, title string, done func(string, error)) { saveImage(window, post, cover, title, done) },
 		Copy:         func(text string) { mygo.Clipboard.WriteText(text) },
 		Post:         post,
 		NewWebView:   func(o mygo.WebViewOptions) (*mygo.WebView, error) { return window().NewWebView(o) },

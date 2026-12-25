@@ -681,5 +681,11 @@
   "settingsCoverStyle": "Now Playing cover",
   "coverStyleTilt": "Classic Tilt",
   "coverStyleFull": "Full Cover",
-  "artistAllSongs": "All Songs"
+  "artistAllSongs": "All Songs",
+  "chorus": "Chorus",
+  "coverPreview": "Cover artwork",
+  "coverSaveImage": "Save image",
+  "coverSaving": "Saving…",
+  "coverSaved": "Image saved",
+  "coverSaveFailed": "Couldn't save image"
 }

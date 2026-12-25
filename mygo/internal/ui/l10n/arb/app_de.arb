@@ -681,5 +681,11 @@
   "settingsCoverStyle": "Cover-Ansicht",
   "coverStyleTilt": "Klassisch geneigt",
   "coverStyleFull": "Vollständig",
-  "artistAllSongs": "Alle Titel"
+  "artistAllSongs": "Alle Titel",
+  "chorus": "Refrain",
+  "coverPreview": "Cover-Vorschau",
+  "coverSaveImage": "Bild speichern",
+  "coverSaving": "Wird gespeichert…",
+  "coverSaved": "Bild gespeichert",
+  "coverSaveFailed": "Bild konnte nicht gespeichert werden"
 }

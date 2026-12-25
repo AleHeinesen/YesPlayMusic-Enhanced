@@ -681,5 +681,11 @@
   "settingsCoverStyle": "Pochette en lecture",
   "coverStyleTilt": "Inclinée classique",
   "coverStyleFull": "Complète",
-  "artistAllSongs": "Tous les titres"
+  "artistAllSongs": "Tous les titres",
+  "chorus": "Refrain",
+  "coverPreview": "Aperçu de la pochette",
+  "coverSaveImage": "Enregistrer l'image",
+  "coverSaving": "Enregistrement…",
+  "coverSaved": "Image enregistrée",
+  "coverSaveFailed": "Impossible d'enregistrer l'image"
 }

@@ -681,5 +681,11 @@
   "settingsCoverStyle": "Sampul Sedang Diputar",
   "coverStyleTilt": "Miring Klasik",
   "coverStyleFull": "Penuh",
-  "artistAllSongs": "Semua Lagu"
+  "artistAllSongs": "Semua Lagu",
+  "chorus": "Reff",
+  "coverPreview": "Pratinjau sampul",
+  "coverSaveImage": "Simpan gambar",
+  "coverSaving": "Menyimpan…",
+  "coverSaved": "Gambar tersimpan",
+  "coverSaveFailed": "Gagal menyimpan gambar"
 }

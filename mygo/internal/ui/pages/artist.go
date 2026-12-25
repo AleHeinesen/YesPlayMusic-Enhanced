@@ -83,7 +83,12 @@ func (p *Pages) artistView(id string, work library.ArtistWork, similar []*model.
 				widget.BackButton(p.Navigation.Back).Style(s.AlignSelf(s.Start))
 				head := ui.Row().Style(s.MarginTop(32), s.Align(s.Center))
 				head.Children(func() {
-					avatar(p, artistPicture(a), 148)
+					pic := artistPicture(a)
+					avatarBox := ui.Box().Style(s.Size(148), s.Radius(74), s.NoShrink(true))
+					if p.PreviewCover != nil && pic != "" {
+						widget.OnLongPress(avatarBox, func() { p.PreviewCover(pic, a.Name) })
+					}
+					avatarBox.Children(func() { avatar(p, pic, 148) })
 					ui.Column().Style(s.MarginLeft(32), s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(4)).Children(func() {
 						ui.Text(l10n.TabArtists()).Style(theme.Text(13, 700, theme.Semi), s.TextColor(theme.Muted))
 						ui.Text(a.Name).Style(theme.Text(60, 900, theme.Wide), s.TextColor(theme.Ink), s.Translate(-2, 0))

@@ -602,6 +602,62 @@ func (c *Content) TrackStats(t *model.Track) *Result[model.TrackStats] {
 		on(c, src, func(s *plugin.Source) (*model.TrackStats, error) { return s.TrackStats(id) }))
 }
 
+// Chorus loads optional chorus/highlight time ranges for t, falling back to
+// another enabled source plugin when the primary source does not provide any.
+func (c *Content) Chorus(t *model.Track) *Result[[]model.ChorusSegment] {
+	if c == nil || t == nil || !t.FromPlugin() {
+		return nil
+	}
+	primarySrc, primaryID := c.featureSource(t, plugin.OpChorus)
+	hasAny := primarySrc != ""
+	if !hasAny && c.Sources != nil {
+		for _, s := range c.Sources() {
+			if s != nil && s.Can(plugin.OpChorus) && s.Can(plugin.OpSearch) {
+				hasAny = true
+				break
+			}
+		}
+	}
+	if !hasAny {
+		return nil
+	}
+	cacheSrc := primarySrc
+	cacheID := primaryID
+	if cacheSrc == "" {
+		cacheSrc, cacheID = t.Source, t.ID
+	}
+	trackCopy := *t
+	return Load(c.Data, c.Post, c.key(cacheSrc, "chorus/"+url.PathEscape(cacheID)), PolicyLyrics,
+		func() (*[]model.ChorusSegment, error) {
+			if primarySrc != "" && primaryID != "" {
+				if s := c.Plugin(primarySrc); s != nil {
+					if segs, err := s.Chorus(primaryID); err == nil && len(segs) > 0 {
+						return &segs, nil
+					}
+				}
+			}
+			// Cross-source fallback when the primary source returned no chorus points.
+			if c.Sources != nil && strings.TrimSpace(trackCopy.Title) != "" {
+				lang, _ := c.language.Load().(string)
+				trackKey := trackCopy.Key()
+				for _, s := range c.Sources() {
+					if s == nil || s.ID() == primarySrc || !s.Can(plugin.OpChorus) || !s.Can(plugin.OpSearch) {
+						continue
+					}
+					alt, ok, err := c.findAlternativeVerified(s, &trackCopy, trackKey, lang)
+					if err != nil || !ok || alt.TrackID == "" {
+						continue
+					}
+					if segs, err := s.Chorus(alt.TrackID); err == nil && len(segs) > 0 {
+						return &segs, nil
+					}
+				}
+			}
+			empty := []model.ChorusSegment{}
+			return &empty, nil
+		})
+}
+
 // CommentTarget identifies a source plugin and matching track ID whose
 // comment section can be viewed for the current track.
 type CommentTarget struct {

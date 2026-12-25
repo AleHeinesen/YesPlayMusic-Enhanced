@@ -281,6 +281,15 @@ func (n *Page) card(c *card, at ui.Reader[place], straight *ui.Animated) {
 	radius := func() float32 { return min(max(at.Get().side*28/580, 20), 44) }
 	cover := ui.Box()
 	n.SongMenu(cover, n.Playback.Current().Get)
+	if n.PreviewCover != nil && c.cover != "" {
+		widget.OnLongPress(cover, func() {
+			title := ""
+			if t := n.Playback.Current().Peek(); t != nil {
+				title = t.Title
+			}
+			n.PreviewCover(c.cover, title)
+		})
+	}
 	cover.Style(
 		s.Position(s.Absolute), s.Left(0), s.Top(0), s.Size(s.Fill), s.Radius(radius),
 		s.Shadow(s.BoxShadow{Y: 30, Blur: 70.3, Spread: -10, Color: black(0.5)}),

@@ -681,5 +681,11 @@
   "settingsCoverStyle": "Çalma kapağı",
   "coverStyleTilt": "Klasik Eğik",
   "coverStyleFull": "Tam Kapak",
-  "artistAllSongs": "Tüm Şarkılar"
+  "artistAllSongs": "Tüm Şarkılar",
+  "chorus": "Nakarat",
+  "coverPreview": "Kapak önizlemesi",
+  "coverSaveImage": "Görseli kaydet",
+  "coverSaving": "Kaydediliyor…",
+  "coverSaved": "Görsel kaydedildi",
+  "coverSaveFailed": "Görsel kaydedilemedi"
 }

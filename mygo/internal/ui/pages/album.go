@@ -116,7 +116,7 @@ func (p *Pages) albumSide(a *model.Album) {
 		s.Width(400), s.Height(s.Fill), s.NoShrink(true), s.Align(s.Start), s.PaddingBottom(bottom),
 	).Children(func() {
 		widget.BackButton(p.Navigation.Back).Style(s.MarginTop(20))
-		detailCover(p, a.Cover)
+		detailCover(p, a.Cover, a.Name)
 		kind := albumKind(a)
 		if a.Year > 0 {
 			kind += " · " + strconv.Itoa(a.Year)
@@ -155,8 +155,11 @@ func (p *Pages) albumSide(a *model.Album) {
 
 // detailCover is the cover of a detail page, as large as the column lets it
 // be up to 400, smaller when the window is low.
-func detailCover(p *Pages, cover string) {
+func detailCover(p *Pages, cover, title string) {
 	box := ui.Box()
+	if p.PreviewCover != nil && cover != "" {
+		widget.OnLongPress(box, func() { p.PreviewCover(cover, title) })
+	}
 	size := box.Size()
 	scale := func() float32 { return size.Get().Width / 400 }
 	box.Style(

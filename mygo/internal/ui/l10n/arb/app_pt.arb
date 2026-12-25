@@ -681,5 +681,11 @@
   "settingsCoverStyle": "Capa em reprodução",
   "coverStyleTilt": "Inclinação clássica",
   "coverStyleFull": "Completa",
-  "artistAllSongs": "Todas as músicas"
+  "artistAllSongs": "Todas as músicas",
+  "chorus": "Refrão",
+  "coverPreview": "Visualização da capa",
+  "coverSaveImage": "Salvar imagem",
+  "coverSaving": "Salvando…",
+  "coverSaved": "Imagem salva",
+  "coverSaveFailed": "Não foi possível salvar a imagem"
 }

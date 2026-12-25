@@ -681,5 +681,11 @@
   "settingsCoverStyle": "Portada en reproducción",
   "coverStyleTilt": "Inclinación clásica",
   "coverStyleFull": "Completa",
-  "artistAllSongs": "Todas las canciones"
+  "artistAllSongs": "Todas las canciones",
+  "chorus": "Estribillo",
+  "coverPreview": "Vista previa de portada",
+  "coverSaveImage": "Guardar imagen",
+  "coverSaving": "Guardando…",
+  "coverSaved": "Imagen guardada",
+  "coverSaveFailed": "No se pudo guardar la imagen"
 }
