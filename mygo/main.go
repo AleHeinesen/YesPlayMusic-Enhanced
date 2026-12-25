@@ -271,9 +271,6 @@ func run() error {
 		Post:        post,
 		Toast:       toast,
 		AutoUpdated: l10n.PluginAutoUpdatedToast,
-		GitUpdated:  l10n.PluginGitUpdatedToast,
-		GitConflict: l10n.PluginGitConflictToast,
-		GitDirty:    l10n.PluginGitDirtyToast,
 		Explain:     l10n.Explain,
 		Ask:         host.Ask,
 		SetPlaying:  playing.SetCurrentPlaying,
@@ -331,24 +328,9 @@ func run() error {
 		}, appVersion)
 	}
 	updater.Save = func(on bool) { _ = autoCheck.Set(on) }
-	updater.OnResult = func(st about.Status, res about.RebaseResult, manual bool) {
-		switch st {
-		case about.AutoUpdated:
-			if res.BehindCount > 0 {
-				toast(l10n.UpdaterAutoUpdated(res.BehindCount))
-			} else if res.Version != "" {
-				toast(l10n.UpdaterReleaseInstalled(res.Version))
-			}
-		case about.Conflict:
-			msg := l10n.UpdaterConflictToast()
-			if len(res.ConflictFiles) > 0 {
-				msg += " (" + strings.Join(res.ConflictFiles, ", ") + ")"
-			}
-			toast(msg)
-		case about.Dirty:
-			if manual {
-				toast(l10n.UpdaterDirty())
-			}
+	updater.OnInstalled = func(version string) {
+		if version != "" {
+			toast(l10n.UpdaterReleaseInstalled(version))
 		}
 	}
 	updater.Restart = func() {
@@ -357,34 +339,6 @@ func run() error {
 			return
 		}
 		mygo.App.Quit()
-	}
-	if appRepo, goBin := platform.FindAppRepo(dirs.Data); appRepo != "" {
-		updater.AutoRebase = func() (about.RebaseResult, error) {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-			defer cancel()
-			res, err := platform.SyncUpstream(ctx, appRepo)
-			if err != nil {
-				return about.RebaseResult{}, err
-			}
-			switch res.Outcome {
-			case platform.SyncUpToDate:
-				return about.RebaseResult{Status: about.UpToDate}, nil
-			case platform.SyncConflict:
-				return about.RebaseResult{Status: about.Conflict, BehindCount: res.BehindCount, ConflictFiles: res.ConflictFiles}, nil
-			case platform.SyncDirty:
-				return about.RebaseResult{Status: about.Dirty}, nil
-			case platform.SyncUpdated:
-				ver, buildErr := platform.RebuildAppBinary(ctx, appRepo, goBin, "")
-				if buildErr != nil {
-					log.Printf("updater: rebuild failed after rebase, rolling back: %v", buildErr)
-					_ = platform.RollbackRepo(ctx, appRepo, res.BeforeHead)
-					return about.RebaseResult{Status: about.Conflict, BehindCount: res.BehindCount}, nil
-				}
-				return about.RebaseResult{Status: about.AutoUpdated, BehindCount: res.BehindCount, Version: ver}, nil
-			default:
-				return about.RebaseResult{Status: about.UpToDate}, nil
-			}
-		}
 	}
 	analytics := about.NewAnalytics(stats.Enabled(), stats.SetEnabled)
 	liked := likes.New()
@@ -536,9 +490,7 @@ func run() error {
 		opening(window)
 		keys.Attach(globalShortcuts, func(a shortcuts.Action) { shell.RunShortcut(shellApp, a) })
 		mygo.App.OnWillQuit(func(*mygo.QuitEvent) { keys.Detach() })
-		if updater.AutoRebase == nil {
-			updater.Native = systemUpdater(updater.AutoCheck())
-		}
+		updater.Native = systemUpdater(updater.AutoCheck())
 		updater.Start()
 		stats.Start(func() []analyticsEvent {
 			events := make(chan []analyticsEvent, 1)

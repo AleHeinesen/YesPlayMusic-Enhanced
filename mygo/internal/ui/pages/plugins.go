@@ -608,19 +608,6 @@ func (p *Pages) syncEntry(c plugins.Card) []menuEntry {
 
 func (p *Pages) checkUpdate(c plugins.Card) {
 	m := p.Plugins
-	if m.IsGitUpstream(c.ID) {
-		var upToDate bool
-		var err error
-		m.Background(func() { upToDate, err = m.CheckGitUpdate(c.ID) }, func() {
-			switch {
-			case err != nil:
-				p.Notify(l10n.PluginUpdateCheckFailed(l10n.Explain(err)))
-			case upToDate:
-				p.Notify(l10n.PluginUpToDate(c.Name))
-			}
-		})
-		return
-	}
 	var v string
 	var err error
 	m.Background(func() { v, err = m.CheckUpdate(c.ID) }, func() {

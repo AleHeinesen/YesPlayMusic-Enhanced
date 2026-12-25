@@ -24,10 +24,10 @@ func TestUpdaterAutoInstallsReleaseWhenAutoCheckOn(t *testing.T) {
 		installed = version + ":" + assetName
 		return nil
 	}
-	u.OnResult = func(st Status, res RebaseResult, manual bool) {
+	u.OnInstalled = func(version string) {
 		defer wg.Done()
-		if st != AutoUpdated || res.Version != "3.2.1" {
-			t.Errorf("OnResult = (%v, %+v), want AutoUpdated 3.2.1", st, res)
+		if version != "3.2.1" {
+			t.Errorf("OnInstalled = %q, want 3.2.1", version)
 		}
 	}
 	u.Check(false)

@@ -436,3 +436,25 @@ func copyFileMode(src, dst string, perm fs.FileMode) error {
 	}
 	return cerr
 }
+
+// RelaunchApp spawns a fresh instance of the currently installed app so an
+// updated binary takes effect immediately.
+func RelaunchApp() error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	if runtime.GOOS == "darwin" {
+		macDir := filepath.Dir(exe)
+		contentsDir := filepath.Dir(macDir)
+		bundleDir := filepath.Dir(contentsDir)
+		if filepath.Base(macDir) == "MacOS" && filepath.Base(contentsDir) == "Contents" && strings.HasSuffix(bundleDir, ".app") {
+			cmd := exec.Command("/bin/sh", "-c", `sleep 0.4; open -n "$1"`, "ypm-relaunch", bundleDir)
+			return cmd.Start()
+		}
+	}
+	return exec.Command(exe).Start()
+}

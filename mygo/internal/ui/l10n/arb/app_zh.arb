@@ -2152,60 +2152,9 @@
       }
     }
   },
-  "updaterAutoUpdated": "已从上游自动更新（+{count} 个提交），重启后生效",
-  "@updaterAutoUpdated": {
-    "description": "Status shown after auto-rebasing and rebuilding the app from upstream",
-    "placeholders": {
-      "count": {
-        "type": "String"
-      }
-    }
-  },
   "updaterRestartNow": "立即重启",
   "@updaterRestartNow": {
     "description": "Button label to restart the app after an automatic update"
-  },
-  "updaterConflict": "与上游存在冲突，已取消更新",
-  "@updaterConflict": {
-    "description": "Status shown when rebasing onto upstream had conflicts and was aborted"
-  },
-  "updaterConflictToast": "客户端自动更新失败：与上游存在冲突，已取消更新",
-  "@updaterConflictToast": {
-    "description": "Toast notification when app auto-rebase fails due to conflicts"
-  },
-  "updaterDirty": "本地代码有未提交修改，已跳过自动更新",
-  "@updaterDirty": {
-    "description": "Status shown when local repository has uncommitted changes so auto-update is skipped"
-  },
-  "pluginGitUpdatedToast": "{name} 已从上游自动更新（+{count} 个提交）并重新加载",
-  "@pluginGitUpdatedToast": {
-    "description": "Toast notification after a git-backed plugin auto-rebased from upstream and reloaded",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      },
-      "count": {
-        "type": "String"
-      }
-    }
-  },
-  "pluginGitConflictToast": "{name} 自动更新失败：与上游存在冲突，已取消更新",
-  "@pluginGitConflictToast": {
-    "description": "Toast notification when a git-backed plugin auto-rebase hits conflicts",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "pluginGitDirtyToast": "{name} 本地有未提交修改，已跳过自动更新",
-  "@pluginGitDirtyToast": {
-    "description": "Toast notification when a git-backed plugin has uncommitted changes",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
   },
   "actionExpand": "展开",
   "@actionExpand": {

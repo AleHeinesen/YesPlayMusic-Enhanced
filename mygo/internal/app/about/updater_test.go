@@ -114,32 +114,3 @@ func TestTheSystemsUpdaterChecksInstead(t *testing.T) {
 		t.Errorf("status %v, checking %v", st, u.Checking())
 	}
 }
-
-func TestAutoRebaseUpdaterUpdatesAndReportsConflicts(t *testing.T) {
-	posted := make(chan func(), 4)
-	u := NewUpdater("3.2.0", true)
-	u.Post = func(fn func()) { posted <- fn }
-
-	var notified []Status
-	u.OnResult = func(st Status, res RebaseResult, manual bool) {
-		notified = append(notified, st)
-	}
-
-	reply := RebaseResult{Status: AutoUpdated, BehindCount: 2, Version: "3.2.1"}
-	u.AutoRebase = func() (RebaseResult, error) { return reply, nil }
-	u.Check(false)
-	checked(t, u, posted)
-	if st, v := u.Status(); st != AutoUpdated || v != "3.2.1" || u.UpdatedCount() != 2 {
-		t.Fatalf("after auto-update: status=%v ver=%q count=%d", st, v, u.UpdatedCount())
-	}
-
-	reply = RebaseResult{Status: Conflict, BehindCount: 1, ConflictFiles: []string{"mygo/main.go"}}
-	u.Check(true)
-	checked(t, u, posted)
-	if st, _ := u.Status(); st != Conflict || !slices.Equal(u.ConflictFiles(), []string{"mygo/main.go"}) {
-		t.Fatalf("after conflict: status=%v files=%v", st, u.ConflictFiles())
-	}
-	if !slices.Equal(notified, []Status{AutoUpdated, Conflict}) {
-		t.Fatalf("notified = %v, want [AutoUpdated Conflict]", notified)
-	}
-}
