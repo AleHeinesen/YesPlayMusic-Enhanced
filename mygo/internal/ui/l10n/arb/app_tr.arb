@@ -662,5 +662,13 @@
   "commentMoreReplies": "Daha fazla yanıt",
   "commentHideReplies": "Yanıtları gizle",
   "matchApproximate": "Yaklaşık eşleşme",
-  "matchMatchedFrom": "Eşleşen: {info}"
+  "matchMatchedFrom": "Eşleşen: {info}",
+  "updaterAutoUpdated": "Upstream üzerinden otomatik güncellendi (+{count} commit). Uygulamak için yeniden başlatın.",
+  "updaterRestartNow": "Şimdi Yeniden Başlat",
+  "updaterConflict": "Upstream ile çakışma var; güncelleme iptal edildi",
+  "updaterConflictToast": "Otomatik güncelleme başarısız: upstream ile çakışma var",
+  "updaterDirty": "Commit edilmemiş yerel değişiklikler var; güncelleme atlandı",
+  "pluginGitUpdatedToast": "{name} upstream üzerinden güncellendi (+{count} commit) ve yeniden yüklendi",
+  "pluginGitConflictToast": "{name} otomatik güncelleme başarısız: upstream ile çakışma",
+  "pluginGitDirtyToast": "{name} içinde commit edilmemiş değişiklikler var; atlandı"
 }

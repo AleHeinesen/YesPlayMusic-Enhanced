@@ -662,5 +662,13 @@
   "commentMoreReplies": "Mais respostas",
   "commentHideReplies": "Ocultar respostas",
   "matchApproximate": "Aproximado",
-  "matchMatchedFrom": "Correspondência: {info}"
+  "matchMatchedFrom": "Correspondência: {info}",
+  "updaterAutoUpdated": "Atualizado automaticamente do upstream (+{count} commits). Reinicie para aplicar.",
+  "updaterRestartNow": "Reiniciar agora",
+  "updaterConflict": "Conflitos com upstream; atualização cancelada",
+  "updaterConflictToast": "Falha na atualização automática: conflitos com upstream",
+  "updaterDirty": "Alterações locais não confirmadas; atualização ignorada",
+  "pluginGitUpdatedToast": "{name} atualizado do upstream (+{count} commits) e recarregado",
+  "pluginGitConflictToast": "{name}: falha na atualização por conflitos com upstream",
+  "pluginGitDirtyToast": "{name} tem alterações locais não confirmadas; ignorado"
 }

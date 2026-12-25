@@ -662,5 +662,13 @@
   "commentMoreReplies": "Balasan lainnya",
   "commentHideReplies": "Sembunyikan balasan",
   "matchApproximate": "Kecocokan perkiraan",
-  "matchMatchedFrom": "Dicocokkan: {info}"
+  "matchMatchedFrom": "Dicocokkan: {info}",
+  "updaterAutoUpdated": "Diperbarui otomatis dari upstream (+{count} commit). Mulai ulang untuk menerapkan.",
+  "updaterRestartNow": "Mulai Ulang",
+  "updaterConflict": "Konflik dengan upstream; pembaruan dibatalkan",
+  "updaterConflictToast": "Pembaruan otomatis gagal: konflik dengan upstream",
+  "updaterDirty": "Ada perubahan lokal belum di-commit; pembaruan dilewati",
+  "pluginGitUpdatedToast": "{name} diperbarui dari upstream (+{count} commit) dan dimuat ulang",
+  "pluginGitConflictToast": "{name}: pembaruan otomatis gagal karena konflik dengan upstream",
+  "pluginGitDirtyToast": "{name} memiliki perubahan lokal belum di-commit; dilewati"
 }

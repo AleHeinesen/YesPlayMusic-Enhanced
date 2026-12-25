@@ -471,3 +471,13 @@ func SignInDialogTitle(name string) string    { return f("signInDialogTitle", "n
 func ActionClose() string                     { return t("actionClose") }
 func StateCopied() string                     { return t("stateCopied") }
 func ActionManagePlugins() string             { return t("actionManagePlugins") }
+func UpdaterAutoUpdated(count int) string     { return f("updaterAutoUpdated", "count", num(count)) }
+func UpdaterRestartNow() string               { return t("updaterRestartNow") }
+func UpdaterConflict() string                 { return t("updaterConflict") }
+func UpdaterConflictToast() string            { return t("updaterConflictToast") }
+func UpdaterDirty() string                    { return t("updaterDirty") }
+func PluginGitUpdatedToast(name string, count int) string {
+	return f("pluginGitUpdatedToast", "name", name, "count", num(count))
+}
+func PluginGitConflictToast(name string) string { return f("pluginGitConflictToast", "name", name) }
+func PluginGitDirtyToast(name string) string    { return f("pluginGitDirtyToast", "name", name) }

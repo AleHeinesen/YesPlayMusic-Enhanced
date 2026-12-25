@@ -662,5 +662,13 @@
   "commentMoreReplies": "Ещё ответы",
   "commentHideReplies": "Скрыть ответы",
   "matchApproximate": "Примерное совп.",
-  "matchMatchedFrom": "Совпадение: {info}"
+  "matchMatchedFrom": "Совпадение: {info}",
+  "updaterAutoUpdated": "Автоматически обновлено из upstream (+{count} коммитов). Перезапустите для применения.",
+  "updaterRestartNow": "Перезапустить",
+  "updaterConflict": "Конфликты с upstream; обновление отменено",
+  "updaterConflictToast": "Ошибка автообновления: конфликты с upstream, обновление отменено",
+  "updaterDirty": "Есть незафиксированные локальные изменения; обновление пропущено",
+  "pluginGitUpdatedToast": "{name} обновлено из upstream (+{count} коммитов) и перезагружено",
+  "pluginGitConflictToast": "{name}: ошибка автообновления из-за конфликтов с upstream",
+  "pluginGitDirtyToast": "{name} имеет незафиксированные изменения; пропущено"
 }

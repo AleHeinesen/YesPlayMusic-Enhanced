@@ -662,5 +662,13 @@
   "commentMoreReplies": "返信をもっと見る",
   "commentHideReplies": "返信を折りたたむ",
   "matchApproximate": "近似一致",
-  "matchMatchedFrom": "一致先：{info}"
+  "matchMatchedFrom": "一致先：{info}",
+  "updaterAutoUpdated": "アップストリームから自動更新しました（+{count} コミット）。再起動後に反映されます。",
+  "updaterRestartNow": "今すぐ再起動",
+  "updaterConflict": "アップストリームと競合するため更新を中止しました",
+  "updaterConflictToast": "自動更新に失敗：アップストリームと競合したため中止しました",
+  "updaterDirty": "未コミットの変更があるため自動更新をスキップしました",
+  "pluginGitUpdatedToast": "{name} をアップストリームから自動更新（+{count} コミット）し再読み込みしました",
+  "pluginGitConflictToast": "{name} の自動更新に失敗：アップストリームと競合したため中止しました",
+  "pluginGitDirtyToast": "{name} に未コミットの変更があるため自動更新をスキップしました"
 }

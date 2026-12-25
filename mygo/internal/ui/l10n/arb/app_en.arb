@@ -662,5 +662,13 @@
   "commentMoreReplies": "More replies",
   "commentHideReplies": "Hide replies",
   "matchApproximate": "Approximate",
-  "matchMatchedFrom": "Matched: {info}"
+  "matchMatchedFrom": "Matched: {info}",
+  "updaterAutoUpdated": "Auto-updated from upstream (+{count} commits). Restart to apply.",
+  "updaterRestartNow": "Restart Now",
+  "updaterConflict": "Conflicts with upstream; update cancelled",
+  "updaterConflictToast": "Auto-update failed: conflicts with upstream; update cancelled",
+  "updaterDirty": "Uncommitted local changes; auto-update skipped",
+  "pluginGitUpdatedToast": "{name} auto-updated from upstream (+{count} commits) and reloaded",
+  "pluginGitConflictToast": "{name} auto-update failed: conflicts with upstream; update cancelled",
+  "pluginGitDirtyToast": "{name} has uncommitted local changes; auto-update skipped"
 }

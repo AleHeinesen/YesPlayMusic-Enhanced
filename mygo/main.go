@@ -245,19 +245,24 @@ func run() error {
 			}
 		})
 	}
+	autoCheck := platform.NewFlagFile(dirs.Data, "updater.json", "autoCheck")
 	stats := newStats(dirs.Data, appVersion)
 	extensions = plugins.New(plugins.Options{
-		Root:        filepath.Join(dirs.Data, "plugins"),
-		DataRoot:    filepath.Join(dirs.Data, "plugin-data"),
-		AppVersion:  appVersion,
-		Language:    l10n.BCP47(),
-		Prefs:       prefs,
-		Post:        post,
-		Toast:       toast,
-		AutoUpdated: l10n.PluginAutoUpdatedToast,
-		Explain:     l10n.Explain,
-		Ask:         host.Ask,
-		SetPlaying:  playing.SetCurrentPlaying,
+		Root:         filepath.Join(dirs.Data, "plugins"),
+		DataRoot:     filepath.Join(dirs.Data, "plugin-data"),
+		AppVersion:   appVersion,
+		Language:     l10n.BCP47(),
+		Prefs:        prefs,
+		Post:         post,
+		Toast:        toast,
+		AutoUpdated:  l10n.PluginAutoUpdatedToast,
+		GitUpdated:   l10n.PluginGitUpdatedToast,
+		GitConflict:  l10n.PluginGitConflictToast,
+		GitDirty:     l10n.PluginGitDirtyToast,
+		AutoCheckGit: func() bool { return autoCheck.Get(true) },
+		Explain:      l10n.Explain,
+		Ask:          host.Ask,
+		SetPlaying:   playing.SetCurrentPlaying,
 		// Songs of the source left don't stay in the queue.
 		SourceChanged: playing.Leave,
 		AccountChanged: func(id string) {
@@ -297,10 +302,60 @@ func run() error {
 	nav := navigation.New()
 	nav.SetLibraryTab(prefs.LibraryDefaultTab())
 	keys := shortcuts.New(chosen.Shortcuts, runtime.GOOS == "darwin", func(b json.RawMessage) { prefs.SetRaw("shortcuts", b) })
-	autoCheck := platform.NewFlagFile(dirs.Data, "updater.json", "autoCheck")
 	updater := about.NewUpdater(appVersion, autoCheck.Get(true))
 	updater.Latest, updater.Post = latestRelease, post
 	updater.Save = func(on bool) { _ = autoCheck.Set(on) }
+	if appRepo, goBin := platform.FindAppRepo(dirs.Data); appRepo != "" {
+		updater.AutoRebase = func() (about.RebaseResult, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			defer cancel()
+			res, err := platform.SyncUpstream(ctx, appRepo)
+			if err != nil {
+				return about.RebaseResult{}, err
+			}
+			switch res.Outcome {
+			case platform.SyncUpToDate:
+				return about.RebaseResult{Status: about.UpToDate}, nil
+			case platform.SyncConflict:
+				return about.RebaseResult{Status: about.Conflict, BehindCount: res.BehindCount, ConflictFiles: res.ConflictFiles}, nil
+			case platform.SyncDirty:
+				return about.RebaseResult{Status: about.Dirty}, nil
+			case platform.SyncUpdated:
+				ver, buildErr := platform.RebuildAppBinary(ctx, appRepo, goBin, "")
+				if buildErr != nil {
+					log.Printf("updater: rebuild failed after rebase, rolling back: %v", buildErr)
+					_ = platform.RollbackRepo(ctx, appRepo, res.BeforeHead)
+					return about.RebaseResult{Status: about.Conflict, BehindCount: res.BehindCount}, nil
+				}
+				return about.RebaseResult{Status: about.AutoUpdated, BehindCount: res.BehindCount, Version: ver}, nil
+			default:
+				return about.RebaseResult{Status: about.UpToDate}, nil
+			}
+		}
+		updater.OnResult = func(st about.Status, res about.RebaseResult, manual bool) {
+			switch st {
+			case about.AutoUpdated:
+				toast(l10n.UpdaterAutoUpdated(res.BehindCount))
+			case about.Conflict:
+				msg := l10n.UpdaterConflictToast()
+				if len(res.ConflictFiles) > 0 {
+					msg += " (" + strings.Join(res.ConflictFiles, ", ") + ")"
+				}
+				toast(msg)
+			case about.Dirty:
+				if manual {
+					toast(l10n.UpdaterDirty())
+				}
+			}
+		}
+		updater.Restart = func() {
+			if err := platform.RelaunchApp(); err != nil {
+				log.Printf("updater: relaunch failed: %v", err)
+				return
+			}
+			mygo.App.Quit()
+		}
+	}
 	analytics := about.NewAnalytics(stats.Enabled(), stats.SetEnabled)
 	liked := likes.New()
 	covers := artwork.New(thumbs.Load, post)
@@ -447,7 +502,9 @@ func run() error {
 		opening(window)
 		keys.Attach(globalShortcuts, func(a shortcuts.Action) { shell.RunShortcut(shellApp, a) })
 		mygo.App.OnWillQuit(func(*mygo.QuitEvent) { keys.Detach() })
-		updater.Native = systemUpdater(updater.AutoCheck())
+		if updater.AutoRebase == nil {
+			updater.Native = systemUpdater(updater.AutoCheck())
+		}
 		updater.Start()
 		stats.Start(func() []analyticsEvent {
 			events := make(chan []analyticsEvent, 1)

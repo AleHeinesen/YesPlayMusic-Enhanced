@@ -662,5 +662,13 @@
   "commentMoreReplies": "ดูการตอบกลับเพิ่มเติม",
   "commentHideReplies": "ซ่อนการตอบกลับ",
   "matchApproximate": "ตรงกันใกล้เคียง",
-  "matchMatchedFrom": "จับคู่กับ: {info}"
+  "matchMatchedFrom": "จับคู่กับ: {info}",
+  "updaterAutoUpdated": "อัปเดตอัตโนมัติจาก upstream แล้ว (+{count} คอมมิต) รีสตาร์ตเพื่อใช้งาน",
+  "updaterRestartNow": "รีสตาร์ตทันที",
+  "updaterConflict": "เกิดข้อขัดแย้งกับ upstream ยกเลิกการอัปเดตแล้ว",
+  "updaterConflictToast": "อัปเดตอัตโนมัติล้มเหลว: เกิดข้อขัดแย้งกับ upstream",
+  "updaterDirty": "มีการแก้ไขในเครื่องที่ยังไม่คอมมิต ข้ามการอัปเดตแล้ว",
+  "pluginGitUpdatedToast": "อัปเดต {name} จาก upstream (+{count} คอมมิต) และโหลดใหม่แล้ว",
+  "pluginGitConflictToast": "อัปเดต {name} ล้มเหลว: เกิดข้อขัดแย้งกับ upstream",
+  "pluginGitDirtyToast": "{name} มีการแก้ไขที่ยังไม่คอมมิต ข้ามการอัปเดตแล้ว"
 }
