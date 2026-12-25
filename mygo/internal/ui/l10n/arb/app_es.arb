@@ -679,6 +679,7 @@
   "albumIntro": "Acerca del álbum",
   "artistIntro": "Acerca del artista",
   "introUnavailable": "Sin descripción disponible",
+  "actionLocateCurrent": "Ubicar canción actual",
   "settingsCoverStyle": "Portada en reproducción",
   "coverStyleTilt": "Inclinación clásica",
   "coverStyleFull": "Completa"

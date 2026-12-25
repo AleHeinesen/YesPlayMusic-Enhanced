@@ -234,9 +234,8 @@ func (p *Pages) albumTracks(a *model.Album) {
 		total += t.Duration
 	}
 	minutes := int(math.Round(total.Seconds() / 60))
-	scroll := p.scrolls.at("detail/album/" + a.ID + "/tracks")
-	opening := ui.Untrack(scroll.Y) <= 0
-	ui.Current().Post(func() { opening = false })
+	scrollKey := "detail/album/" + a.ID + "/tracks"
+	scroll := p.scrolls.at(scrollKey)
 
 	hasComments := p.Content.CanShowAlbumComments(a)
 	tab := ui.NewSignal(0) // 0 = tracks, 1 = comments
@@ -302,6 +301,13 @@ func (p *Pages) albumTracks(a *model.Album) {
 				ui.Column().Style(s.Size(s.Fill), s.MinHeight(0)).Children(func() {
 					p.albumIntroCard(a)
 					ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+						autoIdx := -1
+						if cur := p.Playback.Current().Peek(); cur != nil {
+							if idx := findTrackIndex(a.Tracks, cur.Key()); idx >= 0 && p.shouldAutoLocate(scrollKey, cur.Key()) {
+								autoIdx = idx
+							}
+						}
+						opening := ui.Untrack(scroll.Y) <= 0 && autoIdx < 0
 						type row struct {
 							track *model.Track
 							i     int // -1 for the footer
@@ -323,7 +329,25 @@ func (p *Pages) albumTracks(a *model.Album) {
 						}).EstimatedRowHeight(48).Label(l10n.AlbumTracks())
 						list.TrackScroll(scroll).Scrollbars(false)
 						list.Style(s.Size(s.Fill), s.PaddingTop(12))
+						ui.Current().Post(func() {
+							opening = false
+							if autoIdx >= 0 {
+								list.ScrollTo(autoIdx, s.Center)
+							}
+						})
 						trackFade(scroll)
+						currentIdx := func() int {
+							cur := p.Playback.Current().Get()
+							if cur == nil {
+								return -1
+							}
+							return findTrackIndex(a.Tracks, cur.Key())
+						}
+						locateCurrentButton(func() bool { return currentIdx() >= 0 }, 16, barInset+20, func() {
+							if idx := ui.Untrack(currentIdx); idx >= 0 {
+								list.ScrollTo(idx, s.Center, locateScrollAnim)
+							}
+						})
 					})
 				})
 			})
@@ -580,6 +604,7 @@ func (p *Pages) albumTrack(a *model.Album, t *model.Track, i int) {
 			p.Playback.Toggle()
 			return
 		}
+		p.markAutoLocated("detail/album/"+a.ID+"/tracks", t.Key())
 		p.Playback.Play(p.albumSongs(a), i)
 	}
 	liked := func() bool { return p.Likes.Has(t.Key()) }

@@ -308,15 +308,23 @@ func (l *Library) songs(source string) {
 				Style(theme.Text(13, 600, theme.Body), s.TextColor(theme.Faint))
 		})
 	ui.DynamicOn(l.songOrder.Get, func(o songOrder) {
+		sKey := "library/" + source + "/songs/" + o.scrollKey()
 		songList{
-			timeline: timeline,
-			playback: l.Playback,
-			artwork:  l.Artwork,
-			links:    l.links,
-			scroll:   l.scrolls.at("library/" + source + "/songs/" + o.scrollKey()),
-			play:     func(index int) { l.Playback.Play(l.listed(timeline), index) },
-			liked:    func(t *model.Track) bool { return l.Likes.Has(t.Key()) },
-			like:     func(t *model.Track) { l.Likes.Toggle(t.Key()) },
+			pages:     l.Pages,
+			scrollKey: sKey,
+			timeline:  timeline,
+			playback:  l.Playback,
+			artwork:   l.Artwork,
+			links:     l.links,
+			scroll:    l.scrolls.at(sKey),
+			play: func(index int) {
+				if tracks := ui.Untrack(timeline.Get).tracks; index >= 0 && index < len(tracks) {
+					l.markAutoLocated(sKey, tracks[index].Key())
+				}
+				l.Playback.Play(l.listed(timeline), index)
+			},
+			liked: func(t *model.Track) bool { return l.Likes.Has(t.Key()) },
+			like:  func(t *model.Track) { l.Likes.Toggle(t.Key()) },
 			menu: func(row ui.Element, t *model.Track) func() bool {
 				return l.contextMenu(row, func() menu { return l.trackMenu(t) })
 			},

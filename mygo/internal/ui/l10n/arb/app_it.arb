@@ -680,6 +680,7 @@
   "albumIntro": "Informazioni sull’album",
   "artistIntro": "Informazioni sull’artista",
   "introUnavailable": "Nessuna descrizione disponibile",
+  "actionLocateCurrent": "Individua brano corrente",
   "settingsCoverStyle": "Copertina in riproduzione",
   "coverStyleTilt": "Inclinata classica",
   "coverStyleFull": "Completa"

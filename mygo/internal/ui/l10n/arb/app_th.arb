@@ -680,6 +680,7 @@
   "albumIntro": "เกี่ยวกับอัลบั้ม",
   "artistIntro": "เกี่ยวกับศิลปิน",
   "introUnavailable": "ไม่มีคำอธิบาย",
+  "actionLocateCurrent": "ไปยังเพลงที่กำลังเล่น",
   "settingsCoverStyle": "หน้าปกขณะเล่น",
   "coverStyleTilt": "เอียงคลาสสิก",
   "coverStyleFull": "แสดงเต็มภาพ"

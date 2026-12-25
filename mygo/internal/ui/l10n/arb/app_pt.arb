@@ -680,6 +680,7 @@
   "albumIntro": "Sobre o álbum",
   "artistIntro": "Sobre o artista",
   "introUnavailable": "Nenhuma descrição disponível",
+  "actionLocateCurrent": "Localizar música atual",
   "settingsCoverStyle": "Capa em reprodução",
   "coverStyleTilt": "Inclinação clássica",
   "coverStyleFull": "Completa"

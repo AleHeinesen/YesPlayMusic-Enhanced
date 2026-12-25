@@ -680,6 +680,7 @@
   "albumIntro": "Over het album",
   "artistIntro": "Over de artiest",
   "introUnavailable": "Geen beschrijving beschikbaar",
+  "actionLocateCurrent": "Huidig nummer opzoeken",
   "settingsCoverStyle": "Hoes tijdens afspelen",
   "coverStyleTilt": "Klassiek gekanteld",
   "coverStyleFull": "Volledig"

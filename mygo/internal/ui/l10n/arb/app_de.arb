@@ -679,6 +679,7 @@
   "albumIntro": "Über das Album",
   "artistIntro": "Über den Künstler",
   "introUnavailable": "Keine Beschreibung verfügbar",
+  "actionLocateCurrent": "Aktuellen Titel finden",
   "settingsCoverStyle": "Cover-Ansicht",
   "coverStyleTilt": "Klassisch geneigt",
   "coverStyleFull": "Vollständig"
