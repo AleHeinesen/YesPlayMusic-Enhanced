@@ -676,6 +676,8 @@
   "artistIntro": "เกี่ยวกับศิลปิน",
   "introUnavailable": "ไม่มีคำอธิบาย",
   "actionLocateCurrent": "ไปยังเพลงที่กำลังเล่น",
+  "commentUnavailable": "ไม่มีความคิดเห็น",
+  "commentPluginUnsupported": "ปลั๊กอินนี้ยังไม่รองรับความคิดเห็นอัลบั้ม",
   "settingsCoverStyle": "หน้าปกขณะเล่น",
   "coverStyleTilt": "เอียงคลาสสิก",
   "coverStyleFull": "แสดงเต็มภาพ"

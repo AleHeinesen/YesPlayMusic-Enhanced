@@ -2219,6 +2219,14 @@
   "@actionLocateCurrent": {
     "description": "Tooltip and accessible label for the floating button that scrolls to the currently playing track"
   },
+  "commentUnavailable": "未获取到评论",
+  "@commentUnavailable": {
+    "description": "Placeholder text shown when comments could not be fetched or matched on the selected platform"
+  },
+  "commentPluginUnsupported": "该插件暂不支持专辑评论",
+  "@commentPluginUnsupported": {
+    "description": "Placeholder text shown when the selected plugin does not support this type of comments"
+  },
   "settingsCoverStyle": "播放页封面",
   "@settingsCoverStyle": {
     "description": "Setting label for the Now Playing album cover presentation style"

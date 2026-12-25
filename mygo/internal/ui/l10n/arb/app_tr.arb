@@ -676,6 +676,8 @@
   "artistIntro": "Sanatçı Hakkında",
   "introUnavailable": "Açıklama alınamadı",
   "actionLocateCurrent": "Çalan şarkıya git",
+  "commentUnavailable": "Yorum alınamadı",
+  "commentPluginUnsupported": "Bu eklenti albüm yorumlarını desteklemiyor",
   "settingsCoverStyle": "Çalma kapağı",
   "coverStyleTilt": "Klasik Eğik",
   "coverStyleFull": "Tam Kapak"

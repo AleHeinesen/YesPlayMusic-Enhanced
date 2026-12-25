@@ -196,49 +196,58 @@ func albumSortOrderLabel(key string) string {
 }
 
 func (p *Pages) albumCommentsPane(a *model.Album, cmtTotal *ui.Signal[int]) {
-	var initialList []online.AlbumCommentTarget
-	var initial online.AlbumCommentTarget
-	if a.Source != "" && p.Content.SourceCan(a.Source, "albumComments") {
-		initial = online.AlbumCommentTarget{
-			Source:     a.Source,
-			SourceName: p.Content.SourceName(a.Source),
-			AlbumID:    a.ID,
-		}
-		initialList = []online.AlbumCommentTarget{initial}
-	}
+	initialList := p.Content.AlbumCommentSourceSlots(a)
 	targets := ui.NewSignalFunc(initialList, nil)
-	activeTarget := ui.NewSignal(initial)
+	activeSrc := ui.NewSignal("")
 	sort := ui.NewSignal("hot")
 
 	p.Content.AlbumCommentSources(a, func(list []online.AlbumCommentTarget) {
-		if len(list) == 0 {
-			return
-		}
-		targets.Set(list)
-		cur := activeTarget.Peek()
-		if cur.Source == "" || cur.AlbumID == "" {
-			activeTarget.Set(list[0])
-			return
-		}
-		for _, ct := range list {
-			if ct.Source == cur.Source && ct.AlbumID == cur.AlbumID &&
-				(ct.Approximate != cur.Approximate || ct.MatchSummary != cur.MatchSummary) {
-				activeTarget.Set(ct)
-				break
-			}
+		if len(list) > 0 {
+			targets.Set(list)
 		}
 	})
 
+	currentTarget := func() online.AlbumCommentTarget {
+		list := targets.Get()
+		if len(list) == 0 {
+			return online.AlbumCommentTarget{}
+		}
+		if want := activeSrc.Get(); want != "" {
+			for _, ct := range list {
+				if ct.Source == want {
+					return ct
+				}
+			}
+		}
+		for _, ct := range list {
+			if ct.AlbumID != "" && !ct.Unsupported {
+				return ct
+			}
+		}
+		return list[0]
+	}
+	targetOf := func(srcID string) online.AlbumCommentTarget {
+		for _, ct := range targets.Get() {
+			if ct.Source == srcID {
+				return ct
+			}
+		}
+		return online.AlbumCommentTarget{Source: srcID}
+	}
+
 	ui.Column().Style(s.Size(s.Fill), s.MinHeight(0)).Children(func() {
-		// Platform switcher pills when album comments exist on 2+ enabled platforms.
-		ui.Show(func() bool { return len(targets.Get()) > 1 }, func() {
+		// Always show all enabled platforms so users can see every source's status.
+		ui.Show(func() bool { return len(targets.Get()) > 0 }, func() {
 			ui.Row().Style(s.MarginTop(12), s.Gap(8), s.Wrap(true), s.NoShrink(true)).Children(func() {
 				ui.For(targets.Get, func(ct online.AlbumCommentTarget) string { return ct.Source }, func(ct online.AlbumCommentTarget) {
-					on := func() bool { return activeTarget.Get().Source == ct.Source }
+					srcID := ct.Source
+					on := func() bool { return currentTarget().Source == srcID }
+					missing := func() bool {
+						cur := targetOf(srcID)
+						return !cur.Loading && (cur.Unsupported || cur.AlbumID == "")
+					}
 					ui.ButtonBase().Label(ct.SourceName).AccessSelected(on).OnClick(func() {
-						if activeTarget.Peek().Source != ct.Source {
-							activeTarget.Set(ct)
-						}
+						activeSrc.Set(srcID)
 					}).Group().Style(widget.Press(0.95)).Children(func() {
 						ui.Row().Style(
 							s.Height(28), s.PaddingX(12), s.Radius(14), s.Align(s.Center), s.Gap(6),
@@ -247,14 +256,16 @@ func (p *Pages) albumCommentsPane(a *model.Album, cmtTotal *ui.Signal[int]) {
 						).Children(func() {
 							ui.Text(ct.SourceName).Style(
 								theme.Text(12, 700, theme.Semi),
-								s.TextColor(theme.White.Alpha(0.8)), s.When(on, s.TextColor(theme.Ground)),
+								s.TextColor(theme.White.Alpha(0.8)),
+								s.When(missing, s.TextColor(theme.White.Alpha(0.48))),
+								s.When(on, s.TextColor(theme.Ground)),
 							)
-							if ct.Approximate {
+							ui.Show(func() bool { return targetOf(srcID).Approximate }, func() {
 								ui.Box().Style(
 									s.Size(5), s.Radius(2.5), s.NoShrink(true),
 									s.Background(s.RGB(245, 180, 70)),
 								)
-							}
+							})
 						})
 					})
 				})
@@ -262,7 +273,7 @@ func (p *Pages) albumCommentsPane(a *model.Album, cmtTotal *ui.Signal[int]) {
 		})
 
 		// Compact notice only for low-confidence (Tier 1) approximate album matches.
-		ui.DynamicOn(activeTarget.Get, func(ct online.AlbumCommentTarget) {
+		ui.DynamicOn(currentTarget, func(ct online.AlbumCommentTarget) {
 			if !ct.Approximate {
 				return
 			}
@@ -282,15 +293,36 @@ func (p *Pages) albumCommentsPane(a *model.Album, cmtTotal *ui.Signal[int]) {
 			})
 		})
 
-		ui.DynamicOn(func() [3]string {
-			ct := activeTarget.Get()
-			return [3]string{ct.Source, ct.AlbumID, sort.Get()}
-		}, func(state [3]string) {
-			source, albumID, order := state[0], state[1], state[2]
-			if source == "" || albumID == "" {
+		type albumFeedState struct {
+			source      string
+			albumID     string
+			order       string
+			loading     bool
+			unsupported bool
+		}
+		ui.DynamicOn(func() albumFeedState {
+			ct := currentTarget()
+			return albumFeedState{
+				source:      ct.Source,
+				albumID:     ct.AlbumID,
+				order:       sort.Get(),
+				loading:     ct.Loading,
+				unsupported: ct.Unsupported,
+			}
+		}, func(state albumFeedState) {
+			if state.loading {
 				ui.Text(l10n.StateLoading()).Style(s.MarginTop(32), theme.Text(15, 600, theme.Body), s.TextColor(detailFaint))
 				return
 			}
+			if state.unsupported {
+				ui.Text(l10n.CommentPluginUnsupported()).Style(s.MarginTop(32), theme.Text(15, 600, theme.Body), s.TextColor(detailFaint))
+				return
+			}
+			if state.albumID == "" {
+				ui.Text(l10n.CommentUnavailable()).Style(s.MarginTop(32), theme.Text(15, 600, theme.Body), s.TextColor(detailFaint))
+				return
+			}
+			source, albumID, order := state.source, state.albumID, state.order
 			f := p.albumFeedOf(source, albumID, order, cmtTotal)
 			hotFeed := p.albumFeeds[[3]string{source, albumID, "hot"}]
 			sortsList := func() []string {

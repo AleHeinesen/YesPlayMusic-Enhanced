@@ -676,6 +676,8 @@
   "artistIntro": "Tentang Artis",
   "introUnavailable": "Deskripsi tidak tersedia",
   "actionLocateCurrent": "Temukan lagu saat ini",
+  "commentUnavailable": "Komentar tidak tersedia",
+  "commentPluginUnsupported": "Plugin ini belum mendukung komentar album",
   "settingsCoverStyle": "Sampul Sedang Diputar",
   "coverStyleTilt": "Miring Klasik",
   "coverStyleFull": "Penuh"

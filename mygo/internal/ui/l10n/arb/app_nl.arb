@@ -676,6 +676,8 @@
   "artistIntro": "Over de artiest",
   "introUnavailable": "Geen beschrijving beschikbaar",
   "actionLocateCurrent": "Huidig nummer opzoeken",
+  "commentUnavailable": "Geen reacties beschikbaar",
+  "commentPluginUnsupported": "Deze plug-in ondersteunt geen albumreacties",
   "settingsCoverStyle": "Hoes tijdens afspelen",
   "coverStyleTilt": "Klassiek gekanteld",
   "coverStyleFull": "Volledig"

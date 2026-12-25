@@ -676,6 +676,8 @@
   "artistIntro": "Sobre o artista",
   "introUnavailable": "Nenhuma descrição disponível",
   "actionLocateCurrent": "Localizar música atual",
+  "commentUnavailable": "Nenhum comentário disponível",
+  "commentPluginUnsupported": "Este plugin não suporta comentários de álbum",
   "settingsCoverStyle": "Capa em reprodução",
   "coverStyleTilt": "Inclinação clássica",
   "coverStyleFull": "Completa"

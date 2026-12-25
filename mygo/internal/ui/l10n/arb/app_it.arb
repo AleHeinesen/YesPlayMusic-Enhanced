@@ -676,6 +676,8 @@
   "artistIntro": "Informazioni sull’artista",
   "introUnavailable": "Nessuna descrizione disponibile",
   "actionLocateCurrent": "Individua brano corrente",
+  "commentUnavailable": "Nessun commento disponibile",
+  "commentPluginUnsupported": "Questo plugin non supporta i commenti agli album",
   "settingsCoverStyle": "Copertina in riproduzione",
   "coverStyleTilt": "Inclinata classica",
   "coverStyleFull": "Completa"

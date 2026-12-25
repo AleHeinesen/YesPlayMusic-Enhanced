@@ -280,51 +280,71 @@ func sortOrderLabel(key string) string {
 // expandable floor replies.
 func (n *Page) comments() {
 	t := ui.Untrack(n.Playback.Current().Get)
-	primSrc, primID := n.Content.CommentsSource(t)
-	if primSrc == "" {
-		primSrc, primID = t.Source, t.ID
-	}
-	initial := online.CommentTarget{
-		Source:     primSrc,
-		SourceName: n.Content.SourceName(primSrc),
-		TrackID:    primID,
-	}
-	if primSrc != t.Source {
-		if m, ok := n.Content.PeekMatchMeta(primSrc, t); ok && m.TrackID == primID {
-			initial.Approximate = m.Approximate
-			initial.MatchSummary = m.Summary()
+	initialList := n.Content.CommentSourceSlots(t)
+	if len(initialList) == 0 {
+		primSrc, primID := n.Content.CommentsSource(t)
+		if primSrc == "" {
+			primSrc, primID = t.Source, t.ID
 		}
+		initialList = []online.CommentTarget{{
+			Source:     primSrc,
+			SourceName: n.Content.SourceName(primSrc),
+			TrackID:    primID,
+		}}
 	}
-	targets := ui.NewSignalFunc([]online.CommentTarget{initial}, nil)
-	activeTarget := ui.NewSignal(initial)
+	targets := ui.NewSignalFunc(initialList, nil)
+	activeSrc := ui.NewSignal("")
 	sort := ui.NewSignal("hot")
 
 	n.Content.CommentSources(t, func(list []online.CommentTarget) {
 		if len(list) > 0 {
 			targets.Set(list)
-			cur := activeTarget.Peek()
+		}
+	})
+
+	currentTarget := func() online.CommentTarget {
+		list := targets.Get()
+		if len(list) == 0 {
+			return online.CommentTarget{}
+		}
+		if want := activeSrc.Get(); want != "" {
 			for _, ct := range list {
-				if ct.Source == cur.Source && ct.TrackID == cur.TrackID &&
-					(ct.Approximate != cur.Approximate || ct.MatchSummary != cur.MatchSummary) {
-					activeTarget.Set(ct)
-					break
+				if ct.Source == want {
+					return ct
 				}
 			}
 		}
-	})
+		for _, ct := range list {
+			if ct.TrackID != "" && !ct.Unsupported {
+				return ct
+			}
+		}
+		return list[0]
+	}
+	targetOf := func(srcID string) online.CommentTarget {
+		for _, ct := range targets.Get() {
+			if ct.Source == srcID {
+				return ct
+			}
+		}
+		return online.CommentTarget{Source: srcID}
+	}
 
 	ui.Column().PassThrough(true).Style(
 		s.Position(s.Absolute), s.Left(0), s.Top(queueTop), s.Bottom(0), s.Width(commentsWidth),
 	).Children(func() {
-		// Platform switcher pills when comments exist on 2+ enabled platforms.
-		ui.Show(func() bool { return len(targets.Get()) > 1 }, func() {
+		// Always show all enabled platforms so users can see every source's status.
+		ui.Show(func() bool { return len(targets.Get()) > 0 }, func() {
 			ui.Row().Style(s.MarginBottom(12), s.Gap(8), s.Wrap(true), s.NoShrink(true)).Children(func() {
 				ui.For(targets.Get, func(ct online.CommentTarget) string { return ct.Source }, func(ct online.CommentTarget) {
-					on := func() bool { return activeTarget.Get().Source == ct.Source }
+					srcID := ct.Source
+					on := func() bool { return currentTarget().Source == srcID }
+					missing := func() bool {
+						cur := targetOf(srcID)
+						return !cur.Loading && (cur.Unsupported || cur.TrackID == "")
+					}
 					ui.ButtonBase().Label(ct.SourceName).AccessSelected(on).OnClick(func() {
-						if activeTarget.Peek().Source != ct.Source {
-							activeTarget.Set(ct)
-						}
+						activeSrc.Set(srcID)
 					}).Group().Style(widget.Press(0.95)).Children(func() {
 						ui.Row().Style(
 							s.Height(28), s.PaddingX(12), s.Radius(14), s.Align(s.Center), s.Gap(6),
@@ -333,14 +353,16 @@ func (n *Page) comments() {
 						).Children(func() {
 							ui.Text(ct.SourceName).Style(
 								theme.Text(12, 700, theme.Semi),
-								s.TextColor(white(0.8)), s.When(on, s.TextColor(theme.Ground)),
+								s.TextColor(white(0.8)),
+								s.When(missing, s.TextColor(white(0.48))),
+								s.When(on, s.TextColor(theme.Ground)),
 							)
-							if ct.Approximate {
+							ui.Show(func() bool { return targetOf(srcID).Approximate }, func() {
 								ui.Box().Style(
 									s.Size(5), s.Radius(2.5), s.NoShrink(true),
 									s.Background(s.RGB(245, 180, 70)),
 								)
-							}
+							})
 						})
 					})
 				})
@@ -348,7 +370,7 @@ func (n *Page) comments() {
 		})
 
 		// Show a compact single-line notice only for low-confidence (Tier 1) matches.
-		ui.DynamicOn(activeTarget.Get, func(ct online.CommentTarget) {
+		ui.DynamicOn(currentTarget, func(ct online.CommentTarget) {
 			if !ct.Approximate {
 				return
 			}
@@ -368,11 +390,32 @@ func (n *Page) comments() {
 			})
 		})
 
-		ui.DynamicOn(func() [3]string {
-			ct := activeTarget.Get()
-			return [3]string{ct.Source, ct.TrackID, sort.Get()}
-		}, func(state [3]string) {
-			source, trackID, order := state[0], state[1], state[2]
+		type feedState struct {
+			source      string
+			trackID     string
+			order       string
+			loading     bool
+			unsupported bool
+		}
+		ui.DynamicOn(func() feedState {
+			ct := currentTarget()
+			return feedState{
+				source:      ct.Source,
+				trackID:     ct.TrackID,
+				order:       sort.Get(),
+				loading:     ct.Loading,
+				unsupported: ct.Unsupported,
+			}
+		}, func(state feedState) {
+			if state.loading {
+				ui.Text(l10n.StateLoading()).Style(s.MarginTop(24), theme.Text(15, 600, theme.Body), s.TextColor(white(0.5)))
+				return
+			}
+			if state.unsupported || state.trackID == "" {
+				ui.Text(l10n.CommentUnavailable()).Style(s.MarginTop(24), theme.Text(15, 600, theme.Body), s.TextColor(white(0.5)))
+				return
+			}
+			source, trackID, order := state.source, state.trackID, state.order
 			canLike := n.Content.SourceCan(source, "likeComment")
 			canPost := n.Content.SourceCan(source, "postComment")
 			f := n.feedOf(t, source, trackID, order)

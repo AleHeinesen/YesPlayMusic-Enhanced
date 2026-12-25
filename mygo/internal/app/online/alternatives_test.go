@@ -718,3 +718,90 @@ export function artist({ id }) {
 		t.Fatalf("IntroSources = %+v, want [kugou-lite(loaded), netease(loading)]", srcs)
 	}
 }
+
+func TestStripArtistPrefixAndMatchArtistPrefixedTitle(t *testing.T) {
+	// Kugou-style "Artist - Title" matches NetEase's clean "Title".
+	target := &model.Track{
+		Title:    "无限暖暖、FoldEcho - 亿万如此的星",
+		Artists:  []model.ArtistRef{{Name: "无限暖暖"}, {Name: "FoldEcho"}},
+		Album:    model.AlbumRef{Name: "无限暖暖——给曾是孩子的你"},
+		Duration: 157 * time.Second,
+	}
+	cand := &model.Track{
+		ID:       "3446341491",
+		Title:    "亿万如此的星",
+		Artists:  []model.ArtistRef{{Name: "无限暖暖"}, {Name: "FoldEcho"}},
+		Album:    model.AlbumRef{Name: "无限暖暖——给曾是孩子的你"},
+		Duration: 156834 * time.Millisecond,
+	}
+	if got, sc := matchTrackScored(target, []*model.Track{cand}); got == nil || got.ID != "3446341491" || sc.tier != 3 {
+		t.Fatalf("artist-prefixed match = (%+v, %+v), want 3446341491 tier=3", got, sc)
+	}
+	// Non-artist " - " suffix must NOT be stripped.
+	nonArtist := stripArtistPrefix("River - Acoustic Version", []model.ArtistRef{{Name: "John"}})
+	if nonArtist != "River - Acoustic Version" {
+		t.Fatalf("stripArtistPrefix unexpectedly altered non-artist title: %q", nonArtist)
+	}
+}
+
+func TestCommentAndAlbumCommentSourcesAlwaysIncludeAllEnabledPlugins(t *testing.T) {
+	makePlugin := func(id, name, js string) *plugin.Source {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), id)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		manifest := `{"id":"` + id + `","name":"` + name + `","version":"1.0.0","main":"index.js"}`
+		if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "index.js"), []byte(js), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s, err := plugin.StartSource(dir, plugin.SourceOptions{DataRoot: t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		return s
+	}
+
+	kg := makePlugin("kugou-lite", "酷狗音乐 Lite", `
+export function comments() { return { comments: [], total: 3, more: false }; }
+export function albumComments() { return { comments: [], total: 1, more: false }; }
+`)
+	ne := makePlugin("netease", "网易云音乐", `
+export function search({ kind }) { return { [kind]: [] }; }
+export function comments() { return { comments: [], total: 0, more: false }; }
+export function albumComments() { return { comments: [], total: 0, more: false }; }
+`)
+	// Third plugin supports track comments & search, but NOT albumComments (like multisource).
+	ms := makePlugin("multisource", "小林的音源扩展", `
+export function search({ kind }) { return { [kind]: [] }; }
+export function comments() { return { comments: [], total: 0, more: false }; }
+`)
+
+	pluginsMap := map[string]*plugin.Source{"kugou-lite": kg, "netease": ne, "multisource": ms}
+	c := &Content{
+		Data:    &Data{Dir: t.TempDir()},
+		Plugin:  func(id string) *plugin.Source { return pluginsMap[id] },
+		Sources: func() []*plugin.Source { return []*plugin.Source{kg, ne, ms} },
+		Post:    func(f func()) { f() },
+	}
+
+	tr := &model.Track{Source: "kugou-lite", ID: "k1", Title: "Unmatched Song", Artists: []model.ArtistRef{{Name: "X"}}}
+	tCh := make(chan []CommentTarget, 1)
+	c.CommentSources(tr, func(list []CommentTarget) { tCh <- list })
+	tGot := <-tCh
+	if len(tGot) != 3 || tGot[0].Source != "kugou-lite" || tGot[1].Source != "multisource" || tGot[1].TrackID != "" || tGot[2].Source != "netease" || tGot[2].TrackID != "" {
+		t.Fatalf("CommentSources = %+v, want all 3 enabled sources", tGot)
+	}
+
+	al := &model.Album{Source: "kugou-lite", ID: "a1", Name: "Unmatched Album"}
+	aCh := make(chan []AlbumCommentTarget, 1)
+	c.AlbumCommentSources(al, func(list []AlbumCommentTarget) { aCh <- list })
+	aGot := <-aCh
+	if len(aGot) != 3 || aGot[0].Source != "kugou-lite" || aGot[1].Source != "multisource" || !aGot[1].Unsupported || aGot[2].Source != "netease" || aGot[2].AlbumID != "" {
+		t.Fatalf("AlbumCommentSources = %+v, want kugou-lite, multisource(unsupported), netease(unmatched)", aGot)
+	}
+}

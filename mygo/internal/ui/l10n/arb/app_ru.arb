@@ -676,6 +676,8 @@
   "artistIntro": "Об исполнителе",
   "introUnavailable": "Описание недоступно",
   "actionLocateCurrent": "Найти текущий трек",
+  "commentUnavailable": "Комментарии недоступны",
+  "commentPluginUnsupported": "Этот плагин не поддерживает комментарии к альбомам",
   "settingsCoverStyle": "Обложка плеера",
   "coverStyleTilt": "Классический наклон",
   "coverStyleFull": "Полностью"

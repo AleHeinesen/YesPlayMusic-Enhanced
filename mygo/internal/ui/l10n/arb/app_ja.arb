@@ -676,6 +676,8 @@
   "artistIntro": "アーティスト紹介",
   "introUnavailable": "紹介を取得できませんでした",
   "actionLocateCurrent": "再生中の曲へ移動",
+  "commentUnavailable": "コメントを取得できませんでした",
+  "commentPluginUnsupported": "このプラグインはアルバムコメントに未対応です",
   "settingsCoverStyle": "再生画面のカバー",
   "coverStyleTilt": "クラシック傾斜",
   "coverStyleFull": "フル表示"
