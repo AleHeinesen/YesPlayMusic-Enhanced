@@ -23,56 +23,58 @@ import (
 type Op = string
 
 const (
-	OpSignIn             Op = "signIn"
-	OpSignOut            Op = "signOut"
-	OpAccount            Op = "account"
-	OpTestConnection     Op = "testConnection"
-	OpProfile            Op = "profile"
-	OpHome               Op = "home"
-	OpBrowse             Op = "browse"
-	OpSearch             Op = "search"
-	OpSuggest            Op = "suggest"
-	OpHotSearches        Op = "hotSearches"
-	OpLibrary            Op = "library"
-	OpRecent             Op = "recent"
-	OpPlayed             Op = "played"
-	OpLiked              Op = "liked"
-	OpIsLiked            Op = "isLiked"
-	OpLike               Op = "like"
-	OpAlbum              Op = "album"
-	OpArtist             Op = "artist"
-	OpSaveAlbum          Op = "saveAlbum"
-	OpFollowedArtists    Op = "followedArtists"
-	OpFollowArtist       Op = "followArtist"
-	OpSavedAlbums        Op = "savedAlbums"
-	OpPlaylists          Op = "playlists"
-	OpPlaylist           Op = "playlist"
-	OpSavePlaylist       Op = "savePlaylist"
-	OpCreatePlaylist     Op = "createPlaylist"
-	OpRenamePlaylist     Op = "renamePlaylist"
-	OpDeletePlaylist     Op = "deletePlaylist"
-	OpAddToPlaylist      Op = "addToPlaylist"
-	OpRemoveFromPlaylist Op = "removeFromPlaylist"
-	OpMovePlaylistTrack  Op = "movePlaylistTrack"
-	OpLookupLyrics       Op = "lookupLyrics"
-	OpLyrics             Op = "lyrics"
-	OpQualities          Op = "qualities"
-	OpStream             Op = "stream"
-	OpSimilar            Op = "similar"
-	OpStation            Op = "station"
-	OpDislike            Op = "dislike"
-	OpTrackMenu          Op = "trackMenu"
-	OpMenuAction         Op = "menuAction"
-	OpComments           Op = "comments"
-	OpCommentReplies     Op = "commentReplies"
-	OpPostComment        Op = "postComment"
-	OpLikeComment        Op = "likeComment"
-	OpTrackStats         Op = "trackStats"
-	OpNowPlaying         Op = "nowPlaying"
-	OpScrobble           Op = "scrobble"
-	OpPlayEnded          Op = "playEnded"
-	OpPlayback           Op = "playback"
-	OpLyricsChanged      Op = "lyricsChanged"
+	OpSignIn              Op = "signIn"
+	OpSignOut             Op = "signOut"
+	OpAccount             Op = "account"
+	OpTestConnection      Op = "testConnection"
+	OpProfile             Op = "profile"
+	OpHome                Op = "home"
+	OpBrowse              Op = "browse"
+	OpSearch              Op = "search"
+	OpSuggest             Op = "suggest"
+	OpHotSearches         Op = "hotSearches"
+	OpLibrary             Op = "library"
+	OpRecent              Op = "recent"
+	OpPlayed              Op = "played"
+	OpLiked               Op = "liked"
+	OpIsLiked             Op = "isLiked"
+	OpLike                Op = "like"
+	OpAlbum               Op = "album"
+	OpArtist              Op = "artist"
+	OpSaveAlbum           Op = "saveAlbum"
+	OpFollowedArtists     Op = "followedArtists"
+	OpFollowArtist        Op = "followArtist"
+	OpSavedAlbums         Op = "savedAlbums"
+	OpPlaylists           Op = "playlists"
+	OpPlaylist            Op = "playlist"
+	OpSavePlaylist        Op = "savePlaylist"
+	OpCreatePlaylist      Op = "createPlaylist"
+	OpRenamePlaylist      Op = "renamePlaylist"
+	OpDeletePlaylist      Op = "deletePlaylist"
+	OpAddToPlaylist       Op = "addToPlaylist"
+	OpRemoveFromPlaylist  Op = "removeFromPlaylist"
+	OpMovePlaylistTrack   Op = "movePlaylistTrack"
+	OpLookupLyrics        Op = "lookupLyrics"
+	OpLyrics              Op = "lyrics"
+	OpQualities           Op = "qualities"
+	OpStream              Op = "stream"
+	OpSimilar             Op = "similar"
+	OpStation             Op = "station"
+	OpDislike             Op = "dislike"
+	OpTrackMenu           Op = "trackMenu"
+	OpMenuAction          Op = "menuAction"
+	OpComments            Op = "comments"
+	OpCommentReplies      Op = "commentReplies"
+	OpAlbumComments       Op = "albumComments"
+	OpAlbumCommentReplies Op = "albumCommentReplies"
+	OpPostComment         Op = "postComment"
+	OpLikeComment         Op = "likeComment"
+	OpTrackStats          Op = "trackStats"
+	OpNowPlaying          Op = "nowPlaying"
+	OpScrobble            Op = "scrobble"
+	OpPlayEnded           Op = "playEnded"
+	OpPlayback            Op = "playback"
+	OpLyricsChanged       Op = "lyricsChanged"
 )
 
 // KnownOps are the ops the app uses; other exports are the plugin's own.
@@ -81,7 +83,7 @@ var KnownOps = []Op{OpSignIn, OpSignOut, OpAccount, OpTestConnection, OpProfile,
 	OpAlbum, OpArtist, OpSaveAlbum, OpFollowedArtists, OpFollowArtist, OpSavedAlbums, OpPlaylists, OpPlaylist,
 	OpSavePlaylist, OpCreatePlaylist, OpRenamePlaylist, OpDeletePlaylist, OpAddToPlaylist,
 	OpRemoveFromPlaylist, OpMovePlaylistTrack, OpLyrics, OpLookupLyrics, OpQualities, OpStream, OpSimilar, OpStation, OpDislike,
-	OpTrackMenu, OpMenuAction, OpComments, OpCommentReplies, OpPostComment, OpLikeComment, OpTrackStats, OpNowPlaying, OpScrobble,
+	OpTrackMenu, OpMenuAction, OpComments, OpCommentReplies, OpAlbumComments, OpAlbumCommentReplies, OpPostComment, OpLikeComment, OpTrackStats, OpNowPlaying, OpScrobble,
 	OpPlayEnded, OpPlayback, OpLyricsChanged}
 
 // CallTrace is one call for the diagnostics page: never its arguments or
@@ -836,6 +838,28 @@ func (s *Source) Comments(id, sort string, offset int, cursor ...string) (*model
 
 // CommentReplies loads a page of floor replies under parent commentId.
 func (s *Source) CommentReplies(id, commentID, cursor string, offset int, ctx string) (*model.CommentPage, error) {
+	return s.commentReplies(OpCommentReplies, id, commentID, cursor, offset, ctx)
+}
+
+// AlbumComments is a page of an album's comments, sorted "recommend", "hot" or "new".
+func (s *Source) AlbumComments(id, sort string, offset int, cursor ...string) (*model.CommentPage, error) {
+	args := map[string]any{"id": id, "sort": sort, "offset": offset}
+	if len(cursor) > 0 && cursor[0] != "" {
+		args["cursor"] = cursor[0]
+	}
+	j, err := s.object(OpAlbumComments, args)
+	if err != nil {
+		return nil, err
+	}
+	return s.commentPage(j), nil
+}
+
+// AlbumCommentReplies loads a page of floor replies under an album comment.
+func (s *Source) AlbumCommentReplies(id, commentID, cursor string, offset int, ctx string) (*model.CommentPage, error) {
+	return s.commentReplies(OpAlbumCommentReplies, id, commentID, cursor, offset, ctx)
+}
+
+func (s *Source) commentReplies(op Op, id, commentID, cursor string, offset int, ctx string) (*model.CommentPage, error) {
 	args := map[string]any{"id": id, "commentId": commentID, "offset": offset}
 	if cursor != "" {
 		args["cursor"] = cursor
@@ -843,7 +867,7 @@ func (s *Source) CommentReplies(id, commentID, cursor string, offset int, ctx st
 	if ctx != "" {
 		args["context"] = ctx
 	}
-	j, err := s.object(OpCommentReplies, args)
+	j, err := s.object(op, args)
 	if err != nil {
 		return nil, err
 	}

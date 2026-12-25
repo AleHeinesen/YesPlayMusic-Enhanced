@@ -79,17 +79,19 @@ type Pages struct {
 	saved    *likes.Likes   // albums saved, by ID
 	tabs     map[string]int // the tab chosen on a page, by a key of what it shows
 
-	settingsTab *ui.Signal[settingsTab]
-	officialTab *ui.Signal[bool] // the official plugins rather than those installed
-	pd          *pluginDialogs
-	search      *search
-	discover    map[string]discovering // by source
-	layouts     map[string][]string    // see layout
-	newList     *newList
-	asks        *playlistAsks
-	marks       *marks
-	links       links.Links
-	stations    map[string]*ui.Signal[[]*model.Track] // see stationSongs
+	settingsTab   *ui.Signal[settingsTab]
+	officialTab   *ui.Signal[bool] // the official plugins rather than those installed
+	pd            *pluginDialogs
+	search        *search
+	discover      map[string]discovering // by source
+	layouts       map[string][]string    // see layout
+	newList       *newList
+	asks          *playlistAsks
+	marks         *marks
+	links         links.Links
+	stations      map[string]*ui.Signal[[]*model.Track] // see stationSongs
+	albumFeeds    map[[3]string]*albumCommentFeed
+	albumFeedKeys [][3]string
 }
 
 // New returns the pages, each at its top.

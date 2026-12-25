@@ -480,6 +480,8 @@ For `movePlaylistTrack`, `to` is the final zero-based position of the moved item
 | --- | --- | --- |
 | `comments` | `{ id, sort, offset, cursor? }` | `CommentPage` (`comments`, `total`, `more`, optional `cursor` and `sorts`). `sort` is `recommend`, `hot`, or `new`. |
 | `commentReplies` | `{ id, commentId, cursor?, offset, context? }` | Optional floor replies `CommentPage` under `commentId`. |
+| `albumComments` | `{ id, sort, offset, cursor? }` | Optional album `CommentPage`, shown in the Album page comments tab. |
+| `albumCommentReplies` | `{ id, commentId, cursor?, offset, context? }` | Optional floor replies `CommentPage` under an album comment. |
 | `postComment` | `{ id, text, replyTo }` | The posted `Comment`, or `null` if not available. |
 | `likeComment` | `{ id, commentId, on }` | |
 | `trackStats` | `{ id }` | Optional `{ likes?: number, comments?: number }` shown on the Now Playing page. |

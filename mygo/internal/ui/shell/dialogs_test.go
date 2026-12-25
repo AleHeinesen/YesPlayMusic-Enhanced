@@ -340,12 +340,15 @@ export function album() { return null; }`)
 // Only the first button of the mouse opens the page of a name.
 func TestARightClickOpensNoLink(t *testing.T) {
 	w := withSource(t, talk+`export function album({ id }) { return { album: { id, name: "专辑" }, tracks: [] }; }`)
-	w.playback.PlayInOrder(playback.Songs{Tracks: []*model.Track{{
-		Source: "test.source", ID: "t", Title: "在放的", Duration: time.Minute, Album: model.AlbumRef{ID: "al", Name: "专辑"},
-	}}})
+	w.playback.PlayInOrder(playback.Songs{
+		Origin: model.Origin{Kind: model.FromAlbum, Name: "来源专辑", Source: "test.source", ID: "al"},
+		Tracks: []*model.Track{{
+			Source: "test.source", ID: "t", Title: "在放的", Duration: time.Minute, Album: model.AlbumRef{ID: "al", Name: "专辑"},
+		}},
+	})
 	w.app.Navigation.OpenNowPlaying(navigation.Queue)
 	w.step(time.Second)
-	at := w.middle("专辑")
+	at := w.middle("来源专辑")
 	w.RightClickAt(at)
 	w.step(time.Second)
 	if !w.app.Navigation.NowPlaying().Peek() {

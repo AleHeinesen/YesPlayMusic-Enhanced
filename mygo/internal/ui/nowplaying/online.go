@@ -392,7 +392,7 @@ func (n *Page) comments() {
 				list := ui.ScrollView().TrackScroll(place).Scrollbars(false)
 				laid := list.Size()
 				ui.Watch(func() int {
-					if laid.Get().Height > 0 && place.MaxY()-place.Y() < 400 {
+					if laid.Get().Height > 0 && !f.loading.Get() && f.more.Get() && place.MaxY()-place.Y() < 400 {
 						return len(f.items.Get())
 					}
 					return 0
@@ -416,7 +416,18 @@ func (n *Page) comments() {
 							})
 						})
 						ui.Show(f.more.Get, func() {
-							ui.Text(l10n.StateLoading()).Style(s.MarginLeft(44), s.MarginTop(4), theme.Text(13, 500, theme.Body), s.TextColor(white(0.45)))
+							ui.Show(f.loading.Get, func() {
+								ui.Text(l10n.StateLoading()).Style(s.MarginLeft(44), s.MarginTop(4), theme.Text(13, 500, theme.Body), s.TextColor(white(0.45)))
+							}, func() {
+								ui.ButtonBase().Label(l10n.ActionLoadMore()).OnClick(func() {
+									n.loadComments(t, source, trackID, order, f)
+								}).Group().Style(s.MarginLeft(44), s.MarginTop(4), s.Height(28), s.Align(s.Center)).Children(func() {
+									ui.Text(l10n.ActionLoadMore()).Style(
+										theme.Text(13, 600, theme.Body), s.TextColor(theme.Accent),
+										s.GroupHover(s.TextColor(theme.White)), theme.FadeColors,
+									)
+								})
+							})
 						})
 					})
 				})

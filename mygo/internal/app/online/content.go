@@ -625,6 +625,34 @@ func (c *Content) CommentRepliesOf(source, trackID, commentID, cursor string, of
 	}()
 }
 
+// AlbumCommentsOf loads a page of comments for an album on an explicit plugin
+// source, passing an optional opaque cursor for cursor-based pagination.
+func (c *Content) AlbumCommentsOf(source, albumID, sort string, offset int, cursor string, done func(*model.CommentPage, error)) {
+	go func() {
+		var page *model.CommentPage
+		s := c.Plugin(source)
+		err := error(&model.SourceMissing{ID: source})
+		if s != nil {
+			page, err = s.AlbumComments(albumID, sort, offset, cursor)
+		}
+		c.Post(func() { done(page, err) })
+	}()
+}
+
+// AlbumCommentRepliesOf loads floor replies under a parent album comment on
+// an explicit plugin source.
+func (c *Content) AlbumCommentRepliesOf(source, albumID, commentID, cursor string, offset int, ctx string, done func(*model.CommentPage, error)) {
+	go func() {
+		var page *model.CommentPage
+		s := c.Plugin(source)
+		err := error(&model.SourceMissing{ID: source})
+		if s != nil {
+			page, err = s.AlbumCommentReplies(albumID, commentID, cursor, offset, ctx)
+		}
+		c.Post(func() { done(page, err) })
+	}()
+}
+
 // PostComment comments on a song, replying to replyTo when it isn't "", and
 // gives done what the source made of it on the main thread: nil when the
 // source doesn't tell.

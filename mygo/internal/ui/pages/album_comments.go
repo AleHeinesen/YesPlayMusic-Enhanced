@@ -1,0 +1,451 @@
+package pages
+
+import (
+	"slices"
+	"strings"
+	"time"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/qier222/YesPlayMusic/mygo/internal/model"
+	"github.com/qier222/YesPlayMusic/mygo/internal/ui/l10n"
+	"github.com/qier222/YesPlayMusic/mygo/internal/ui/theme"
+	"github.com/qier222/YesPlayMusic/mygo/internal/ui/widget"
+)
+
+const keptAlbumFeeds = 12
+
+type albumCommentFeed struct {
+	items   *ui.Signal[[]*albumShownComment]
+	total   *ui.Signal[int]
+	more    *ui.Signal[bool]
+	loading *ui.Signal[bool]
+	err     *ui.Signal[error]
+	sorts   *ui.Signal[[]string]
+	cursor  string
+}
+
+type albumShownComment struct {
+	*model.Comment
+	expanded       *ui.Signal[bool]
+	replies        *ui.Signal[[]*albumShownComment]
+	repliesTotal   *ui.Signal[int]
+	repliesMore    *ui.Signal[bool]
+	repliesLoading *ui.Signal[bool]
+	repliesErr     *ui.Signal[error]
+	repliesCursor  string
+	repliesLoaded  bool
+}
+
+func albumShown(c *model.Comment) *albumShownComment {
+	previews := make([]*albumShownComment, 0, len(c.Replies))
+	for _, r := range c.Replies {
+		previews = append(previews, albumShown(r))
+	}
+	total := max(c.ReplyCount, len(previews))
+	return &albumShownComment{
+		Comment:        c,
+		expanded:       ui.NewSignal(false),
+		replies:        ui.NewSignalFunc(previews, nil),
+		repliesTotal:   ui.NewSignal(total),
+		repliesMore:    ui.NewSignal(total > len(previews)),
+		repliesLoading: ui.NewSignal(false),
+		repliesErr:     ui.NewSignal[error](nil),
+	}
+}
+
+func (p *Pages) albumFeedOf(source, albumID, sort string, cmtTotal *ui.Signal[int]) *albumCommentFeed {
+	key := [3]string{source, albumID, sort}
+	i := slices.Index(p.albumFeedKeys, key)
+	if i >= 0 {
+		p.albumFeedKeys = append(slices.Delete(p.albumFeedKeys, i, i+1), key)
+		f := p.albumFeeds[key]
+		if cmtTotal != nil && f.total.Peek() > 0 {
+			cmtTotal.Set(f.total.Peek())
+		}
+		return f
+	}
+	if len(p.albumFeedKeys) >= keptAlbumFeeds {
+		delete(p.albumFeeds, p.albumFeedKeys[0])
+		p.albumFeedKeys = slices.Delete(p.albumFeedKeys, 0, 1)
+	}
+	f := &albumCommentFeed{
+		items:   ui.NewSignalFunc[[]*albumShownComment](nil, nil),
+		total:   ui.NewSignal(0),
+		more:    ui.NewSignal(true),
+		loading: ui.NewSignal(true),
+		err:     ui.NewSignal[error](nil),
+		sorts:   ui.NewSignalFunc([]string{"hot", "new"}, slices.Equal),
+	}
+	if p.albumFeeds == nil {
+		p.albumFeeds = map[[3]string]*albumCommentFeed{}
+	}
+	p.albumFeeds[key], p.albumFeedKeys = f, append(p.albumFeedKeys, key)
+	p.askAlbumComments(source, albumID, sort, f, cmtTotal)
+	return f
+}
+
+func (p *Pages) loadAlbumComments(source, albumID, sort string, f *albumCommentFeed, cmtTotal *ui.Signal[int]) {
+	if f.loading.Peek() || !f.more.Peek() {
+		return
+	}
+	f.loading.Set(true)
+	p.askAlbumComments(source, albumID, sort, f, cmtTotal)
+}
+
+func (p *Pages) askAlbumComments(source, albumID, sort string, f *albumCommentFeed, cmtTotal *ui.Signal[int]) {
+	p.Content.AlbumCommentsOf(source, albumID, sort, len(f.items.Peek()), f.cursor, func(page *model.CommentPage, err error) {
+		f.loading.Set(false)
+		if err != nil || page == nil {
+			f.more.Set(false)
+			f.err.Set(err)
+			return
+		}
+		if len(page.Sorts) > 0 {
+			f.sorts.Set(page.Sorts)
+		}
+		items := slices.Clone(f.items.Peek())
+		seen := map[string]bool{}
+		for _, c := range items {
+			seen[c.ID] = true
+		}
+		added := 0
+		for _, c := range page.Comments {
+			if !seen[c.ID] {
+				seen[c.ID] = true
+				items = append(items, albumShown(c))
+				added++
+			}
+		}
+		f.cursor = page.Cursor
+		f.more.Set(page.More && added > 0)
+		f.total.Set(page.Total)
+		if cmtTotal != nil && page.Total > 0 {
+			cmtTotal.Set(page.Total)
+		}
+		f.items.Set(items)
+	})
+}
+
+func (p *Pages) loadAlbumFloorReplies(source, albumID string, parent *albumShownComment, more bool) {
+	if parent.repliesLoading.Peek() {
+		return
+	}
+	if !p.Content.SourceCan(source, "albumCommentReplies") {
+		parent.repliesLoaded = true
+		parent.repliesMore.Set(false)
+		return
+	}
+	offset := 0
+	cursor := ""
+	if more {
+		offset = len(parent.replies.Peek())
+		cursor = parent.repliesCursor
+	}
+	parent.repliesLoading.Set(true)
+	parent.repliesErr.Set(nil)
+	p.Content.AlbumCommentRepliesOf(source, albumID, parent.ID, cursor, offset, parent.Context, func(page *model.CommentPage, err error) {
+		parent.repliesLoading.Set(false)
+		if err != nil || page == nil {
+			parent.repliesErr.Set(err)
+			parent.repliesMore.Set(false)
+			return
+		}
+		parent.repliesLoaded = true
+		var items []*albumShownComment
+		if more {
+			items = slices.Clone(parent.replies.Peek())
+		}
+		seen := map[string]bool{}
+		for _, r := range items {
+			seen[r.ID] = true
+		}
+		added := 0
+		for _, r := range page.Comments {
+			if !seen[r.ID] {
+				seen[r.ID] = true
+				items = append(items, albumShown(r))
+				added++
+			}
+		}
+		if !more && len(items) == 0 && len(parent.Replies) > 0 {
+			for _, r := range parent.Replies {
+				items = append(items, albumShown(r))
+			}
+		}
+		parent.repliesCursor = page.Cursor
+		if page.Total > 0 {
+			parent.repliesTotal.Set(max(page.Total, len(items)))
+		}
+		parent.repliesMore.Set(page.More && added > 0)
+		parent.replies.Set(items)
+	})
+}
+
+func albumSortOrderLabel(key string) string {
+	switch key {
+	case "recommend":
+		return l10n.CommentSortRecommend()
+	case "new":
+		return l10n.CommentSortLatest()
+	default:
+		return l10n.CommentSortHot()
+	}
+}
+
+func (p *Pages) albumCommentsPane(a *model.Album, cmtTotal *ui.Signal[int]) {
+	sort := ui.NewSignal("hot")
+	ui.Column().Style(s.Size(s.Fill), s.MinHeight(0)).Children(func() {
+		ui.DynamicOn(sort.Get, func(order string) {
+			f := p.albumFeedOf(a.Source, a.ID, order, cmtTotal)
+			hotFeed := p.albumFeeds[[3]string{a.Source, a.ID, "hot"}]
+			sortsList := func() []string {
+				if v := f.sorts.Get(); len(v) > 2 {
+					return v
+				}
+				if hotFeed != nil {
+					if v := hotFeed.sorts.Get(); len(v) > 0 {
+						return v
+					}
+				}
+				return f.sorts.Get()
+			}
+			ui.Row().Style(s.Height(36), s.MarginTop(6), s.Align(s.Center), s.Gap(16), s.NoShrink(true)).Children(func() {
+				ui.Dynamic(func() {
+					orders := sortsList()
+					if len(orders) == 0 {
+						orders = []string{"hot", "new"}
+					}
+					for _, key := range orders {
+						k := key
+						label := albumSortOrderLabel(k)
+						on := k == order
+						ui.ButtonBase().Label(label).AccessSelected(func() bool { return on }).OnClick(func() { sort.Set(k) }).Group().Children(func() {
+							look := s.Of(s.TextColor(detailFaint), s.GroupHover(s.TextColor(detailMuted)))
+							if on {
+								look = s.TextColor(theme.Ink)
+							}
+							ui.Text(label).Style(theme.Text(14, 700, theme.Body), look, theme.FadeColors)
+						})
+					}
+				})
+			})
+			ui.Show(func() bool { return len(f.items.Get()) == 0 }, func() {
+				ui.Text(func() string {
+					switch {
+					case f.loading.Get() || f.more.Get():
+						return l10n.StateLoading()
+					case f.err.Get() != nil:
+						return l10n.Why(f.err.Get(), l10n.CommentLoadFailed())
+					}
+					return l10n.CommentEmpty()
+				}).Style(s.MarginTop(32), theme.Text(15, 600, theme.Body), s.TextColor(detailFaint))
+			}, func() {
+				place := ui.NewScrollState()
+				list := ui.ScrollView().TrackScroll(place).Scrollbars(false)
+				laid := list.Size()
+				ui.Watch(func() int {
+					if laid.Get().Height > 0 && !f.loading.Get() && f.more.Get() && place.MaxY()-place.Y() < 400 {
+						return len(f.items.Get())
+					}
+					return 0
+				}, func(near, _ int) {
+					if near > 0 {
+						p.loadAlbumComments(a.Source, a.ID, order, f, cmtTotal)
+					}
+				})
+				list.Style(s.MarginTop(12), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+					ui.Column().Style(s.PaddingBottom(barInset + 40)).Children(func() {
+						ui.For(f.items.Get, func(c *albumShownComment) string { return c.ID }, func(c *albumShownComment) {
+							p.albumCommentRow(a.Source, a.ID, c)
+						})
+						ui.Show(f.more.Get, func() {
+							ui.Show(f.loading.Get, func() {
+								ui.Text(l10n.StateLoading()).Style(s.MarginLeft(44), s.MarginTop(4), theme.Text(13, 500, theme.Body), s.TextColor(detailFaint))
+							}, func() {
+								ui.ButtonBase().Label(l10n.ActionLoadMore()).OnClick(func() {
+									p.loadAlbumComments(a.Source, a.ID, order, f, cmtTotal)
+								}).Group().Style(s.MarginLeft(44), s.MarginTop(4), s.Height(28), s.Align(s.Center)).Children(func() {
+									ui.Text(l10n.ActionLoadMore()).Style(
+										theme.Text(13, 600, theme.Body), s.TextColor(theme.Accent),
+										s.GroupHover(s.TextColor(theme.Ink)), theme.FadeColors,
+									)
+								})
+							})
+						})
+					})
+				})
+				trackFade(place)
+			})
+		})
+	})
+}
+
+func (p *Pages) albumCommentAvatar(c *model.Comment, side float32) {
+	if c.UserIcon != "" {
+		widget.Cover(p.Artwork, c.UserIcon, side, side/2)
+		return
+	}
+	first := "?"
+	for _, r := range c.UserName {
+		first = strings.ToUpper(string(r))
+		break
+	}
+	ui.Row().Style(s.Size(side), s.Radius(side/2), s.NoShrink(true), s.Background(theme.White.Alpha(0.14)), s.Align(s.Center), s.Justify(s.Center)).
+		Children(func() { ui.Text(first).Style(theme.Text(side*0.42, 700, theme.Body), s.TextColor(theme.Ink)) })
+}
+
+func albumCommentMetaTime(c *model.Comment) string {
+	tm := l10n.CommentTime(c.Time, time.Now())
+	if c.Location != "" {
+		if tm != "" {
+			return tm + " · " + c.Location
+		}
+		return c.Location
+	}
+	return tm
+}
+
+func (p *Pages) albumCommentRow(source, albumID string, c *albumShownComment) {
+	ui.Row().Style(s.PaddingBottom(24), s.Align(s.Start), s.Width(s.Fill)).Children(func() {
+		p.albumCommentAvatar(c.Comment, 32)
+		ui.Column().Style(s.MarginLeft(12), s.Grow(1), s.MinWidth(0)).Children(func() {
+			name := c.UserName
+			if name == "" {
+				name = l10n.CommentAnonymous()
+			}
+			ui.Text(name).Style(theme.Text(13, 700, theme.Body), s.TextColor(theme.Ink))
+			ui.Text(c.Text).Selectable().Style(
+				s.MarginTop(4), theme.Text(14, 500, theme.Body), s.SingleLine(false), s.LineHeight(1.57),
+				s.TextColor(theme.White.Alpha(0.86)), s.SelectionColor(theme.Accent.Alpha(0.35)),
+			)
+			if q := c.ReplyTo; q != nil {
+				ui.Row().Style(s.MarginTop(8), s.Align(s.Stretch)).Children(func() {
+					ui.Box().Style(s.Width(2), s.Radius(1), s.Background(theme.White.Alpha(0.2)), s.NoShrink(true))
+					albumQuoteText(q.UserName, q.Text, 13)
+				})
+			}
+			ui.Row().Style(s.MarginTop(8), s.Align(s.Center)).Children(func() {
+				ui.Text(albumCommentMetaTime(c.Comment)).Style(s.Grow(1), theme.Text(12, 500, theme.Body), s.TextColor(detailFaint))
+				if c.Likes > 0 {
+					ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+						widget.Icon("thumbs-up", 16, detailFaint)
+						ui.Text(l10n.ShortCount(c.Likes)).Style(theme.Text(12, 600, theme.Body), s.TextColor(detailFaint))
+					})
+				}
+			})
+			p.albumCommentRepliesSection(source, albumID, c)
+		})
+	})
+}
+
+func (p *Pages) albumCommentRepliesSection(source, albumID string, parent *albumShownComment) {
+	hasReplies := func() bool {
+		return parent.repliesTotal.Get() > 0 || len(parent.replies.Get()) > 0
+	}
+	ui.Show(hasReplies, func() {
+		ui.Column().Style(
+			s.MarginTop(10), s.Padding(10, 12), s.Radius(12), s.Width(s.Fill),
+			s.Align(s.Start), s.Background(theme.White.Alpha(0.05)), s.Gap(10),
+		).Children(func() {
+			ui.Show(parent.expanded.Get, func() {
+				ui.For(parent.replies.Get, func(r *albumShownComment) string { return r.ID }, func(r *albumShownComment) {
+					p.albumFloorReplyRow(parent.Comment, r)
+				})
+				ui.Show(parent.repliesLoading.Get, func() {
+					ui.Text(l10n.StateLoading()).Style(theme.Text(12, 500, theme.Body), s.TextColor(detailFaint))
+				})
+				ui.Row().Style(s.Align(s.Center), s.Gap(16)).Children(func() {
+					ui.Show(func() bool { return parent.repliesMore.Get() && !parent.repliesLoading.Get() }, func() {
+						ui.ButtonBase().Label(l10n.CommentMoreReplies()).OnClick(func() {
+							p.loadAlbumFloorReplies(source, albumID, parent, true)
+						}).Group().Style(s.Height(24), s.Align(s.Center)).Children(func() {
+							ui.Text(l10n.CommentMoreReplies()).Style(
+								theme.Text(12, 600, theme.Body), s.TextColor(theme.Accent),
+								s.GroupHover(s.TextColor(theme.Ink)), theme.FadeColors,
+							)
+						})
+					})
+					ui.ButtonBase().Label(l10n.CommentHideReplies()).OnClick(func() {
+						parent.expanded.Set(false)
+					}).Group().Style(s.Height(24), s.Align(s.Center)).Children(func() {
+						ui.Text(l10n.CommentHideReplies()).Style(
+							theme.Text(12, 600, theme.Body), s.TextColor(detailFaint),
+							s.GroupHover(s.TextColor(detailMuted)), theme.FadeColors,
+						)
+					})
+				})
+			}, func() {
+				if len(parent.Replies) > 0 {
+					for _, preview := range parent.Replies[:min(2, len(parent.Replies))] {
+						albumQuoteText(preview.UserName, preview.Text, 12)
+					}
+				}
+				label := func() string { return l10n.CommentViewReplies(max(parent.repliesTotal.Get(), len(parent.Replies))) }
+				ui.ButtonBase().Label(label).OnClick(func() {
+					parent.expanded.Set(true)
+					if !parent.repliesLoaded {
+						p.loadAlbumFloorReplies(source, albumID, parent, false)
+					}
+				}).Group().Style(s.Height(24), s.Align(s.Center)).Children(func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
+						ui.Text(label).Style(
+							theme.Text(12, 600, theme.Semi), s.TextColor(theme.Accent),
+							s.GroupHover(s.TextColor(theme.Ink)), theme.FadeColors,
+						)
+						widget.Icon("chevron-right", 16, theme.Accent).Style(s.Size(12))
+					})
+				})
+			})
+		})
+	})
+}
+
+func (p *Pages) albumFloorReplyRow(parent *model.Comment, r *albumShownComment) {
+	ui.Row().Style(s.Align(s.Start), s.Width(s.Fill)).Children(func() {
+		p.albumCommentAvatar(r.Comment, 24)
+		ui.Column().Style(s.MarginLeft(10), s.Grow(1), s.MinWidth(0)).Children(func() {
+			name := r.UserName
+			if name == "" {
+				name = l10n.CommentAnonymous()
+			}
+			nestedReply := r.ReplyTo != nil && r.ReplyTo.UserName != "" &&
+				r.ReplyTo.ID != parent.ID && r.ReplyTo.UserName != parent.UserName
+			ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
+				ui.Text(name).Style(theme.Text(12, 700, theme.Body), s.TextColor(theme.Ink))
+				if nestedReply {
+					ui.Text("▸ @"+r.ReplyTo.UserName).Style(theme.Text(12, 600, theme.Body), s.TextColor(detailFaint))
+				}
+			})
+			ui.Text(r.Text).Selectable().Style(
+				s.MarginTop(3), theme.Text(13, 500, theme.Body), s.SingleLine(false), s.LineHeight(1.5),
+				s.TextColor(theme.White.Alpha(0.86)), s.SelectionColor(theme.Accent.Alpha(0.35)),
+			)
+			if nestedReply && r.ReplyTo.Text != "" {
+				ui.Row().Style(s.MarginTop(5), s.Align(s.Stretch)).Children(func() {
+					ui.Box().Style(s.Width(2), s.Radius(1), s.Background(theme.White.Alpha(0.18)), s.NoShrink(true))
+					albumQuoteText(r.ReplyTo.UserName, r.ReplyTo.Text, 12)
+				})
+			}
+			ui.Row().Style(s.MarginTop(5), s.Align(s.Center)).Children(func() {
+				ui.Text(albumCommentMetaTime(r.Comment)).Style(s.Grow(1), theme.Text(11, 500, theme.Body), s.TextColor(detailFaint))
+				if r.Likes > 0 {
+					ui.Row().Style(s.Align(s.Center), s.Gap(5)).Children(func() {
+						widget.Icon("thumbs-up", 16, detailFaint).Style(s.Size(14))
+						ui.Text(l10n.ShortCount(r.Likes)).Style(theme.Text(11, 600, theme.Body), s.TextColor(detailFaint))
+					})
+				}
+			})
+		})
+	})
+}
+
+func albumQuoteText(name, text string, size float32) {
+	ui.RichText(func() {
+		if name != "" {
+			ui.Text("@" + name + "：").Style(theme.Text(size, 700, theme.Body))
+		}
+		ui.Text(text)
+	}).Style(s.MarginLeft(10), s.Padding(2, 0), theme.Text(size, 500, theme.Body), s.SingleLine(false), s.MaxLines(2), s.LineHeight(1.5), s.TextColor(detailMuted))
+}

@@ -480,6 +480,8 @@ export async function playback() {
 | --- | --- | --- |
 | `comments` | `{ id, sort, offset, cursor? }` | `CommentPage`（`comments`、`total`、`more`，可选 `cursor` 与 `sorts`）。`sort` 为 `recommend`、`hot` 或 `new`。 |
 | `commentReplies` | `{ id, commentId, cursor?, offset, context? }` | 可选的楼层回复 `CommentPage`（展开某条评论下的回复及回复的回复）。 |
+| `albumComments` | `{ id, sort, offset, cursor? }` | 可选的专辑评论 `CommentPage`，用于专辑详情页的评论区标签页。 |
+| `albumCommentReplies` | `{ id, commentId, cursor?, offset, context? }` | 可选的专辑评论楼层回复 `CommentPage`。 |
 | `postComment` | `{ id, text, replyTo }` | 发出去的 `Comment`，拿不到就返回 `null`。 |
 | `likeComment` | `{ id, commentId, on }` | |
 | `trackStats` | `{ id }` | 可选的 `{ likes?: number, comments?: number }`，用于在正在播放页展示单曲收藏/点赞数与评论数。 |
