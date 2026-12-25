@@ -235,20 +235,27 @@ func TestNextPlaysWhilePaused(t *testing.T) {
 	b.want("b", true, "paused true", "load b")
 }
 
-func TestPreviousRestartsLateInTheSong(t *testing.T) {
+func TestPreviousGoesDirectlyToPreviousSong(t *testing.T) {
 	b := playing(t, "ab", 1)
 	b.Toggle()
 	b.want("b", false, "paused true")
 	b.at(10 * time.Second)
 	b.Previous()
-	b.want("b", true, "seek 0s", "paused false")
-	if b.WentBack() {
-		t.Error("went back without another song")
-	}
-	b.Previous()
 	b.want("a", true, "load a")
 	if !b.WentBack() {
 		t.Error("did not go back")
+	}
+	// With repeat on (default RepeatAll), Previous at the first song wraps to the last song.
+	b.Previous()
+	b.want("b", true, "load b")
+	if !b.WentBack() {
+		t.Error("did not go back when wrapping")
+	}
+	// Go back to the first song and turn repeat off -> Previous restarts it from 0s.
+	b.Previous()
+	b.want("a", true, "load a")
+	for b.Repeat().Peek() != RepeatOff {
+		b.CycleRepeat()
 	}
 	b.Previous()
 	b.want("a", true, "seek 0s", "paused false")

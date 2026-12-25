@@ -156,7 +156,7 @@ func TestListensReachThePlugins(t *testing.T) {
 	// The next song is another listen; skipped, it is none.
 	w.playback.Next()
 	w.listen(0, 20)
-	w.playback.Previous() // to its start: 20 seconds in
+	w.playback.Seek(0) // back to its start: 20 seconds in
 	w.listen(0, 20)
 	w.playback.Next()
 	w.settle()
