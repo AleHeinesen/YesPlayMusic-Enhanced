@@ -2211,6 +2211,10 @@
   "@artistIntro": {
     "description": "Section heading for an artist biography on the artist page"
   },
+  "introUnavailable": "未获取到简介",
+  "@introUnavailable": {
+    "description": "Placeholder text shown when an album or artist description is unavailable on the selected platform"
+  },
   "settingsCoverStyle": "播放页封面",
   "@settingsCoverStyle": {
     "description": "Setting label for the Now Playing album cover presentation style"

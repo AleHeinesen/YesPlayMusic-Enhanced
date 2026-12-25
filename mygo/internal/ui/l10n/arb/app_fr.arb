@@ -674,6 +674,7 @@
   "actionExpand": "Déplier",
   "albumIntro": "À propos de l’album",
   "artistIntro": "À propos de l’artiste",
+  "introUnavailable": "Aucune description disponible",
   "settingsCoverStyle": "Pochette en lecture",
   "coverStyleTilt": "Inclinée classique",
   "coverStyleFull": "Complète"

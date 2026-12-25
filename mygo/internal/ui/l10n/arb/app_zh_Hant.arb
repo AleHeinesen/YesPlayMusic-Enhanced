@@ -674,6 +674,7 @@
   "actionExpand": "展開",
   "albumIntro": "專輯介紹",
   "artistIntro": "歌手介紹",
+  "introUnavailable": "未取得簡介",
   "settingsCoverStyle": "播放頁封面",
   "coverStyleTilt": "經典傾斜",
   "coverStyleFull": "完整顯示"

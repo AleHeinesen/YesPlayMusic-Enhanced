@@ -674,6 +674,7 @@
   "actionExpand": "Genişlet",
   "albumIntro": "Albüm Hakkında",
   "artistIntro": "Sanatçı Hakkında",
+  "introUnavailable": "Açıklama alınamadı",
   "settingsCoverStyle": "Çalma kapağı",
   "coverStyleTilt": "Klasik Eğik",
   "coverStyleFull": "Tam Kapak"

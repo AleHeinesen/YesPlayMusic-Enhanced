@@ -674,6 +674,7 @@
   "actionExpand": "Rozwiń",
   "albumIntro": "O albumie",
   "artistIntro": "O wykonawcy",
+  "introUnavailable": "Brak dostępnego opisu",
   "settingsCoverStyle": "Okładka odtwarzania",
   "coverStyleTilt": "Klasycznie pochylona",
   "coverStyleFull": "Pełna"

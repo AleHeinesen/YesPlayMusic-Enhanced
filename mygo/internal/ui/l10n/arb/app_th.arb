@@ -674,6 +674,7 @@
   "actionExpand": "ขยาย",
   "albumIntro": "เกี่ยวกับอัลบั้ม",
   "artistIntro": "เกี่ยวกับศิลปิน",
+  "introUnavailable": "ไม่มีคำอธิบาย",
   "settingsCoverStyle": "หน้าปกขณะเล่น",
   "coverStyleTilt": "เอียงคลาสสิก",
   "coverStyleFull": "แสดงเต็มภาพ"
