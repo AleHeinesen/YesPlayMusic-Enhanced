@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/navigation"
+	"github.com/qier222/YesPlayMusic/mygo/internal/app/online"
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/playback"
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/l10n"
@@ -299,9 +300,7 @@ func (p *Pages) albumTracks(a *model.Album) {
 					return
 				}
 				ui.Column().Style(s.Size(s.Fill), s.MinHeight(0)).Children(func() {
-					if desc := strings.TrimSpace(a.Description); desc != "" {
-						descriptionCard(l10n.AlbumIntro(), desc, 220)
-					}
+					p.albumIntroCard(a)
 					ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 						type row struct {
 							track *model.Track
@@ -332,48 +331,155 @@ func (p *Pages) albumTracks(a *model.Album) {
 	})
 }
 
-// descriptionCard renders a selectable, collapsible introduction block for
-// albums and artists. When maxExpandedHeight > 0, the expanded body scrolls
-// within that cap so lists below remain visible.
-func descriptionCard(heading, text string, maxExpandedHeight float32) {
-	collapsible := len([]rune(text)) > 90 || strings.Count(text, "\n") >= 2
-	expanded := ui.NewSignal(false)
-	ui.Column().Style(
-		s.MarginTop(14), s.Padding(12, 16), s.Radius(14), s.Width(s.Fill),
-		s.Background(theme.White.Alpha(0.05)), s.Gap(6), s.NoShrink(true),
-	).Children(func() {
-		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
-			ui.Text(heading).Style(theme.Text(13, 700, theme.Semi), s.TextColor(detailMuted))
-			if collapsible {
-				label := func() string {
-					if expanded.Get() {
-						return l10n.ActionCollapse()
-					}
-					return l10n.ActionExpand()
-				}
-				ui.ButtonBase().Label(label).OnClick(func() { expanded.Set(!expanded.Peek()) }).Group().Children(func() {
-					ui.Text(label).Style(
-						theme.Text(12, 600, theme.Semi), s.TextColor(theme.Accent),
-						s.GroupHover(s.TextColor(theme.Ink)), theme.FadeColors,
-					)
-				})
+func (p *Pages) albumIntroCard(a *model.Album) {
+	var initial []online.IntroEntry
+	if desc := strings.TrimSpace(a.Description); desc != "" {
+		initial = []online.IntroEntry{{
+			Source:     a.Source,
+			SourceName: p.Content.SourceName(a.Source),
+			Text:       desc,
+		}}
+	}
+	entries := ui.NewSignalFunc(initial, nil)
+	if a.Source != "" && a.Source != model.SourceLocal {
+		p.Content.AlbumDescriptions(a, func(list []online.IntroEntry) {
+			if len(list) > 0 {
+				entries.Set(list)
 			}
 		})
-		ui.DynamicOn(expanded.Get, func(open bool) {
-			renderText := func() {
-				body := ui.Text(text).Selectable().Style(
-					theme.Text(13, 500, theme.Body), s.SingleLine(false), s.LineHeight(1.6),
-					s.TextColor(theme.White.Alpha(0.8)), s.SelectionColor(theme.Accent.Alpha(0.35)),
-				)
-				if collapsible && !open {
-					body.Style(s.MaxLines(3))
+	}
+	descriptionCardMulti(l10n.AlbumIntro(), entries, 220)
+}
+
+func (p *Pages) artistIntroCard(a *model.Artist) {
+	var initial []online.IntroEntry
+	if desc := strings.TrimSpace(a.Description); desc != "" {
+		initial = []online.IntroEntry{{
+			Source:     a.Source,
+			SourceName: p.Content.SourceName(a.Source),
+			Text:       desc,
+		}}
+	}
+	entries := ui.NewSignalFunc(initial, nil)
+	if a.Source != "" && a.Source != model.SourceLocal {
+		p.Content.ArtistDescriptions(a, func(list []online.IntroEntry) {
+			if len(list) > 0 {
+				entries.Set(list)
+			}
+		})
+	}
+	descriptionCardMulti(l10n.ArtistIntro(), entries, 0)
+}
+
+// descriptionCardMulti renders a selectable, collapsible introduction block
+// for albums and artists, with compact platform switcher pills when 2+ enabled
+// platforms provide descriptions.
+func descriptionCardMulti(heading string, entries *ui.Signal[[]online.IntroEntry], maxExpandedHeight float32) {
+	activeSrc := ui.NewSignal("")
+	expanded := ui.NewSignal(false)
+	ui.Show(func() bool { return len(entries.Get()) > 0 }, func() {
+		ui.Column().Style(
+			s.MarginTop(14), s.Padding(12, 16), s.Radius(14), s.Width(s.Fill),
+			s.Background(theme.White.Alpha(0.05)), s.Gap(8), s.NoShrink(true),
+		).Children(func() {
+			currentEntry := func() online.IntroEntry {
+				list := entries.Get()
+				if len(list) == 0 {
+					return online.IntroEntry{}
 				}
+				want := activeSrc.Get()
+				for _, e := range list {
+					if e.Source == want {
+						return e
+					}
+				}
+				return list[0]
 			}
-			if open && maxExpandedHeight > 0 {
-				ui.ScrollView().Scrollbars(false).Style(s.Width(s.Fill), s.MaxHeight(maxExpandedHeight)).Children(renderText)
-				return
-			}
-			renderText()
+			ui.Row().Style(s.Align(s.Center), s.Gap(10), s.Width(s.Fill), s.Wrap(true)).Children(func() {
+				ui.Text(heading).Style(theme.Text(13, 700, theme.Semi), s.TextColor(detailMuted))
+				ui.Show(func() bool { return len(entries.Get()) > 1 }, func() {
+					ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
+						ui.For(entries.Get, func(e online.IntroEntry) string { return e.Source }, func(e online.IntroEntry) {
+							on := func() bool { return currentEntry().Source == e.Source }
+							ui.ButtonBase().Label(e.SourceName).AccessSelected(on).OnClick(func() {
+								activeSrc.Set(e.Source)
+							}).Group().Style(widget.Press(0.95)).Children(func() {
+								ui.Row().Style(
+									s.Height(22), s.PaddingX(9), s.Radius(11), s.Align(s.Center), s.Gap(4),
+									s.Background(theme.White.Alpha(0.08)), s.GroupHover(s.Background(theme.White.Alpha(0.15))),
+									s.When(on, s.Background(theme.White)), theme.FadeColors,
+								).Children(func() {
+									ui.Text(e.SourceName).Style(
+										theme.Text(11, 700, theme.Semi),
+										s.TextColor(theme.White.Alpha(0.8)), s.When(on, s.TextColor(theme.Ground)),
+									)
+									if e.Approximate {
+										ui.Box().Style(
+											s.Size(4), s.Radius(2), s.NoShrink(true),
+											s.Background(s.RGB(245, 180, 70)),
+										)
+									}
+								})
+							})
+						})
+					})
+				})
+				ui.Box().Style(s.Grow(1))
+				ui.Dynamic(func() {
+					cur := currentEntry()
+					collapsible := len([]rune(cur.Text)) > 90 || strings.Count(cur.Text, "\n") >= 2
+					if !collapsible {
+						return
+					}
+					label := func() string {
+						if expanded.Get() {
+							return l10n.ActionCollapse()
+						}
+						return l10n.ActionExpand()
+					}
+					ui.ButtonBase().Label(label).OnClick(func() { expanded.Set(!expanded.Peek()) }).Group().Children(func() {
+						ui.Text(label).Style(
+							theme.Text(12, 600, theme.Semi), s.TextColor(theme.Accent),
+							s.GroupHover(s.TextColor(theme.Ink)), theme.FadeColors,
+						)
+					})
+				})
+			})
+			ui.Dynamic(func() {
+				cur := currentEntry()
+				if cur.Approximate {
+					ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Width(s.Fill)).Children(func() {
+						ui.Box().Style(
+							s.NoShrink(true), s.Padding(1, 6), s.Radius(4),
+							s.Background(s.RGBA(245, 166, 35, 0.18)),
+						).Children(func() {
+							ui.Text(l10n.MatchApproximate()).Style(theme.Text(10, 600, theme.Semi), s.TextColor(s.RGB(245, 180, 70)))
+						})
+						if cur.MatchSummary != "" {
+							ui.Text(l10n.MatchMatchedFrom(cur.MatchSummary)).Style(
+								s.Grow(1), s.MinWidth(0),
+								theme.Text(11, 500, theme.Body), s.TextColor(detailFaint),
+							)
+						}
+					})
+				}
+				collapsible := len([]rune(cur.Text)) > 90 || strings.Count(cur.Text, "\n") >= 2
+				open := expanded.Get()
+				renderText := func() {
+					body := ui.Text(cur.Text).Selectable().Style(
+						theme.Text(13, 500, theme.Body), s.SingleLine(false), s.LineHeight(1.6),
+						s.TextColor(theme.White.Alpha(0.8)), s.SelectionColor(theme.Accent.Alpha(0.35)),
+					)
+					if collapsible && !open {
+						body.Style(s.MaxLines(3))
+					}
+				}
+				if open && maxExpandedHeight > 0 {
+					ui.ScrollView().Scrollbars(false).Style(s.Width(s.Fill), s.MaxHeight(maxExpandedHeight)).Children(renderText)
+					return
+				}
+				renderText()
+			})
 		})
 	})
 }

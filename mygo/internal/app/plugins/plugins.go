@@ -70,9 +70,6 @@ type Options struct {
 	GitUpdated  func(name string, count int) string
 	GitConflict func(name string) string
 	GitDirty    func(name string) string
-	// AutoCheckGit reports whether 24-hour automatic upstream rebase checks
-	// are enabled for git-backed plugins; nil defaults to true.
-	AutoCheckGit func() bool
 	// Event tells the anonymous stats of a change the user made: which
 	// plugin, never what it holds.
 	Event     func(name string, params map[string]any)
