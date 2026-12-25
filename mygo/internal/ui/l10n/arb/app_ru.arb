@@ -691,5 +691,7 @@
   "coverSaveImage": "Сохранить изображение",
   "coverSaving": "Сохранение…",
   "coverSaved": "Изображение сохранено",
-  "coverSaveFailed": "Не удалось сохранить изображение"
+  "coverSaveFailed": "Не удалось сохранить изображение",
+  "updaterInstalling": "Загрузка обновления…",
+  "updaterReleaseInstalled": "Обновлено до {version} — перезапустите для применения"
 }

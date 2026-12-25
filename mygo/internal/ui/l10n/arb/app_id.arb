@@ -692,5 +692,7 @@
   "coverSaveImage": "Simpan gambar",
   "coverSaving": "Menyimpan…",
   "coverSaved": "Gambar tersimpan",
-  "coverSaveFailed": "Gagal menyimpan gambar"
+  "coverSaveFailed": "Gagal menyimpan gambar",
+  "updaterInstalling": "Mengunduh pembaruan…",
+  "updaterReleaseInstalled": "Diperbarui ke {version} — mulai ulang untuk menerapkan"
 }

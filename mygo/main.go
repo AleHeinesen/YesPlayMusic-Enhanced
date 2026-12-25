@@ -77,6 +77,7 @@ func run() error {
 	if singleInstance && !mygo.App.RequestSingleInstanceLock() {
 		return nil
 	}
+	platform.CleanupOldBinary()
 	if release != "" {
 		platform.UseReleaseDirs()
 	}
@@ -318,7 +319,45 @@ func run() error {
 	keys := shortcuts.New(chosen.Shortcuts, runtime.GOOS == "darwin", func(b json.RawMessage) { prefs.SetRaw("shortcuts", b) })
 	updater := about.NewUpdater(appVersion, autoCheck.Get(true))
 	updater.Latest, updater.Post = latestRelease, post
+	updater.LatestRelease = func() (string, string, string, string, bool, error) {
+		info, ok, err := platform.FetchLatestRelease(context.Background(), appVersion)
+		return info.Version, info.Page, info.AssetName, info.AssetURL, ok, err
+	}
+	updater.InstallRelease = func(version, assetName, assetURL string) error {
+		return platform.DownloadAndInstallRelease(context.Background(), platform.ReleaseInfo{
+			Version:   version,
+			AssetName: assetName,
+			AssetURL:  assetURL,
+		}, appVersion)
+	}
 	updater.Save = func(on bool) { _ = autoCheck.Set(on) }
+	updater.OnResult = func(st about.Status, res about.RebaseResult, manual bool) {
+		switch st {
+		case about.AutoUpdated:
+			if res.BehindCount > 0 {
+				toast(l10n.UpdaterAutoUpdated(res.BehindCount))
+			} else if res.Version != "" {
+				toast(l10n.UpdaterReleaseInstalled(res.Version))
+			}
+		case about.Conflict:
+			msg := l10n.UpdaterConflictToast()
+			if len(res.ConflictFiles) > 0 {
+				msg += " (" + strings.Join(res.ConflictFiles, ", ") + ")"
+			}
+			toast(msg)
+		case about.Dirty:
+			if manual {
+				toast(l10n.UpdaterDirty())
+			}
+		}
+	}
+	updater.Restart = func() {
+		if err := platform.RelaunchApp(); err != nil {
+			log.Printf("updater: relaunch failed: %v", err)
+			return
+		}
+		mygo.App.Quit()
+	}
 	if appRepo, goBin := platform.FindAppRepo(dirs.Data); appRepo != "" {
 		updater.AutoRebase = func() (about.RebaseResult, error) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -345,29 +384,6 @@ func run() error {
 			default:
 				return about.RebaseResult{Status: about.UpToDate}, nil
 			}
-		}
-		updater.OnResult = func(st about.Status, res about.RebaseResult, manual bool) {
-			switch st {
-			case about.AutoUpdated:
-				toast(l10n.UpdaterAutoUpdated(res.BehindCount))
-			case about.Conflict:
-				msg := l10n.UpdaterConflictToast()
-				if len(res.ConflictFiles) > 0 {
-					msg += " (" + strings.Join(res.ConflictFiles, ", ") + ")"
-				}
-				toast(msg)
-			case about.Dirty:
-				if manual {
-					toast(l10n.UpdaterDirty())
-				}
-			}
-		}
-		updater.Restart = func() {
-			if err := platform.RelaunchApp(); err != nil {
-				log.Printf("updater: relaunch failed: %v", err)
-				return
-			}
-			mygo.App.Quit()
 		}
 	}
 	analytics := about.NewAnalytics(stats.Enabled(), stats.SetEnabled)

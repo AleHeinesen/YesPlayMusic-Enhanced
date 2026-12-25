@@ -691,5 +691,7 @@
   "coverSaveImage": "画像を保存",
   "coverSaving": "保存中…",
   "coverSaved": "画像を保存しました",
-  "coverSaveFailed": "画像を保存できませんでした"
+  "coverSaveFailed": "画像を保存できませんでした",
+  "updaterInstalling": "アップデートをダウンロード中…",
+  "updaterReleaseInstalled": "{version} に更新しました。再起動すると反映されます"
 }

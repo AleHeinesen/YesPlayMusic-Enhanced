@@ -691,5 +691,7 @@
   "coverSaveImage": "이미지 저장",
   "coverSaving": "저장 중…",
   "coverSaved": "이미지를 저장했습니다",
-  "coverSaveFailed": "이미지를 저장하지 못했습니다"
+  "coverSaveFailed": "이미지를 저장하지 못했습니다",
+  "updaterInstalling": "업데이트 다운로드 중…",
+  "updaterReleaseInstalled": "{version}(으)로 업데이트됨 — 재시작하여 적용"
 }

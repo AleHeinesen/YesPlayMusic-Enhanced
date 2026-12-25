@@ -691,5 +691,7 @@
   "coverSaveImage": "儲存圖片",
   "coverSaving": "正在儲存…",
   "coverSaved": "圖片已儲存",
-  "coverSaveFailed": "儲存圖片失敗"
+  "coverSaveFailed": "儲存圖片失敗",
+  "updaterInstalling": "正在下載更新…",
+  "updaterReleaseInstalled": "已更新至 {version}，重新啟動即可生效"
 }

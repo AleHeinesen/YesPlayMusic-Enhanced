@@ -692,5 +692,7 @@
   "coverSaveImage": "Zapisz obraz",
   "coverSaving": "Zapisywanie…",
   "coverSaved": "Obraz zapisany",
-  "coverSaveFailed": "Nie udało się zapisać obrazu"
+  "coverSaveFailed": "Nie udało się zapisać obrazu",
+  "updaterInstalling": "Pobieranie aktualizacji…",
+  "updaterReleaseInstalled": "Zaktualizowano do {version} — uruchom ponownie, aby zastosować"
 }

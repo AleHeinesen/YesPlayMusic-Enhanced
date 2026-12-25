@@ -14,16 +14,24 @@ import (
 )
 
 // RepoPage is where the app's source is, and its feedback.
-const RepoPage = "https://github.com/qier222/YesPlayMusic"
+const RepoPage = "https://github.com/AleHeinesen/YesPlayMusic"
 
 func updaterText(u *about.Updater) string {
 	switch st, v := u.Status(); st {
 	case about.Checking:
 		return l10n.AboutChecking()
+	case about.Installing:
+		return l10n.UpdaterInstalling()
 	case about.NewVersion:
 		return l10n.UpdaterNewVersion(v)
 	case about.AutoUpdated:
-		return l10n.UpdaterAutoUpdated(u.UpdatedCount())
+		if u.UpdatedCount() > 0 {
+			return l10n.UpdaterAutoUpdated(u.UpdatedCount())
+		}
+		if v != "" {
+			return l10n.UpdaterReleaseInstalled(v)
+		}
+		return l10n.UpdaterAutoUpdated(1)
 	case about.Conflict:
 		if files := u.ConflictFiles(); len(files) > 0 {
 			return l10n.UpdaterConflict() + " (" + strings.Join(files, ", ") + ")"
@@ -71,7 +79,15 @@ func (p *Pages) aboutTab() {
 							widget.Btn(l10n.UpdaterRestartNow(), "", widget.BtnM, widget.Primary, nil, false, u.Restart)
 							return
 						}
+						if st == about.Installing {
+							widget.Btn(l10n.UpdaterInstalling(), "", widget.BtnM, widget.Secondary, func() bool { return false }, false, nil)
+							return
+						}
 						if latest := u.LatestVersion(); latest != "" {
+							if u.CanInstallRelease() {
+								widget.Btn(l10n.AboutDownloadVersion(latest), "", widget.BtnM, widget.Primary, nil, false, u.InstallNow)
+								return
+							}
 							widget.Btn(l10n.AboutDownloadVersion(latest), "", widget.BtnM, widget.Primary, nil, false, func() {
 								p.System.OpenURL(u.DownloadPage())
 							})

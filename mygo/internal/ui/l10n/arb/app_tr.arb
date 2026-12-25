@@ -692,5 +692,7 @@
   "coverSaveImage": "Görseli kaydet",
   "coverSaving": "Kaydediliyor…",
   "coverSaved": "Görsel kaydedildi",
-  "coverSaveFailed": "Görsel kaydedilemedi"
+  "coverSaveFailed": "Görsel kaydedilemedi",
+  "updaterInstalling": "Güncelleme indiriliyor…",
+  "updaterReleaseInstalled": "{version} sürümüne güncellendi — uygulamak için yeniden başlatın"
 }

@@ -12,6 +12,17 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_call:
+    inputs:
+      tag:
+        description: "The tag to release, e.g. v3.2.1"
+        required: true
+        type: string
+      draft:
+        description: "Create as draft Release"
+        required: false
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       tag:
@@ -281,7 +292,7 @@ jobs:
 
   release:
     needs: [version, macos, windows, linux]
-    if: github.event_name == 'push' || inputs.draft
+    if: github.event_name == 'push' || github.event_name == 'workflow_call' || inputs.draft
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -305,6 +316,9 @@ jobs:
             on && /^## \[/ { exit }
             on { print }
           ' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then
+            echo "Automated build synced with upstream and custom enhancements for YesPlayMusic $VERSION." > notes.md
+          fi
           cat >> notes.md <<'EOF'
 
           ---
@@ -332,10 +346,16 @@ jobs:
           releaseDate: '$(date -u +%Y-%m-%dT%H:%M:%S.000Z)'
           EOF
           done
-      - name: Create the draft release
+      - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -l dist
-          gh release create "$TAG" dist/* --draft --verify-tag \
+          DRAFT_FLAG=""
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.draft }}" = "true" ]; then
+            DRAFT_FLAG="--draft"
+          elif [ "${{ github.event_name }}" = "workflow_call" ] && [ "${{ inputs.draft }}" = "true" ]; then
+            DRAFT_FLAG="--draft"
+          fi
+          gh release create "$TAG" dist/* $DRAFT_FLAG --verify-tag \
             --title "YesPlayMusic $VERSION" --notes-file notes.md
