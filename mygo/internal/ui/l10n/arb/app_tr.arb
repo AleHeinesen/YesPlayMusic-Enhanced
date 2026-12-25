@@ -660,5 +660,7 @@
   "commentSortRecommend": "Önerilen",
   "commentViewReplies": "{count} yanıtı gör",
   "commentMoreReplies": "Daha fazla yanıt",
-  "commentHideReplies": "Yanıtları gizle"
+  "commentHideReplies": "Yanıtları gizle",
+  "matchApproximate": "Yaklaşık eşleşme",
+  "matchMatchedFrom": "Eşleşen: {info}"
 }

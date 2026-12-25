@@ -660,5 +660,7 @@
   "commentSortRecommend": "Polecane",
   "commentViewReplies": "Pokaż odpowiedzi ({count})",
   "commentMoreReplies": "Więcej odpowiedzi",
-  "commentHideReplies": "Ukryj odpowiedzi"
+  "commentHideReplies": "Ukryj odpowiedzi",
+  "matchApproximate": "Przybliżone",
+  "matchMatchedFrom": "Dopasowano: {info}"
 }

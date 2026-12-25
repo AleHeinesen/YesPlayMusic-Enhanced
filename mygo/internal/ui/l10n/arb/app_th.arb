@@ -660,5 +660,7 @@
   "commentSortRecommend": "แนะนำ",
   "commentViewReplies": "ดูการตอบกลับ {count} รายการ",
   "commentMoreReplies": "ดูการตอบกลับเพิ่มเติม",
-  "commentHideReplies": "ซ่อนการตอบกลับ"
+  "commentHideReplies": "ซ่อนการตอบกลับ",
+  "matchApproximate": "ตรงกันใกล้เคียง",
+  "matchMatchedFrom": "จับคู่กับ: {info}"
 }

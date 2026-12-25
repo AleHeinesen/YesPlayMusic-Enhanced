@@ -13,13 +13,44 @@ import (
 	"github.com/qier222/YesPlayMusic/mygo/internal/plugin"
 )
 
+// MatchMeta records a cross-source track match together with the matched
+// candidate's display metadata and whether it was a low-confidence (Tier 1)
+// approximate match (title + duration only, artist and album differed).
+type MatchMeta struct {
+	TrackID     string
+	Title       string
+	Artist      string
+	Album       string
+	Approximate bool
+}
+
+// Summary formats a concise single-line description of the matched candidate
+// ("Artist · Title" or "Artist · Title · Album", deduplicating when album
+// matches title).
+func (m MatchMeta) Summary() string {
+	var parts []string
+	if s := strings.TrimSpace(m.Artist); s != "" {
+		parts = append(parts, s)
+	}
+	title := strings.TrimSpace(m.Title)
+	if title != "" {
+		parts = append(parts, title)
+	}
+	if album := strings.TrimSpace(m.Album); album != "" && album != title {
+		parts = append(parts, album)
+	}
+	return strings.Join(parts, " · ")
+}
+
 // AlternativeSource describes an equivalent track matched in another enabled
 // source plugin together with its available audio quality tiers.
 type AlternativeSource struct {
-	Source     string
-	SourceName string
-	TrackID    string
-	Options    []model.QualityOption
+	Source       string
+	SourceName   string
+	TrackID      string
+	Options      []model.QualityOption
+	MatchSummary string
+	Approximate  bool
 }
 
 const maxAltDurationDiff = 3 * time.Second
@@ -395,46 +426,61 @@ func defaultStaticQualities() []model.QualityOption {
 	}
 }
 
-func (c *Content) matchTrackIDInSource(src *plugin.Source, t *model.Track, trackKey string) (string, bool) {
-	type matchBox struct {
-		TrackID string
+// PeekMatchMeta returns cached cross-source match metadata for (source, t)
+// without blocking, if a match has already been resolved.
+func (c *Content) PeekMatchMeta(source string, t *model.Track) (MatchMeta, bool) {
+	if source == "" || t == nil {
+		return MatchMeta{}, false
 	}
-	path := "alt/" + url.PathEscape(trackKey)
-	box, err := Get(c.Data, c.key(src.ID(), path), PolicyQualities, func() (*matchBox, error) {
-		best, err := searchBestMatch(src, t)
+	c.bestMu.Lock()
+	m, ok := c.matchMeta[source+"|"+t.Key()]
+	c.bestMu.Unlock()
+	return m, ok && m.TrackID != ""
+}
+
+func (c *Content) rememberMatchMeta(source, trackKey string, m MatchMeta) {
+	if source == "" || trackKey == "" || m.TrackID == "" {
+		return
+	}
+	c.bestMu.Lock()
+	if c.matchMeta == nil {
+		c.matchMeta = map[string]MatchMeta{}
+	}
+	c.matchMeta[source+"|"+trackKey] = m
+	c.bestMu.Unlock()
+}
+
+func (c *Content) matchTrackInSource(src *plugin.Source, t *model.Track, trackKey string) (MatchMeta, bool, error) {
+	path := "alt2/" + url.PathEscape(trackKey)
+	box, err := Get(c.Data, c.key(src.ID(), path), PolicyQualities, func() (*MatchMeta, error) {
+		best, sc, err := searchBestMatch(src, t)
 		if err != nil {
 			return nil, err
 		}
 		if best == nil {
-			return &matchBox{}, nil
+			return &MatchMeta{}, nil
 		}
-		return &matchBox{TrackID: best.ID}, nil
+		return &MatchMeta{
+			TrackID:     best.ID,
+			Title:       best.Title,
+			Artist:      best.ArtistNames(),
+			Album:       best.Album.Name,
+			Approximate: sc.tier == 1,
+		}, nil
 	})
 	if err != nil || box == nil || box.TrackID == "" {
-		return "", false
+		return MatchMeta{}, false, err
 	}
-	return box.TrackID, true
+	c.rememberMatchMeta(src.ID(), trackKey, *box)
+	return *box, true, nil
 }
 
 func (c *Content) findAlternativeVerified(src *plugin.Source, t *model.Track, trackKey, lang string) (AlternativeSource, bool, error) {
-	type matchBox struct {
-		TrackID string
-	}
-	path := "alt/" + url.PathEscape(trackKey)
-	box, err := Get(c.Data, c.key(src.ID(), path), PolicyQualities, func() (*matchBox, error) {
-		best, err := searchBestMatch(src, t)
-		if err != nil {
-			return nil, err
-		}
-		if best == nil {
-			return &matchBox{}, nil
-		}
-		return &matchBox{TrackID: best.ID}, nil
-	})
-	if err != nil || box == nil || box.TrackID == "" {
+	m, ok, err := c.matchTrackInSource(src, t, trackKey)
+	if err != nil || !ok {
 		return AlternativeSource{}, false, err
 	}
-	opts, qErr := c.qualitiesSync(src.ID(), box.TrackID, lang)
+	opts, qErr := c.qualitiesSync(src.ID(), m.TrackID, lang)
 	if qErr != nil && c.SourceCan(src.ID(), plugin.OpQualities) {
 		// Do not auto-pick unverified VIP/availability options from another source.
 		return AlternativeSource{}, false, qErr
@@ -443,10 +489,12 @@ func (c *Content) findAlternativeVerified(src *plugin.Source, t *model.Track, tr
 		return AlternativeSource{}, false, nil
 	}
 	return AlternativeSource{
-		Source:     src.ID(),
-		SourceName: c.SourceName(src.ID()),
-		TrackID:    box.TrackID,
-		Options:    opts,
+		Source:       src.ID(),
+		SourceName:   c.SourceName(src.ID()),
+		TrackID:      m.TrackID,
+		Options:      opts,
+		MatchSummary: m.Summary(),
+		Approximate:  m.Approximate,
 	}, true, nil
 }
 
@@ -515,32 +563,21 @@ func (c *Content) AlternativeQualities(t *model.Track, exclude []string, done fu
 }
 
 func (c *Content) findAlternative(src *plugin.Source, t *model.Track, trackKey, lang string) (AlternativeSource, bool, error) {
-	type matchBox struct {
-		TrackID string
-	}
-	path := "alt/" + url.PathEscape(trackKey)
-	box, err := Get(c.Data, c.key(src.ID(), path), PolicyQualities, func() (*matchBox, error) {
-		best, err := searchBestMatch(src, t)
-		if err != nil {
-			return nil, err
-		}
-		if best == nil {
-			return &matchBox{}, nil
-		}
-		return &matchBox{TrackID: best.ID}, nil
-	})
-	if err != nil || box == nil || box.TrackID == "" {
+	m, ok, err := c.matchTrackInSource(src, t, trackKey)
+	if err != nil || !ok {
 		return AlternativeSource{}, false, err
 	}
-	opts, _ := c.qualitiesSync(src.ID(), box.TrackID, lang)
+	opts, _ := c.qualitiesSync(src.ID(), m.TrackID, lang)
 	if len(opts) > 0 && !hasPlayableQuality(opts) {
 		return AlternativeSource{}, false, nil
 	}
 	return AlternativeSource{
-		Source:     src.ID(),
-		SourceName: c.SourceName(src.ID()),
-		TrackID:    box.TrackID,
-		Options:    opts,
+		Source:       src.ID(),
+		SourceName:   c.SourceName(src.ID()),
+		TrackID:      m.TrackID,
+		Options:      opts,
+		MatchSummary: m.Summary(),
+		Approximate:  m.Approximate,
 	}, true, nil
 }
 
@@ -553,10 +590,10 @@ func hasPlayableQuality(opts []model.QualityOption) bool {
 	return false
 }
 
-func searchBestMatch(src *plugin.Source, t *model.Track) (*model.Track, error) {
+func searchBestMatch(src *plugin.Source, t *model.Track) (*model.Track, matchScore, error) {
 	title := strings.TrimSpace(t.Title)
 	if title == "" {
-		return nil, nil
+		return nil, matchScore{}, nil
 	}
 	var artistNames []string
 	for _, a := range t.Artists {
@@ -599,18 +636,18 @@ func searchBestMatch(src *plugin.Source, t *model.Track) (*model.Track, error) {
 				}
 				// Stop early on a playable Tier-3 (artist) or Tier-2 (album) match.
 				if bestScore.tier >= 2 && bestScore.playable {
-					return best, nil
+					return best, bestScore, nil
 				}
 			}
 		}
 	}
 	if best != nil {
-		return best, nil
+		return best, bestScore, nil
 	}
 	if !succeeded && lastErr != nil {
-		return nil, lastErr
+		return nil, matchScore{}, lastErr
 	}
-	return nil, nil
+	return nil, matchScore{}, nil
 }
 
 type matchScore struct {

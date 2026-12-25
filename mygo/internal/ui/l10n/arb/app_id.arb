@@ -660,5 +660,7 @@
   "commentSortRecommend": "Direkomendasikan",
   "commentViewReplies": "Lihat {count} balasan",
   "commentMoreReplies": "Balasan lainnya",
-  "commentHideReplies": "Sembunyikan balasan"
+  "commentHideReplies": "Sembunyikan balasan",
+  "matchApproximate": "Kecocokan perkiraan",
+  "matchMatchedFrom": "Dicocokkan: {info}"
 }
