@@ -159,3 +159,62 @@ export function search() { return { tracks: [] }; }
 	w.click("最新")
 	w.until(func() bool { return w.HasText("最新单曲A") && !w.HasText("热门歌1") })
 }
+
+func TestHomeDailyModeCardOpensPlaylist(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "dailycard")
+	_ = os.MkdirAll(dir, 0o755)
+	manifest := `{"id":"test.daily","name":"Daily Source","version":"1.0.0","main":"index.js"}`
+	body := `
+export function home() {
+  return {
+    sections: [{
+      title: "每日推荐",
+      style: "modes",
+      modes: [{
+        title: "每日推荐",
+        subtitle: "按你的口味挑的",
+        note: "每天更新",
+        playlist: "daily-recommendations-2026-12-25",
+        tracks: [
+          { id: "d1", name: "日推第一首", artists: [{ id: "a1", name: "歌手甲" }], album: { id: "al1", name: "专辑甲" }, duration: 200000 }
+        ]
+      }]
+    }]
+  };
+}
+export function playlist({ id }) {
+  return {
+    id,
+    name: "每日推荐",
+    subtitle: "按你的口味挑的",
+    fixed: true,
+    tracks: [
+      { id: "d1", name: "日推第一首", artists: [{ id: "a1", name: "歌手甲" }], album: { id: "al1", name: "专辑甲" }, duration: 200000 },
+      { id: "d2", name: "日推第二首", artists: [{ id: "a2", name: "歌手乙" }], album: { id: "al2", name: "专辑乙" }, duration: 210000 }
+    ]
+  };
+}
+export function search() { return { tracks: [] }; }
+`
+	for name, text := range map[string]string{"plugin.json": manifest, "index.js": body} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	w := openPlugins(t)
+	w.pick = dir
+	w.click("安装插件")
+	w.click("从本地文件夹安装…")
+	w.until(func() bool { return w.HasText("需要这些权限") })
+	w.click("安装")
+	w.until(func() bool { return w.plugins.Plugin("test.daily") != nil })
+	w.plugins.SetSource("test.daily")
+	w.app.Navigation.Go(navigation.Route{Page: navigation.Home})
+	w.until(func() bool { return w.HasText("按你的口味挑的") })
+	w.click("按你的口味挑的")
+	w.until(func() bool {
+		r := w.app.Navigation.Route().Peek()
+		return r.Page == navigation.Playlist && r.ID == "daily-recommendations-2026-12-25" && w.HasText("日推第二首")
+	})
+}

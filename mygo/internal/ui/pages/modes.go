@@ -118,7 +118,7 @@ func (p *Pages) modeHero(source string, m model.Mode) {
 	b.Children(func() {
 		for i := range covers {
 			spot := spots[3-len(covers)+i]
-			ui.Box().Style(
+			ui.Box().IgnoreInput(true).Style(
 				s.Position(s.Absolute), s.Right(-spot[0]-64), s.Top(modeHeroH/2-4+spot[1]-64), s.Size(128), s.Rotate(spot[2]),
 				s.Radius(4), s.Shadow(s.BoxShadow{Y: 6, Blur: 18, Spread: -4, Color: s.RGBA(0, 0, 0, 0.6)}),
 			).Children(func() { widget.Cover(p.Artwork, covers[len(covers)-1-i], 128, 4) })

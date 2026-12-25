@@ -65,9 +65,10 @@ var AutoBestTimeout = 2500 * time.Millisecond
 // QualityCandidate represents one playable audio quality option from a
 // specific source plugin for a track.
 type QualityCandidate struct {
-	Source  string
-	TrackID string
-	Option  model.QualityOption
+	Source      string
+	TrackID     string
+	Option      model.QualityOption
+	Approximate bool // true when matched only approximately (title+duration, artist/album differed)
 }
 
 // QualityRank maps a quality option to a cross-platform comparable tier rank
@@ -102,11 +103,14 @@ func QualityRank(opt model.QualityOption) int {
 
 // SelectBestQuality picks the highest available quality candidate across
 // platforms:
-//  1. Highest quality tier (QualityRank)
-//  2. On equal tier, largest file size (Option.Size; falls back to BitRate
+//  1. Prefer non-approximate (exact/verified) matches over approximate matches;
+//     approximate matches are only selected when no non-approximate source has
+//     a playable quality.
+//  2. Highest quality tier (QualityRank)
+//  3. On equal tier, largest file size (Option.Size; falls back to BitRate
 //     only when both sizes are unknown)
-//  3. On equal tier and size, prefer currentSource (the active platform)
-//  4. Deterministic tie-breaker by Source ID, then Option ID.
+//  4. On equal tier and size, prefer currentSource (the active platform)
+//  5. Deterministic tie-breaker by Source ID, then Option ID.
 func SelectBestQuality(candidates []QualityCandidate, currentSource string) (QualityCandidate, bool) {
 	var best QualityCandidate
 	found := false
@@ -124,6 +128,9 @@ func SelectBestQuality(candidates []QualityCandidate, currentSource string) (Qua
 }
 
 func betterQualityCandidate(a, b QualityCandidate, currentSource string) bool {
+	if a.Approximate != b.Approximate {
+		return !a.Approximate
+	}
 	if ra, rb := QualityRank(a.Option), QualityRank(b.Option); ra != rb {
 		return ra > rb
 	}
@@ -237,9 +244,10 @@ func (c *Content) ResolveBestTarget(t *model.Track) (source, id, quality string,
 
 	// Query base source qualities and other running plugins concurrently.
 	type sourceResult struct {
-		source  string
-		trackID string
-		opts    []model.QualityOption
+		source      string
+		trackID     string
+		opts        []model.QualityOption
+		approximate bool
 	}
 	var otherSources []*plugin.Source
 	if c.Sources != nil && strings.TrimSpace(t.Title) != "" {
@@ -279,7 +287,7 @@ func (c *Content) ResolveBestTarget(t *model.Track) (source, id, quality string,
 				if len(opts) == 0 {
 					opts = defaultStaticQualities()
 				}
-				altCh <- sourceResult{source: alt.Source, trackID: alt.TrackID, opts: opts}
+				altCh <- sourceResult{source: alt.Source, trackID: alt.TrackID, opts: opts, approximate: alt.Approximate}
 				return
 			}
 			altCh <- sourceResult{}
@@ -309,9 +317,10 @@ pick:
 	for _, r := range results {
 		for _, opt := range r.opts {
 			candidates = append(candidates, QualityCandidate{
-				Source:  r.source,
-				TrackID: r.trackID,
-				Option:  opt,
+				Source:      r.source,
+				TrackID:     r.trackID,
+				Option:      opt,
+				Approximate: r.approximate,
 			})
 		}
 	}
@@ -327,10 +336,10 @@ pick:
 	}
 	key := c.bestCacheKey(t)
 	c.bestMu.Lock()
-	if c.runtimeFallback == nil {
-		c.runtimeFallback = map[string]QualityCandidate{}
+	if c.best == nil {
+		c.best = map[string]QualityCandidate{}
 	}
-	c.runtimeFallback[key] = best
+	c.best[key] = best
 	c.bestMu.Unlock()
 	return best.Source, best.TrackID, best.Option.ID, true
 }
@@ -394,9 +403,10 @@ func (c *Content) ResolveAlternativeTarget(t *model.Track, excludeSource string)
 			}
 			for _, opt := range opts {
 				candidates = append(candidates, QualityCandidate{
-					Source:  r.alt.Source,
-					TrackID: r.alt.TrackID,
-					Option:  opt,
+					Source:      r.alt.Source,
+					TrackID:     r.alt.TrackID,
+					Option:      opt,
+					Approximate: r.alt.Approximate,
 				})
 			}
 		case <-timer.C:

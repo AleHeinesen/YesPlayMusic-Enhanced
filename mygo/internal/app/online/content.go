@@ -73,6 +73,7 @@ func (c *Content) Revision() ui.Reader[int] { return c.rev() }
 func (c *Content) Forgot() {
 	c.bestMu.Lock()
 	clear(c.best)
+	clear(c.runtimeFallback)
 	clear(c.matchMeta)
 	c.bestMu.Unlock()
 	r := c.rev()
