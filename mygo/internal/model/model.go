@@ -98,6 +98,7 @@ type Album struct {
 	Kind          string      // album, single, EP…
 	Count         int         // of songs, zero when unknown
 	Copyright     string
+	Description   string        `json:",omitempty"`
 	ContentRating ContentRating `json:",omitempty"`
 }
 
@@ -111,8 +112,9 @@ type Artist struct {
 	// of a song or album of theirs.
 	Pictured bool
 
-	Images    ImageSet
-	Following bool
+	Images      ImageSet
+	Following   bool
+	Description string `json:",omitempty"`
 }
 
 // Key identifies the track across sources.

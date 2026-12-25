@@ -66,6 +66,11 @@ func (p *Pages) artistView(id string, work library.ArtistWork, similar []*model.
 					p.followButton(a, widget.TallSoftPill)
 				})
 				widget.ComeIn(head, 0)
+				if desc := strings.TrimSpace(a.Description); desc != "" {
+					bio := ui.Box().Style(s.MarginTop(20), s.Width(s.Fill))
+					bio.Children(func() { descriptionCard(l10n.ArtistIntro(), desc, 0) })
+					widget.ComeIn(bio, 30*time.Millisecond)
+				}
 				if len(work.Albums) > 0 || len(work.Songs) > 0 {
 					top := ui.Row().Style(s.MarginTop(48), s.Align(s.Start))
 					top.Children(func() { p.artistTop(work, hot) })

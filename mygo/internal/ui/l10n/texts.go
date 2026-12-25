@@ -13,6 +13,9 @@ func ActionPrevious() string                  { return t("actionPrev") }
 func ActionShuffle() string                   { return t("actionShuffle") }
 func ActionCancel() string                    { return t("actionCancel") }
 func ActionCollapse() string                  { return t("actionCollapse") }
+func ActionExpand() string                    { return t("actionExpand") }
+func AlbumIntro() string                      { return t("albumIntro") }
+func ArtistIntro() string                     { return t("artistIntro") }
 func ActionExpandAllCategories() string       { return t("actionExpandAllCategories") }
 func ActionPrevPage() string                  { return t("actionPrevPage") }
 func ActionNextPage() string                  { return t("actionNextPage") }

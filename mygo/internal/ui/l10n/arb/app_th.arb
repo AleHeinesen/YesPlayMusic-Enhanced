@@ -675,5 +675,8 @@
   "updaterDirty": "มีการแก้ไขในเครื่องที่ยังไม่คอมมิต ข้ามการอัปเดตแล้ว",
   "pluginGitUpdatedToast": "อัปเดต {name} จาก upstream (+{count} คอมมิต) และโหลดใหม่แล้ว",
   "pluginGitConflictToast": "อัปเดต {name} ล้มเหลว: เกิดข้อขัดแย้งกับ upstream",
-  "pluginGitDirtyToast": "{name} มีการแก้ไขที่ยังไม่คอมมิต ข้ามการอัปเดตแล้ว"
+  "pluginGitDirtyToast": "{name} มีการแก้ไขที่ยังไม่คอมมิต ข้ามการอัปเดตแล้ว",
+  "actionExpand": "ขยาย",
+  "albumIntro": "เกี่ยวกับอัลบั้ม",
+  "artistIntro": "เกี่ยวกับศิลปิน"
 }

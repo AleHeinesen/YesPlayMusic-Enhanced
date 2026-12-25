@@ -237,7 +237,7 @@ func (p *Pages) albumTracks(a *model.Album) {
 	opening := ui.Untrack(scroll.Y) <= 0
 	ui.Current().Post(func() { opening = false })
 
-	hasComments := a.Source != "" && a.ID != "" && p.Content.SourceCan(a.Source, "albumComments")
+	hasComments := p.Content.CanShowAlbumComments(a)
 	tab := ui.NewSignal(0) // 0 = tracks, 1 = comments
 	cmtTotal := ui.NewSignal(0)
 	if hasComments {
@@ -298,29 +298,82 @@ func (p *Pages) albumTracks(a *model.Album) {
 					p.albumCommentsPane(a, cmtTotal)
 					return
 				}
-				type row struct {
-					track *model.Track
-					i     int // -1 for the footer
-				}
-				rows := make([]row, 0, len(a.Tracks)+1)
-				for i, t := range a.Tracks {
-					rows = append(rows, row{t, i})
-				}
-				rows = append(rows, row{i: -1})
-				list := ui.List(func() []row { return rows }, func(r row) int { return r.i }, func(r row, at ui.ListRow) {
-					if r.i < 0 {
-						albumFooter(a)
-						return
+				ui.Column().Style(s.Size(s.Fill), s.MinHeight(0)).Children(func() {
+					if desc := strings.TrimSpace(a.Description); desc != "" {
+						descriptionCard(l10n.AlbumIntro(), desc, 220)
 					}
-					if opening {
-						widget.ComeIn(at.Element(), time.Duration(min(r.i, 14))*20*time.Millisecond)
-					}
-					p.albumTrack(a, r.track, r.i)
-				}).EstimatedRowHeight(48).Label(l10n.AlbumTracks())
-				list.TrackScroll(scroll).Scrollbars(false)
-				list.Style(s.Size(s.Fill), s.PaddingTop(12))
-				trackFade(scroll)
+					ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+						type row struct {
+							track *model.Track
+							i     int // -1 for the footer
+						}
+						rows := make([]row, 0, len(a.Tracks)+1)
+						for i, t := range a.Tracks {
+							rows = append(rows, row{t, i})
+						}
+						rows = append(rows, row{i: -1})
+						list := ui.List(func() []row { return rows }, func(r row) int { return r.i }, func(r row, at ui.ListRow) {
+							if r.i < 0 {
+								albumFooter(a)
+								return
+							}
+							if opening {
+								widget.ComeIn(at.Element(), time.Duration(min(r.i, 14))*20*time.Millisecond)
+							}
+							p.albumTrack(a, r.track, r.i)
+						}).EstimatedRowHeight(48).Label(l10n.AlbumTracks())
+						list.TrackScroll(scroll).Scrollbars(false)
+						list.Style(s.Size(s.Fill), s.PaddingTop(12))
+						trackFade(scroll)
+					})
+				})
 			})
+		})
+	})
+}
+
+// descriptionCard renders a selectable, collapsible introduction block for
+// albums and artists. When maxExpandedHeight > 0, the expanded body scrolls
+// within that cap so lists below remain visible.
+func descriptionCard(heading, text string, maxExpandedHeight float32) {
+	collapsible := len([]rune(text)) > 90 || strings.Count(text, "\n") >= 2
+	expanded := ui.NewSignal(false)
+	ui.Column().Style(
+		s.MarginTop(14), s.Padding(12, 16), s.Radius(14), s.Width(s.Fill),
+		s.Background(theme.White.Alpha(0.05)), s.Gap(6), s.NoShrink(true),
+	).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Width(s.Fill)).Children(func() {
+			ui.Text(heading).Style(theme.Text(13, 700, theme.Semi), s.TextColor(detailMuted))
+			if collapsible {
+				label := func() string {
+					if expanded.Get() {
+						return l10n.ActionCollapse()
+					}
+					return l10n.ActionExpand()
+				}
+				ui.ButtonBase().Label(label).OnClick(func() { expanded.Set(!expanded.Peek()) }).Group().Children(func() {
+					ui.Text(label).Style(
+						theme.Text(12, 600, theme.Semi), s.TextColor(theme.Accent),
+						s.GroupHover(s.TextColor(theme.Ink)), theme.FadeColors,
+					)
+				})
+			}
+		})
+		ui.DynamicOn(expanded.Get, func(open bool) {
+			renderText := func() {
+				body := ui.Text(text).Selectable().Style(
+					theme.Text(13, 500, theme.Body), s.SingleLine(false), s.LineHeight(1.6),
+					s.TextColor(theme.White.Alpha(0.8)), s.SelectionColor(theme.Accent.Alpha(0.35)),
+				)
+				if collapsible && !open {
+					body.Style(s.MaxLines(3))
+				}
+			}
+			if open && maxExpandedHeight > 0 {
+				ui.ScrollView().Scrollbars(false).Style(s.Width(s.Fill), s.MaxHeight(maxExpandedHeight)).Children(renderText)
+				return
+			}
+			renderText()
 		})
 	})
 }

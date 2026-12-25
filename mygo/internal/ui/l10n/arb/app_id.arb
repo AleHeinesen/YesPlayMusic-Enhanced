@@ -675,5 +675,8 @@
   "updaterDirty": "Ada perubahan lokal belum di-commit; pembaruan dilewati",
   "pluginGitUpdatedToast": "{name} diperbarui dari upstream (+{count} commit) dan dimuat ulang",
   "pluginGitConflictToast": "{name}: pembaruan otomatis gagal karena konflik dengan upstream",
-  "pluginGitDirtyToast": "{name} memiliki perubahan lokal belum di-commit; dilewati"
+  "pluginGitDirtyToast": "{name} memiliki perubahan lokal belum di-commit; dilewati",
+  "actionExpand": "Perluas",
+  "albumIntro": "Tentang Album",
+  "artistIntro": "Tentang Artis"
 }

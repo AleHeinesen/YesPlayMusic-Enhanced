@@ -818,3 +818,158 @@ func stripBracketed(s string) string {
 	}
 	return b.String()
 }
+
+func (c *Content) matchAlbumInSource(src *plugin.Source, a *model.Album, albumKey string) (MatchMeta, bool, error) {
+	path := "alalt/" + url.PathEscape(albumKey)
+	box, err := Get(c.Data, c.key(src.ID(), path), PolicyAlbum, func() (*MatchMeta, error) {
+		best, tier, err := searchBestAlbumMatch(src, a)
+		if err != nil {
+			return nil, err
+		}
+		if best == nil {
+			return &MatchMeta{}, nil
+		}
+		artist := best.Artist
+		if len(best.Artists) > 0 {
+			names := make([]string, 0, len(best.Artists))
+			for _, ar := range best.Artists {
+				if n := strings.TrimSpace(ar.Name); n != "" {
+					names = append(names, n)
+				}
+			}
+			if len(names) > 0 {
+				artist = strings.Join(names, ", ")
+			}
+		}
+		return &MatchMeta{
+			TrackID:     best.ID,
+			Title:       best.Name,
+			Artist:      artist,
+			Approximate: tier == 1,
+		}, nil
+	})
+	if err != nil || box == nil || box.TrackID == "" {
+		return MatchMeta{}, false, err
+	}
+	return *box, true, nil
+}
+
+func searchBestAlbumMatch(src *plugin.Source, a *model.Album) (*model.Album, int, error) {
+	name := strings.TrimSpace(a.Name)
+	if name == "" {
+		return nil, 0, nil
+	}
+	var artistNames []string
+	for _, ar := range a.Artists {
+		if n := strings.TrimSpace(ar.Name); n != "" {
+			artistNames = append(artistNames, n)
+		}
+	}
+	if len(artistNames) == 0 && strings.TrimSpace(a.Artist) != "" {
+		artistNames = append(artistNames, strings.TrimSpace(a.Artist))
+	}
+
+	var queries []string
+	addQuery := func(q string) {
+		q = strings.TrimSpace(q)
+		if q != "" && !slices.Contains(queries, q) {
+			queries = append(queries, q)
+		}
+	}
+	if len(artistNames) > 0 {
+		addQuery(name + " " + strings.Join(artistNames, " "))
+	}
+	addQuery(name)
+
+	var best *model.Album
+	bestTier := 0
+	var lastErr error
+	succeeded := false
+	for _, q := range queries {
+		res, err := src.Search(q, model.SearchAlbums, 0)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		succeeded = true
+		if res != nil {
+			if cand, tier := matchAlbumScored(a, res.Albums); cand != nil && tier > bestTier {
+				best, bestTier = cand, tier
+				if bestTier >= 3 {
+					return best, bestTier, nil
+				}
+			}
+		}
+	}
+	if best != nil {
+		return best, bestTier, nil
+	}
+	if !succeeded && lastErr != nil {
+		return nil, 0, lastErr
+	}
+	return nil, 0, nil
+}
+
+func albumNormalizedArtists(a *model.Album) []string {
+	if len(a.Artists) > 0 {
+		return normalizedArtists(a.Artists)
+	}
+	if strings.TrimSpace(a.Artist) != "" {
+		return normalizedArtists([]model.ArtistRef{{Name: a.Artist}})
+	}
+	return nil
+}
+
+// matchAlbumScored picks the highest-confidence album equivalent across
+// platforms:
+//   - Tier 3: exact normalized album name + overlapping artist
+//   - Tier 2: exact normalized album name + matching release year
+//   - Tier 1: exact normalized album name (>= 4 runes) only (marked approximate)
+func matchAlbumScored(target *model.Album, candidates []*model.Album) (*model.Album, int) {
+	wantName := normMatchText(target.Name)
+	if wantName == "" {
+		return nil, 0
+	}
+	wantArtists := albumNormalizedArtists(target)
+	nameRunes := len([]rune(wantName))
+
+	var best *model.Album
+	bestTier := 0
+	bestCountDiff := 1 << 30
+	for _, c := range candidates {
+		if c == nil || c.ID == "" {
+			continue
+		}
+		if normMatchText(c.Name) != wantName {
+			continue
+		}
+		candArtists := albumNormalizedArtists(c)
+		artistHit := len(wantArtists) == 0 || (len(candArtists) > 0 && artistsOverlap(wantArtists, candArtists))
+		yearHit := target.Year > 0 && c.Year > 0 && target.Year == c.Year
+
+		tier := 0
+		switch {
+		case artistHit:
+			tier = 3
+		case yearHit:
+			tier = 2
+		case nameRunes >= 4:
+			tier = 1
+		default:
+			continue
+		}
+		countDiff := 0
+		if target.Count > 0 && c.Count > 0 {
+			countDiff = target.Count - c.Count
+			if countDiff < 0 {
+				countDiff = -countDiff
+			}
+		}
+		if best == nil || tier > bestTier || (tier == bestTier && countDiff < bestCountDiff) {
+			best = c
+			bestTier = tier
+			bestCountDiff = countDiff
+		}
+	}
+	return best, bestTier
+}

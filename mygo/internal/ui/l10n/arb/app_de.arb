@@ -674,5 +674,8 @@
   "updaterDirty": "Nicht übernommene lokale Änderungen; Update übersprungen",
   "pluginGitUpdatedToast": "{name} automatisch von Upstream aktualisiert (+{count} Commits) und neu geladen",
   "pluginGitConflictToast": "{name}: Automatisches Update fehlgeschlagen (Konflikt mit Upstream)",
-  "pluginGitDirtyToast": "{name} hat ungespeicherte lokale Änderungen; Update übersprungen"
+  "pluginGitDirtyToast": "{name} hat ungespeicherte lokale Änderungen; Update übersprungen",
+  "actionExpand": "Mehr",
+  "albumIntro": "Über das Album",
+  "artistIntro": "Über den Künstler"
 }

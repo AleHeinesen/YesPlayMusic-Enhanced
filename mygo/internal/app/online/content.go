@@ -646,6 +646,119 @@ func (c *Content) CommentRepliesOf(source, trackID, commentID, cursor string, of
 	}()
 }
 
+// AlbumCommentTarget identifies a source plugin and matching album ID whose
+// album comment section can be viewed for the current album.
+type AlbumCommentTarget struct {
+	Source       string
+	SourceName   string
+	AlbumID      string
+	MatchSummary string
+	Approximate  bool
+}
+
+// CanShowAlbumComments reports whether at least one enabled online plugin can
+// serve album comments for a (either its own source or another searchable one).
+func (c *Content) CanShowAlbumComments(a *model.Album) bool {
+	if a == nil || a.Source == "" || a.Source == model.SourceLocal || a.ID == "" {
+		return false
+	}
+	if c.SourceCan(a.Source, plugin.OpAlbumComments) {
+		return true
+	}
+	if c.Sources != nil && a.Name != "" {
+		for _, s := range c.Sources() {
+			if s != nil && s.Can(plugin.OpAlbumComments) && s.Can(plugin.OpSearch) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// AlbumCommentSources resolves all enabled source plugins that support album
+// comments for a: the album's own source first, followed by any other enabled
+// searchable source where a is matched.
+func (c *Content) AlbumCommentSources(a *model.Album, done func([]AlbumCommentTarget)) {
+	if a == nil || a.Source == "" || a.Source == model.SourceLocal || a.ID == "" {
+		c.Post(func() { done(nil) })
+		return
+	}
+	var base []AlbumCommentTarget
+	seen := map[string]bool{}
+	if c.SourceCan(a.Source, plugin.OpAlbumComments) {
+		seen[a.Source] = true
+		base = append(base, AlbumCommentTarget{
+			Source:     a.Source,
+			SourceName: c.SourceName(a.Source),
+			AlbumID:    a.ID,
+		})
+	}
+	var searchOthers []*plugin.Source
+	if c.Sources != nil && a.Name != "" {
+		for _, s := range c.Sources() {
+			if s == nil || seen[s.ID()] {
+				continue
+			}
+			if s.Can(plugin.OpAlbumComments) && s.Can(plugin.OpSearch) {
+				searchOthers = append(searchOthers, s)
+			}
+		}
+		slices.SortFunc(searchOthers, func(x, y *plugin.Source) int {
+			return cmp.Compare(x.ID(), y.ID())
+		})
+	}
+	if len(searchOthers) == 0 {
+		c.Post(func() { done(base) })
+		return
+	}
+	albumKey := a.Source + ":" + a.ID
+	go func() {
+		type found struct {
+			idx    int
+			target AlbumCommentTarget
+			ok     bool
+		}
+		ch := make(chan found, len(searchOthers))
+		for i, s := range searchOthers {
+			idx, src := i, s
+			go func() {
+				m, ok, _ := c.matchAlbumInSource(src, a, albumKey)
+				if ok && m.TrackID != "" {
+					ch <- found{
+						idx: idx,
+						target: AlbumCommentTarget{
+							Source:       src.ID(),
+							SourceName:   c.SourceName(src.ID()),
+							AlbumID:      m.TrackID,
+							MatchSummary: m.Summary(),
+							Approximate:  m.Approximate,
+						},
+						ok: true,
+					}
+					return
+				}
+				ch <- found{idx: idx}
+			}()
+		}
+		extras := make([]AlbumCommentTarget, len(searchOthers))
+		has := make([]bool, len(searchOthers))
+		for range len(searchOthers) {
+			f := <-ch
+			if f.ok {
+				extras[f.idx] = f.target
+				has[f.idx] = true
+			}
+		}
+		out := slices.Clone(base)
+		for i, ok := range has {
+			if ok {
+				out = append(out, extras[i])
+			}
+		}
+		c.Post(func() { done(out) })
+	}()
+}
+
 // AlbumCommentsOf loads a page of comments for an album on an explicit plugin
 // source, passing an optional opaque cursor for cursor-based pagination.
 func (c *Content) AlbumCommentsOf(source, albumID, sort string, offset int, cursor string, done func(*model.CommentPage, error)) {

@@ -675,5 +675,8 @@
   "updaterDirty": "Modifiche locali non salvate; aggiornamento saltato",
   "pluginGitUpdatedToast": "{name} aggiornato da upstream (+{count} commit) e ricaricato",
   "pluginGitConflictToast": "{name}: aggiornamento fallito per conflitti con upstream",
-  "pluginGitDirtyToast": "{name} ha modifiche locali non salvate; saltato"
+  "pluginGitDirtyToast": "{name} ha modifiche locali non salvate; saltato",
+  "actionExpand": "Espandi",
+  "albumIntro": "Informazioni sull’album",
+  "artistIntro": "Informazioni sull’artista"
 }

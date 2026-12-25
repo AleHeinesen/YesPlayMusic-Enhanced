@@ -675,5 +675,8 @@
   "updaterDirty": "Niezatwierdzone lokalne zmiany; pominięto aktualizację",
   "pluginGitUpdatedToast": "{name} zaktualizowano z upstream (+{count} commitów) i przeładowano",
   "pluginGitConflictToast": "{name}: aktualizacja nieudana z powodu konfliktów z upstream",
-  "pluginGitDirtyToast": "{name} ma niezatwierdzone zmiany lokalne; pominięto"
+  "pluginGitDirtyToast": "{name} ma niezatwierdzone zmiany lokalne; pominięto",
+  "actionExpand": "Rozwiń",
+  "albumIntro": "O albumie",
+  "artistIntro": "O wykonawcy"
 }

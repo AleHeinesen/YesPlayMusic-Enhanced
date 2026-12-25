@@ -8,6 +8,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/qier222/YesPlayMusic/mygo/internal/app/online"
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/l10n"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/theme"
@@ -195,11 +196,103 @@ func albumSortOrderLabel(key string) string {
 }
 
 func (p *Pages) albumCommentsPane(a *model.Album, cmtTotal *ui.Signal[int]) {
+	var initialList []online.AlbumCommentTarget
+	var initial online.AlbumCommentTarget
+	if a.Source != "" && p.Content.SourceCan(a.Source, "albumComments") {
+		initial = online.AlbumCommentTarget{
+			Source:     a.Source,
+			SourceName: p.Content.SourceName(a.Source),
+			AlbumID:    a.ID,
+		}
+		initialList = []online.AlbumCommentTarget{initial}
+	}
+	targets := ui.NewSignalFunc(initialList, nil)
+	activeTarget := ui.NewSignal(initial)
 	sort := ui.NewSignal("hot")
+
+	p.Content.AlbumCommentSources(a, func(list []online.AlbumCommentTarget) {
+		if len(list) == 0 {
+			return
+		}
+		targets.Set(list)
+		cur := activeTarget.Peek()
+		if cur.Source == "" || cur.AlbumID == "" {
+			activeTarget.Set(list[0])
+			return
+		}
+		for _, ct := range list {
+			if ct.Source == cur.Source && ct.AlbumID == cur.AlbumID &&
+				(ct.Approximate != cur.Approximate || ct.MatchSummary != cur.MatchSummary) {
+				activeTarget.Set(ct)
+				break
+			}
+		}
+	})
+
 	ui.Column().Style(s.Size(s.Fill), s.MinHeight(0)).Children(func() {
-		ui.DynamicOn(sort.Get, func(order string) {
-			f := p.albumFeedOf(a.Source, a.ID, order, cmtTotal)
-			hotFeed := p.albumFeeds[[3]string{a.Source, a.ID, "hot"}]
+		// Platform switcher pills when album comments exist on 2+ enabled platforms.
+		ui.Show(func() bool { return len(targets.Get()) > 1 }, func() {
+			ui.Row().Style(s.MarginTop(12), s.Gap(8), s.Wrap(true), s.NoShrink(true)).Children(func() {
+				ui.For(targets.Get, func(ct online.AlbumCommentTarget) string { return ct.Source }, func(ct online.AlbumCommentTarget) {
+					on := func() bool { return activeTarget.Get().Source == ct.Source }
+					ui.ButtonBase().Label(ct.SourceName).AccessSelected(on).OnClick(func() {
+						if activeTarget.Peek().Source != ct.Source {
+							activeTarget.Set(ct)
+						}
+					}).Group().Style(widget.Press(0.95)).Children(func() {
+						ui.Row().Style(
+							s.Height(28), s.PaddingX(12), s.Radius(14), s.Align(s.Center), s.Gap(6),
+							s.Background(theme.White.Alpha(0.08)), s.GroupHover(s.Background(theme.White.Alpha(0.14))),
+							s.When(on, s.Background(theme.White)), theme.FadeColors,
+						).Children(func() {
+							ui.Text(ct.SourceName).Style(
+								theme.Text(12, 700, theme.Semi),
+								s.TextColor(theme.White.Alpha(0.8)), s.When(on, s.TextColor(theme.Ground)),
+							)
+							if ct.Approximate {
+								ui.Box().Style(
+									s.Size(5), s.Radius(2.5), s.NoShrink(true),
+									s.Background(s.RGB(245, 180, 70)),
+								)
+							}
+						})
+					})
+				})
+			})
+		})
+
+		// Compact notice only for low-confidence (Tier 1) approximate album matches.
+		ui.DynamicOn(activeTarget.Get, func(ct online.AlbumCommentTarget) {
+			if !ct.Approximate {
+				return
+			}
+			ui.Row().Style(s.MarginTop(10), s.Align(s.Center), s.Gap(6), s.Width(s.Fill), s.NoShrink(true)).Children(func() {
+				ui.Box().Style(
+					s.NoShrink(true), s.Padding(1, 6), s.Radius(4),
+					s.Background(s.RGBA(245, 166, 35, 0.18)),
+				).Children(func() {
+					ui.Text(l10n.MatchApproximate()).Style(theme.Text(11, 600, theme.Semi), s.TextColor(s.RGB(245, 180, 70)))
+				})
+				if ct.MatchSummary != "" {
+					ui.Text(l10n.MatchMatchedFrom(ct.MatchSummary)).Style(
+						s.Grow(1), s.MinWidth(0),
+						theme.Text(12, 500, theme.Body), s.TextColor(detailFaint),
+					)
+				}
+			})
+		})
+
+		ui.DynamicOn(func() [3]string {
+			ct := activeTarget.Get()
+			return [3]string{ct.Source, ct.AlbumID, sort.Get()}
+		}, func(state [3]string) {
+			source, albumID, order := state[0], state[1], state[2]
+			if source == "" || albumID == "" {
+				ui.Text(l10n.StateLoading()).Style(s.MarginTop(32), theme.Text(15, 600, theme.Body), s.TextColor(detailFaint))
+				return
+			}
+			f := p.albumFeedOf(source, albumID, order, cmtTotal)
+			hotFeed := p.albumFeeds[[3]string{source, albumID, "hot"}]
 			sortsList := func() []string {
 				if v := f.sorts.Get(); len(v) > 2 {
 					return v
@@ -230,6 +323,13 @@ func (p *Pages) albumCommentsPane(a *model.Album, cmtTotal *ui.Signal[int]) {
 						})
 					}
 				})
+				ui.Dynamic(func() {
+					if total := f.total.Get(); total > 0 {
+						ui.Text(l10n.CountCommentsShort(total)).Style(s.Grow(1), s.TextAlign(s.End), theme.Text(13, 500, theme.Body), s.TextColor(detailFaint))
+					} else {
+						ui.Box().Style(s.Grow(1))
+					}
+				})
 			})
 			ui.Show(func() bool { return len(f.items.Get()) == 0 }, func() {
 				ui.Text(func() string {
@@ -252,20 +352,20 @@ func (p *Pages) albumCommentsPane(a *model.Album, cmtTotal *ui.Signal[int]) {
 					return 0
 				}, func(near, _ int) {
 					if near > 0 {
-						p.loadAlbumComments(a.Source, a.ID, order, f, cmtTotal)
+						p.loadAlbumComments(source, albumID, order, f, cmtTotal)
 					}
 				})
 				list.Style(s.MarginTop(12), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
 					ui.Column().Style(s.PaddingBottom(barInset + 40)).Children(func() {
 						ui.For(f.items.Get, func(c *albumShownComment) string { return c.ID }, func(c *albumShownComment) {
-							p.albumCommentRow(a.Source, a.ID, c)
+							p.albumCommentRow(source, albumID, c)
 						})
 						ui.Show(f.more.Get, func() {
 							ui.Show(f.loading.Get, func() {
 								ui.Text(l10n.StateLoading()).Style(s.MarginLeft(44), s.MarginTop(4), theme.Text(13, 500, theme.Body), s.TextColor(detailFaint))
 							}, func() {
 								ui.ButtonBase().Label(l10n.ActionLoadMore()).OnClick(func() {
-									p.loadAlbumComments(a.Source, a.ID, order, f, cmtTotal)
+									p.loadAlbumComments(source, albumID, order, f, cmtTotal)
 								}).Group().Style(s.MarginLeft(44), s.MarginTop(4), s.Height(28), s.Align(s.Center)).Children(func() {
 									ui.Text(l10n.ActionLoadMore()).Style(
 										theme.Text(13, 600, theme.Body), s.TextColor(theme.Accent),
