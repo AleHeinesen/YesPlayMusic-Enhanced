@@ -65,6 +65,14 @@ type Options struct {
 	Explain func(error) string
 	// AutoUpdated is the toast for a plugin that updated itself.
 	AutoUpdated func(name, version string) string
+	// GitUpdated, GitConflict, and GitDirty format toast notifications for
+	// git-upstream auto-rebase plugin updates.
+	GitUpdated  func(name string, count int) string
+	GitConflict func(name string) string
+	GitDirty    func(name string) string
+	// AutoCheckGit reports whether 24-hour automatic upstream rebase checks
+	// are enabled for git-backed plugins; nil defaults to true.
+	AutoCheckGit func() bool
 	// Event tells the anonymous stats of a change the user made: which
 	// plugin, never what it holds.
 	Event     func(name string, params map[string]any)

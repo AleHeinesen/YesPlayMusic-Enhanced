@@ -19,7 +19,18 @@ const (
 	NewVersion
 	UpToDate
 	Failed
+	AutoUpdated
+	Conflict
+	Dirty
 )
+
+// RebaseResult is the outcome of a git-upstream auto-rebase check.
+type RebaseResult struct {
+	Status        Status
+	BehindCount   int
+	Version       string
+	ConflictFiles []string
+}
 
 // ReleasesPage lists the releases, where an update downloads.
 const ReleasesPage = "https://github.com/qier222/YesPlayMusic/releases"
@@ -39,14 +50,24 @@ type Updater struct {
 	// downloads and installs in its own windows; nil checks GitHub's latest
 	// release and links to it.
 	Native Native
+	// AutoRebase, when set, replaces the GitHub release check with an automatic
+	// git fetch + rebase + rebuild against the configured upstream remote.
+	AutoRebase func() (RebaseResult, error)
+	// OnResult is called on the main thread after an AutoRebase check finishes
+	// so the shell can surface toast notifications on success or conflict.
+	OnResult func(status Status, res RebaseResult, manual bool)
+	// Restart relaunches the rebuilt binary when the user clicks Restart Now.
+	Restart func()
 
-	version   *ui.Signal[int]
-	autoCheck bool
-	checking  bool
-	status    Status
-	latest    string
-	page      string
-	timer     *time.Timer
+	version       *ui.Signal[int]
+	autoCheck     bool
+	checking      bool
+	status        Status
+	latest        string
+	page          string
+	updatedCount  int
+	conflictFiles []string
+	timer         *time.Timer
 	// FirstCheck and Every are when the automatic checks run.
 	FirstCheck, Every time.Duration
 }
@@ -74,6 +95,14 @@ func (u *Updater) Checking() bool { u.version.Get(); return u.checking }
 
 // Status is what the last check found, and the version it found.
 func (u *Updater) Status() (Status, string) { u.version.Get(); return u.status, u.latest }
+
+// UpdatedCount is the number of upstream commits applied in the last
+// successful AutoRebase update.
+func (u *Updater) UpdatedCount() int { u.version.Get(); return u.updatedCount }
+
+// ConflictFiles are the files that conflicted during the last aborted
+// AutoRebase attempt, if any.
+func (u *Updater) ConflictFiles() []string { u.version.Get(); return u.conflictFiles }
 
 // LatestVersion is the newer version found, "" for none.
 func (u *Updater) LatestVersion() string {
@@ -136,8 +165,41 @@ func (u *Updater) SetAutoCheck(on bool) {
 	u.schedule()
 }
 
-// Check asks for the latest release; by hand, it tells that it checks.
+// Check asks for the latest release, or runs AutoRebase when configured; by
+// hand, it tells that it checks.
 func (u *Updater) Check(manual bool) {
+	if u.AutoRebase != nil {
+		if u.checking {
+			return
+		}
+		u.checking = true
+		if manual {
+			u.status = Checking
+		}
+		u.changed()
+		go func() {
+			res, err := u.AutoRebase()
+			u.Post(func() {
+				u.checking = false
+				if err != nil {
+					u.status = Failed
+					u.conflictFiles = nil
+				} else {
+					u.status = res.Status
+					u.updatedCount = res.BehindCount
+					u.conflictFiles = res.ConflictFiles
+					if res.Version != "" {
+						u.latest = res.Version
+					}
+				}
+				u.changed()
+				if u.OnResult != nil {
+					u.OnResult(u.status, res, manual)
+				}
+			})
+		}()
+		return
+	}
 	if u.Native != nil {
 		u.Native.Check(manual)
 		return

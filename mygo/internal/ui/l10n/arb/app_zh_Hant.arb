@@ -666,5 +666,13 @@
   "commentMoreReplies": "查看更多回覆",
   "commentHideReplies": "收合回覆",
   "matchApproximate": "近似比對",
-  "matchMatchedFrom": "比對自：{info}"
+  "matchMatchedFrom": "比對自：{info}",
+  "updaterAutoUpdated": "已從上游自動更新（+{count} 個提交），重新啟動後生效",
+  "updaterRestartNow": "立即重新啟動",
+  "updaterConflict": "與上游發生衝突，已取消更新",
+  "updaterConflictToast": "用戶端自動更新失敗：與上游發生衝突，已取消更新",
+  "updaterDirty": "本機程式碼有未提交修改，已略過自動更新",
+  "pluginGitUpdatedToast": "{name} 已從上游自動更新（+{count} 個提交）並重新載入",
+  "pluginGitConflictToast": "{name} 自動更新失敗：與上游發生衝突，已取消更新",
+  "pluginGitDirtyToast": "{name} 本機有未提交修改，已略過自動更新"
 }

@@ -1,6 +1,8 @@
 package pages
 
 import (
+	"strings"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -20,6 +22,15 @@ func updaterText(u *about.Updater) string {
 		return l10n.AboutChecking()
 	case about.NewVersion:
 		return l10n.UpdaterNewVersion(v)
+	case about.AutoUpdated:
+		return l10n.UpdaterAutoUpdated(u.UpdatedCount())
+	case about.Conflict:
+		if files := u.ConflictFiles(); len(files) > 0 {
+			return l10n.UpdaterConflict() + " (" + strings.Join(files, ", ") + ")"
+		}
+		return l10n.UpdaterConflict()
+	case about.Dirty:
+		return l10n.UpdaterDirty()
 	case about.UpToDate:
 		return l10n.UpdaterUpToDate()
 	case about.Failed:
@@ -31,9 +42,9 @@ func updaterText(u *about.Updater) string {
 // aboutTab is the version and its updates, the stats, the project and the
 // logs, under the app's icon and name.
 func (p *Pages) aboutTab() {
-	about := ui.Column().Style(s.Width(s.Fill), s.Align(s.Center))
-	widget.ComeIn(about, 0)
-	about.Children(func() {
+	col := ui.Column().Style(s.Width(s.Fill), s.Align(s.Center))
+	widget.ComeIn(col, 0)
+	col.Children(func() {
 		ui.Image(func() ui.ImageSource { return assets.AppIcon() }).Fit(ui.Contain).Style(s.Size(96))
 		ui.Text(l10n.AppName).Style(s.MarginTop(12), theme.Text(24, 800, theme.Wide), s.TextColor(theme.Ink))
 		ui.Column().Style(s.Width(512), s.MarginTop(40), s.Padding(24), s.Radius(24), s.Background(theme.Surface), s.Gap(18)).Children(func() {
@@ -54,20 +65,24 @@ func (p *Pages) aboutTab() {
 			version := l10n.AboutVersion(p.AppVersion)
 			if u != nil {
 				line(version, func() string { return updaterText(u) }, func() {
-					ui.DynamicOn(u.LatestVersion, func(latest string) {
-						if latest != "" {
+					ui.Dynamic(func() {
+						st, _ := u.Status()
+						if st == about.AutoUpdated && u.Restart != nil {
+							widget.Btn(l10n.UpdaterRestartNow(), "", widget.BtnM, widget.Primary, nil, false, u.Restart)
+							return
+						}
+						if latest := u.LatestVersion(); latest != "" {
 							widget.Btn(l10n.AboutDownloadVersion(latest), "", widget.BtnM, widget.Primary, nil, false, func() {
 								p.System.OpenURL(u.DownloadPage())
 							})
 							return
 						}
-						ui.DynamicOn(u.Checking, func(checking bool) {
-							label := l10n.AboutCheckUpdate()
-							if checking {
-								label = l10n.AboutChecking()
-							}
-							widget.Btn(label, "", widget.BtnM, widget.Secondary, func() bool { return !u.Checking() }, false, func() { u.Check(true) })
-						})
+						checking := u.Checking()
+						label := l10n.AboutCheckUpdate()
+						if checking {
+							label = l10n.AboutChecking()
+						}
+						widget.Btn(label, "", widget.BtnM, widget.Secondary, func() bool { return !u.Checking() }, false, func() { u.Check(true) })
 					})
 				})
 				settingsRule()

@@ -667,5 +667,13 @@
   "commentMoreReplies": "Meer antwoorden",
   "commentHideReplies": "Antwoorden verbergen",
   "matchApproximate": "Ongeveer",
-  "matchMatchedFrom": "Gekoppeld aan: {info}"
+  "matchMatchedFrom": "Gekoppeld aan: {info}",
+  "updaterAutoUpdated": "Automatisch bijgewerkt vanaf upstream (+{count} commits). Herstart om toe te passen.",
+  "updaterRestartNow": "Nu herstarten",
+  "updaterConflict": "Conflicten met upstream; update geannuleerd",
+  "updaterConflictToast": "Automatische update mislukt: conflicten met upstream",
+  "updaterDirty": "Niet-gecommitte lokale wijzigingen; update overgeslagen",
+  "pluginGitUpdatedToast": "{name} bijgewerkt vanaf upstream (+{count} commits) en herladen",
+  "pluginGitConflictToast": "{name}: automatische update mislukt door conflicten met upstream",
+  "pluginGitDirtyToast": "{name} heeft niet-gecommitte wijzigingen; overgeslagen"
 }

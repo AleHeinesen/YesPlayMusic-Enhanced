@@ -667,5 +667,13 @@
   "commentMoreReplies": "Altre risposte",
   "commentHideReplies": "Nascondi risposte",
   "matchApproximate": "Corrispondenza approx.",
-  "matchMatchedFrom": "Abbinato a: {info}"
+  "matchMatchedFrom": "Abbinato a: {info}",
+  "updaterAutoUpdated": "Aggiornato automaticamente da upstream (+{count} commit). Riavvia per applicare.",
+  "updaterRestartNow": "Riavvia ora",
+  "updaterConflict": "Conflitti con upstream; aggiornamento annullato",
+  "updaterConflictToast": "Aggiornamento automatico fallito: conflitti con upstream",
+  "updaterDirty": "Modifiche locali non salvate; aggiornamento saltato",
+  "pluginGitUpdatedToast": "{name} aggiornato da upstream (+{count} commit) e ricaricato",
+  "pluginGitConflictToast": "{name}: aggiornamento fallito per conflitti con upstream",
+  "pluginGitDirtyToast": "{name} ha modifiche locali non salvate; saltato"
 }
