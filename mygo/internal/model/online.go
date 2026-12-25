@@ -148,6 +148,12 @@ type TrackStats struct {
 	Comments int
 }
 
+// ChorusSegment marks one chorus/highlight time range within a song.
+type ChorusSegment struct {
+	Start time.Duration `json:"start"`
+	End   time.Duration `json:"end"`
+}
+
 // Browse is a home or explore page of a source.
 type Browse struct {
 	Sections []*Section

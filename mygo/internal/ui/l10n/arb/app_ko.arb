@@ -685,5 +685,11 @@
   "settingsCoverStyle": "재생 화면 커버",
   "coverStyleTilt": "클래식 기울임",
   "coverStyleFull": "전체 표시",
-  "artistAllSongs": "전체 곡"
+  "artistAllSongs": "전체 곡",
+  "chorus": "하이라이트",
+  "coverPreview": "커버 미리보기",
+  "coverSaveImage": "이미지 저장",
+  "coverSaving": "저장 중…",
+  "coverSaved": "이미지를 저장했습니다",
+  "coverSaveFailed": "이미지를 저장하지 못했습니다"
 }

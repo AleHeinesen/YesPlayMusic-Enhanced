@@ -90,6 +90,7 @@ func (n *Page) progress(c *controls) {
 		Ahead:     white(0.25),
 		Pointer:   theme.White,
 		Tip:       s.Background(black(0.75)),
+		Chorus:    n.Chorus,
 		Moved:     c.wake,
 		Over: func(p *ui.Painter, r ui.Rect, x float32) {
 			elapsed, total := p.ShapeText(ui.Untrack(b.Elapsed), times, 0), p.ShapeText(ui.Untrack(b.Total), times, 0)

@@ -1,12 +1,14 @@
 package widget
 
 import (
+	"math"
 	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/playback"
+	"github.com/qier222/YesPlayMusic/mygo/internal/model"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/l10n"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/theme"
 )
@@ -20,6 +22,9 @@ type ProgressLook struct {
 	Ahead     s.Color // from there to the pointer
 	Pointer   s.Color // the line at the pointer
 	Tip       s.Attr  // the background of the time at the pointer
+	// Chorus optionally supplies the current song's chorus/highlight ranges to
+	// mark along the timeline.
+	Chorus func() []model.ChorusSegment
 	// Over paints over the parts, which meet at x.
 	Over func(p *ui.Painter, r ui.Rect, x float32)
 	// Moved is called as the pointer moves over the bar or drags it.
@@ -65,6 +70,9 @@ func (b *Progress) View(inside func()) {
 	ui.Watch(func() int { return int(b.fraction()*float64(b.size.Get().Width*scale.Get()) + 0.5) }, func(int, int) { b.el.Repaint() })
 	ui.Watch(b.pointer.Get, func(float32, float32) { b.el.Repaint() })
 	ui.Watch(b.dragging.Get, func(bool, bool) { b.el.Repaint() })
+	if b.look.Chorus != nil {
+		ui.WatchFunc(b.look.Chorus, func(_, _ []model.ChorusSegment) { b.el.Repaint() }, nil)
+	}
 }
 
 // Elapsed is the time of the song, which follows a drag.
@@ -80,6 +88,46 @@ func (b *Progress) fraction() float64 {
 	return fractionOf(b.pb.Position().Get(), b.pb.Duration().Get())
 }
 
+const chorusSnapPixels = 8
+
+func (b *Progress) chorusSegments() []model.ChorusSegment {
+	if b.look.Chorus == nil {
+		return nil
+	}
+	return ui.Untrack(b.look.Chorus)
+}
+
+func (b *Progress) chorusStartNear(x float32) (time.Duration, bool) {
+	dur := b.pb.Duration().Peek()
+	w := b.size.Peek().Width
+	if dur <= 0 || w <= 0 {
+		return 0, false
+	}
+	var (
+		best     time.Duration
+		bestDist float32 = chorusSnapPixels + 1
+	)
+	for _, seg := range b.chorusSegments() {
+		if seg.Start <= 0 || seg.Start >= dur {
+			continue
+		}
+		sx := w * float32(fractionOf(seg.Start, dur))
+		if d := float32(math.Abs(float64(x - sx))); d <= chorusSnapPixels && d < bestDist {
+			best, bestDist = seg.Start, d
+		}
+	}
+	return best, bestDist <= chorusSnapPixels
+}
+
+func (b *Progress) inChorusAt(at time.Duration) bool {
+	for _, seg := range b.chorusSegments() {
+		if seg.End > seg.Start && at >= seg.Start && at <= seg.End {
+			return true
+		}
+	}
+	return false
+}
+
 func (b *Progress) drag(e ui.PointerEvent) {
 	if e.Button != 0 {
 		return
@@ -88,7 +136,11 @@ func (b *Progress) drag(e ui.PointerEvent) {
 	case ui.PointerPress:
 		b.moved()
 		b.dragging.Set(true)
-		b.pb.Scrub(b.timeAt(e.X))
+		if start, ok := b.chorusStartNear(e.X); ok {
+			b.pb.Scrub(start)
+		} else {
+			b.pb.Scrub(b.timeAt(e.X))
+		}
 	case ui.PointerMove:
 		b.moved()
 		if b.dragging.Peek() {
@@ -114,7 +166,8 @@ func (b *Progress) timeAt(x float32) time.Duration {
 }
 
 func (b *Progress) draw(p *ui.Painter, r ui.Rect) {
-	played := r.W * float32(fractionOf(b.pb.Position().Peek(), b.pb.Duration().Peek()))
+	dur := b.pb.Duration().Peek()
+	played := r.W * float32(fractionOf(b.pb.Position().Peek(), dur))
 	pointer, dragging := b.pointer.Peek(), b.dragging.Peek()
 	p.Clip(r, b.look.Radius, func() {
 		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: played, H: r.H}, b.look.Played, 0)
@@ -127,6 +180,25 @@ func (b *Progress) draw(p *ui.Painter, r ui.Rect) {
 			}
 			p.Fill(ui.Rect{X: r.X + pointer - 1, Y: r.Y, W: 2, H: r.H}, b.look.Pointer, 0)
 		}
+		if dur > 0 {
+			for _, seg := range b.chorusSegments() {
+				if seg.Start <= 0 || seg.Start >= dur {
+					continue
+				}
+				sx := r.W * float32(fractionOf(seg.Start, dur))
+				if seg.End > seg.Start {
+					ex := r.W * float32(fractionOf(min(seg.End, dur), dur))
+					if ex-sx >= 2 {
+						p.Fill(ui.Rect{X: r.X + sx, Y: r.Y + r.H - 4, W: ex - sx, H: 3}, theme.Accent.Alpha(0.6), 1.5)
+					}
+				}
+				dot := float32(5)
+				if pointer >= 0 && float32(math.Abs(float64(pointer-sx))) <= chorusSnapPixels {
+					dot = 7
+				}
+				p.Fill(ui.Rect{X: r.X + sx - dot/2, Y: r.Y + r.H - 2.5 - dot/2, W: dot, H: dot}, theme.Accent, dot/2)
+			}
+		}
 		if b.look.Over != nil {
 			b.look.Over(p, r, r.X+played)
 		}
@@ -138,7 +210,7 @@ func (b *Progress) tip() {
 	const (
 		height = 30
 		gap    = 10
-		room   = 80 // wider than any time, for the tip to be centered in
+		room   = 160 // wider than time + chorus label, for the tip to be centered in
 	)
 	shown := func() bool { return b.pointer.Get() >= 0 && !b.dragging.Get() }
 	last := ui.NewSignal[float32](0) // where the tip fades out
@@ -154,8 +226,17 @@ func (b *Progress) tip() {
 		ui.Animate(&ui.Transition{Opacity: true, Animation: theme.Curve(140*time.Millisecond, theme.EaseOut)}),
 	).Children(func() {
 		ui.Row().Style(s.Height(height), s.PaddingX(14), s.Radius(15), s.Align(s.Center), b.look.Tip).Children(func() {
-			ui.Text(func() string { return l10n.Clock(b.timeAt(last.Get())) }).
-				Style(theme.Text(12, 700, theme.Body), theme.Digits, s.TextColor(theme.Ink))
+			ui.Text(func() string {
+				x := last.Get()
+				if start, ok := b.chorusStartNear(x); ok {
+					return l10n.Clock(start) + " · " + l10n.Chorus()
+				}
+				at := b.timeAt(x)
+				if b.inChorusAt(at) {
+					return l10n.Clock(at) + " · " + l10n.Chorus()
+				}
+				return l10n.Clock(at)
+			}).Style(theme.Text(12, 700, theme.Body), theme.Digits, s.TextColor(theme.Ink))
 		})
 	})
 }

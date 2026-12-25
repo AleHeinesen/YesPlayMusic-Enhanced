@@ -686,5 +686,11 @@
   "settingsCoverStyle": "Hoes tijdens afspelen",
   "coverStyleTilt": "Klassiek gekanteld",
   "coverStyleFull": "Volledig",
-  "artistAllSongs": "Alle nummers"
+  "artistAllSongs": "Alle nummers",
+  "chorus": "Refrein",
+  "coverPreview": "Hoesvoorbeeld",
+  "coverSaveImage": "Afbeelding opslaan",
+  "coverSaving": "Opslaan…",
+  "coverSaved": "Afbeelding opgeslagen",
+  "coverSaveFailed": "Afbeelding opslaan mislukt"
 }

@@ -58,7 +58,7 @@ func hasBar(app App) bool { return app.Playback.Current().Get() != nil || full(a
 
 // playerBar floats over the bottom of the page while there is a song. In
 // Coverflow it begins with a way back, which stays without a song.
-func playerBar(app App, menu songMenu, quality *QualityController) {
+func playerBar(app App, menu songMenu, quality *QualityController, chorus func() []model.ChorusSegment) {
 	pb := app.Playback
 	empty := func() bool { return pb.Current().Get() == nil }
 	ui.Show(func() bool { return hasBar(app) }, func() {
@@ -91,7 +91,7 @@ func playerBar(app App, menu songMenu, quality *QualityController) {
 				})
 				ui.Show(func() bool { return !empty() }, func() {
 					nowSegment(app, menu)
-					progressSegment(pb, app.Lyrics, app.Settings)
+					progressSegment(pb, app.Lyrics, app.Settings, chorus)
 					shuffleSegment(pb)
 					controlsSegment(pb)
 					repeatSegment(pb)
@@ -176,7 +176,7 @@ func nowButton(app App, text func(of func(*model.Track) string) func() string) {
 
 // progressSegment shows how far the song is, and the line of the lyrics being
 // sung, always or only while the pointer is over it.
-func progressSegment(pb *playback.Playback, words *lyrics.Lyrics, set *settings.Live) {
+func progressSegment(pb *playback.Playback, words *lyrics.Lyrics, set *settings.Live, chorus func() []model.ChorusSegment) {
 	b := widget.NewProgress(pb, widget.ProgressLook{
 		Box:       s.Of(segment, s.Width(300)),
 		Radius:    segmentRadius,
@@ -185,6 +185,7 @@ func progressSegment(pb *playback.Playback, words *lyrics.Lyrics, set *settings.
 		Ahead:     s.RGBA(255, 255, 255, 0.08),
 		Pointer:   theme.Ink,
 		Tip:       s.Of(s.Background(theme.Tip), s.Shadow(s.BoxShadow{Y: 6, Blur: 19.5, Color: s.RGBA(0, 0, 0, 0.4)})),
+		Chorus:    chorus,
 	})
 	active := ui.NewMemo(func() int { return lyrics.At(words.Lines().Get(), pb.Position().Get()).Active() })
 	line := func() string {

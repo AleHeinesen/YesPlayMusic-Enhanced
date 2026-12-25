@@ -686,5 +686,11 @@
   "settingsCoverStyle": "หน้าปกขณะเล่น",
   "coverStyleTilt": "เอียงคลาสสิก",
   "coverStyleFull": "แสดงเต็มภาพ",
-  "artistAllSongs": "เพลงทั้งหมด"
+  "artistAllSongs": "เพลงทั้งหมด",
+  "chorus": "ท่อนฮุค",
+  "coverPreview": "ตัวอย่างภาพปก",
+  "coverSaveImage": "บันทึกรูปภาพ",
+  "coverSaving": "กำลังบันทึก…",
+  "coverSaved": "บันทึกรูปภาพแล้ว",
+  "coverSaveFailed": "บันทึกรูปภาพไม่สำเร็จ"
 }

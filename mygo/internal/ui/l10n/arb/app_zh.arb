@@ -2250,5 +2250,29 @@
   "artistAllSongs": "全部歌曲",
   "@artistAllSongs": {
     "description": "Heading for the full songs page of an artist."
+  },
+  "chorus": "副歌",
+  "@chorus": {
+    "description": "Label shown on the playback timeline for a song's chorus marker"
+  },
+  "coverPreview": "封面预览",
+  "@coverPreview": {
+    "description": "Accessible title of the full-size cover artwork lightbox"
+  },
+  "coverSaveImage": "保存图片",
+  "@coverSaveImage": {
+    "description": "Button in the cover lightbox that saves the original cover artwork"
+  },
+  "coverSaving": "正在保存…",
+  "@coverSaving": {
+    "description": "Button label while the original cover image is being saved"
+  },
+  "coverSaved": "图片已保存",
+  "@coverSaved": {
+    "description": "Toast shown after saving a cover image to disk"
+  },
+  "coverSaveFailed": "保存图片失败",
+  "@coverSaveFailed": {
+    "description": "Toast shown when saving a cover image fails"
   }
 }

@@ -685,5 +685,11 @@
   "settingsCoverStyle": "Обложка плеера",
   "coverStyleTilt": "Классический наклон",
   "coverStyleFull": "Полностью",
-  "artistAllSongs": "Все треки"
+  "artistAllSongs": "Все треки",
+  "chorus": "Припев",
+  "coverPreview": "Просмотр обложки",
+  "coverSaveImage": "Сохранить изображение",
+  "coverSaving": "Сохранение…",
+  "coverSaved": "Изображение сохранено",
+  "coverSaveFailed": "Не удалось сохранить изображение"
 }

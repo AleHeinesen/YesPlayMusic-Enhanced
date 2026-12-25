@@ -685,5 +685,11 @@
   "settingsCoverStyle": "再生画面のカバー",
   "coverStyleTilt": "クラシック傾斜",
   "coverStyleFull": "フル表示",
-  "artistAllSongs": "すべての曲"
+  "artistAllSongs": "すべての曲",
+  "chorus": "サビ",
+  "coverPreview": "カバープレビュー",
+  "coverSaveImage": "画像を保存",
+  "coverSaving": "保存中…",
+  "coverSaved": "画像を保存しました",
+  "coverSaveFailed": "画像を保存できませんでした"
 }

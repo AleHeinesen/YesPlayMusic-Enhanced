@@ -148,15 +148,20 @@ func (pp *playlistPage) view() {
 // panel is the card of the cover, the name and the buttons, on the cover's
 // color.
 func (pp *playlistPage) panel() {
-	cover := ui.Untrack(pp.info).Cover
+	info := ui.Untrack(pp.info)
+	cover := info.Cover
 	deep := func() s.Color { return colorsOf(pp.Palettes.Of(cover)).deep }
 	ui.Column().Style(
 		s.Width(340), s.MinHeight(600), s.Padding(20), s.Radius(32), s.Background(deep), s.Align(s.Stretch),
 	).Children(func() {
-		ui.Box().Style(
+		coverBox := ui.Box().Style(
 			s.Size(300), s.Radius(16),
 			s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Spread: -8, Color: s.RGBA(0, 0, 0, 0.33)}),
-		).Children(func() { widget.Cover(pp.Artwork, cover, 300, 16) })
+		)
+		if pp.PreviewCover != nil && cover != "" {
+			widget.OnLongPress(coverBox, func() { pp.PreviewCover(cover, info.Name) })
+		}
+		coverBox.Children(func() { widget.Cover(pp.Artwork, cover, 300, 16) })
 		ui.Column().Style(s.Grow(1), s.PaddingX(4), s.Align(s.Start)).Children(func() {
 			label := l10n.TabPlaylists()
 			if pp.folder {

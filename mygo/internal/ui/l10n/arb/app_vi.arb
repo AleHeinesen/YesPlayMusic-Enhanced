@@ -686,5 +686,11 @@
   "settingsCoverStyle": "Ảnh bìa đang phát",
   "coverStyleTilt": "Nghiêng cổ điển",
   "coverStyleFull": "Hiển thị đầy đủ",
-  "artistAllSongs": "Tất cả bài hát"
+  "artistAllSongs": "Tất cả bài hát",
+  "chorus": "Điệp khúc",
+  "coverPreview": "Xem trước ảnh bìa",
+  "coverSaveImage": "Lưu hình ảnh",
+  "coverSaving": "Đang lưu…",
+  "coverSaved": "Đã lưu hình ảnh",
+  "coverSaveFailed": "Không thể lưu hình ảnh"
 }

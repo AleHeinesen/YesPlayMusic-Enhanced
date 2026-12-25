@@ -72,6 +72,7 @@ const (
 	OpPostComment         Op = "postComment"
 	OpLikeComment         Op = "likeComment"
 	OpTrackStats          Op = "trackStats"
+	OpChorus              Op = "chorus"
 	OpNowPlaying          Op = "nowPlaying"
 	OpScrobble            Op = "scrobble"
 	OpPlayEnded           Op = "playEnded"
@@ -85,7 +86,7 @@ var KnownOps = []Op{OpSignIn, OpSignOut, OpAccount, OpTestConnection, OpProfile,
 	OpAlbum, OpArtist, OpArtistSongs, OpSaveAlbum, OpFollowedArtists, OpFollowArtist, OpSavedAlbums, OpPlaylists, OpPlaylist,
 	OpSavePlaylist, OpCreatePlaylist, OpRenamePlaylist, OpDeletePlaylist, OpAddToPlaylist,
 	OpRemoveFromPlaylist, OpMovePlaylistTrack, OpLyrics, OpLookupLyrics, OpQualities, OpStream, OpSimilar, OpStation, OpDislike,
-	OpTrackMenu, OpMenuAction, OpComments, OpCommentReplies, OpAlbumComments, OpAlbumCommentReplies, OpPostComment, OpLikeComment, OpTrackStats, OpNowPlaying, OpScrobble,
+	OpTrackMenu, OpMenuAction, OpComments, OpCommentReplies, OpAlbumComments, OpAlbumCommentReplies, OpPostComment, OpLikeComment, OpTrackStats, OpChorus, OpNowPlaying, OpScrobble,
 	OpPlayEnded, OpPlayback, OpLyricsChanged}
 
 // CallTrace is one call for the diagnostics page: never its arguments or
@@ -929,6 +930,74 @@ func (s *Source) TrackStats(id string) (*model.TrackStats, error) {
 		Likes:    max(intOf(j["likes"]), 0),
 		Comments: max(intOf(j["comments"]), 0),
 	}, nil
+}
+
+// Chorus returns optional chorus/highlight time ranges for a song.
+func (s *Source) Chorus(id string) ([]model.ChorusSegment, error) {
+	v, err := s.call(OpChorus, map[string]any{"id": id})
+	if err != nil {
+		return nil, err
+	}
+	raw := v
+	if j, ok := v.(map[string]any); ok {
+		switch {
+		case j["segments"] != nil:
+			raw = j["segments"]
+		case j["chorus"] != nil:
+			raw = j["chorus"]
+		case j["data"] != nil:
+			raw = j["data"]
+		default:
+			raw = []any{j}
+		}
+	}
+	var out []model.ChorusSegment
+	for _, item := range objs(raw) {
+		startMs := intOf(item["startTime"])
+		if startMs <= 0 {
+			startMs = intOf(item["start"])
+		}
+		if startMs <= 0 {
+			startMs = intOf(item["start_time"])
+		}
+		endMs := intOf(item["endTime"])
+		if endMs <= 0 {
+			endMs = intOf(item["end"])
+		}
+		if endMs <= 0 {
+			endMs = intOf(item["end_time"])
+		}
+		if startMs <= 0 && endMs <= 0 {
+			continue
+		}
+		seg := model.ChorusSegment{
+			Start: time.Duration(max(startMs, 0)) * time.Millisecond,
+		}
+		if endMs > startMs {
+			seg.End = time.Duration(endMs) * time.Millisecond
+		}
+		out = append(out, seg)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Start < out[j].Start })
+	// Deduplicate near-identical chorus markers.
+	dedup := out[:0]
+	for _, seg := range out {
+		if n := len(dedup); n > 0 && absDuration(dedup[n-1].Start-seg.Start) < 2*time.Second {
+			if seg.End > dedup[n-1].End {
+				dedup[n-1].End = seg.End
+			}
+			continue
+		}
+		dedup = append(dedup, seg)
+	}
+	return dedup, nil
+}
+
+func absDuration(d time.Duration) time.Duration {
+	if d < 0 {
+		return -d
+	}
+	return d
 }
 
 // TrackMenu is what the plugin adds to the menu of t, shown in playlist.
