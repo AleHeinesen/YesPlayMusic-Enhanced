@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"runtime"
 	"strings"
 	"time"
@@ -28,12 +29,22 @@ type releaseAsset struct {
 }
 
 // FetchLatestRelease queries GitHub for the latest published release of Repo
-// and selects the package asset matching the running OS/architecture.
+// and selects the package asset matching the running OS/architecture. When
+// api.github.com returns HTTP 403/429 (anonymous 60/hour IP rate limit), it
+// falls back to github.com's /releases/latest 302 redirect, which is not
+// subject to the REST API quota.
 func FetchLatestRelease(ctx context.Context, appVersion string) (ReleaseInfo, bool, error) {
-	return fetchLatestReleaseFrom(ctx, "https://api.github.com/repos/"+Repo+"/releases/latest", appVersion, runtime.GOOS, runtime.GOARCH)
+	return fetchLatestReleaseFrom(
+		ctx,
+		"https://api.github.com/repos/"+Repo+"/releases/latest",
+		"https://github.com/"+Repo+"/releases/latest",
+		appVersion,
+		runtime.GOOS,
+		runtime.GOARCH,
+	)
 }
 
-func fetchLatestReleaseFrom(ctx context.Context, endpoint, appVersion, goos, goarch string) (ReleaseInfo, bool, error) {
+func fetchLatestReleaseFrom(ctx context.Context, endpoint, webEndpoint, appVersion, goos, goarch string) (ReleaseInfo, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
@@ -50,6 +61,9 @@ func fetchLatestReleaseFrom(ctx context.Context, endpoint, appVersion, goos, goa
 	defer res.Body.Close()
 	if res.StatusCode == http.StatusNotFound {
 		return ReleaseInfo{}, false, nil
+	}
+	if (res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusTooManyRequests) && webEndpoint != "" {
+		return fetchLatestReleaseViaWeb(ctx, webEndpoint, appVersion, goos, goarch)
 	}
 	if res.StatusCode != http.StatusOK {
 		return ReleaseInfo{}, false, fmt.Errorf("HTTP %d", res.StatusCode)
@@ -75,6 +89,94 @@ func fetchLatestReleaseFrom(ctx context.Context, endpoint, appVersion, goos, goa
 		AssetName: name,
 		AssetURL:  dl,
 	}, true, nil
+}
+
+// fetchLatestReleaseViaWeb resolves the latest release tag from GitHub's
+// /releases/latest 302 Location header without consuming api.github.com quota.
+func fetchLatestReleaseViaWeb(ctx context.Context, webEndpoint, appVersion, goos, goarch string) (ReleaseInfo, bool, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, webEndpoint, nil)
+	if err != nil {
+		return ReleaseInfo{}, false, err
+	}
+	req.Header.Set("User-Agent", "YesPlayMusic/"+appVersion)
+	client := &http.Client{
+		Transport: SharedSmartTransport(),
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return ReleaseInfo{}, false, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode == http.StatusNotFound {
+		return ReleaseInfo{}, false, nil
+	}
+	if res.StatusCode < 300 || res.StatusCode >= 400 {
+		return ReleaseInfo{}, false, fmt.Errorf("HTTP %d", res.StatusCode)
+	}
+	loc := strings.TrimSpace(res.Header.Get("Location"))
+	if loc == "" {
+		return ReleaseInfo{}, false, nil
+	}
+	base, err := url.Parse(webEndpoint)
+	if err != nil {
+		return ReleaseInfo{}, false, err
+	}
+	target, err := base.Parse(loc)
+	if err != nil {
+		return ReleaseInfo{}, false, err
+	}
+	const marker = "/releases/tag/"
+	idx := strings.Index(target.Path, marker)
+	if idx < 0 {
+		// Redirected to /releases when no release has been published yet.
+		return ReleaseInfo{}, false, nil
+	}
+	tag := strings.Trim(target.Path[idx+len(marker):], "/")
+	if tag == "" {
+		return ReleaseInfo{}, false, nil
+	}
+	version := strings.TrimPrefix(tag, "v")
+	assetName := expectedReleaseAssetName(version, goos, goarch)
+	assetURL := ""
+	if assetName != "" {
+		dlPath := target.Path[:idx] + "/releases/download/" + url.PathEscape(tag) + "/" + url.PathEscape(assetName)
+		dlURL := *target
+		dlURL.Path = dlPath
+		dlURL.RawQuery = ""
+		dlURL.Fragment = ""
+		assetURL = dlURL.String()
+	}
+	return ReleaseInfo{
+		Version:   version,
+		Page:      target.String(),
+		AssetName: assetName,
+		AssetURL:  assetURL,
+	}, true, nil
+}
+
+func expectedReleaseAssetName(version, goos, goarch string) string {
+	switch goos {
+	case "darwin":
+		if goarch == "amd64" {
+			return "YesPlayMusic-" + version + "-macos-x64.zip"
+		}
+		return "YesPlayMusic-" + version + "-macos.zip"
+	case "windows":
+		if goarch == "arm64" {
+			return "YesPlayMusic-" + version + "-windows-arm64-portable.zip"
+		}
+		return "YesPlayMusic-" + version + "-windows-x64-portable.zip"
+	case "linux":
+		if goarch == "arm64" {
+			return "YesPlayMusic-" + version + "-linux-arm64.tar.gz"
+		}
+		return "YesPlayMusic-" + version + "-linux-x64.tar.gz"
+	default:
+		return ""
+	}
 }
 
 // selectReleaseAsset picks the best self-updatable package asset for goos/goarch.
