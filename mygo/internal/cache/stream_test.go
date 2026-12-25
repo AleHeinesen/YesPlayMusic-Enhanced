@@ -193,3 +193,199 @@ func TestOpenStreamForwardRangePassThroughAndCancelCleanup(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func TestOpenStreamMultiRangeParallelAndCached(t *testing.T) {
+	total := 1 << 20 // 1 MiB across 4 x 256 KiB chunks
+	payload := make([]byte, total)
+	for i := range payload {
+		payload[i] = byte((i*31 + 17) % 251)
+	}
+
+	var rangeHits atomic.Int32
+	var inFlight atomic.Int32
+	var maxInFlight atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cur := inFlight.Add(1)
+		for {
+			prev := maxInFlight.Load()
+			if cur <= prev || maxInFlight.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+		defer inFlight.Add(-1)
+
+		if r.Header.Get("Range") != "" {
+			rangeHits.Add(1)
+			time.Sleep(25 * time.Millisecond)
+			http.ServeContent(w, r, "hires.flac", time.Time{}, bytes.NewReader(payload))
+			return
+		}
+		w.Header().Set("Content-Type", "audio/flac")
+		w.Header().Set("Accept-Ranges", "bytes")
+		w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+		w.WriteHeader(http.StatusOK)
+		time.Sleep(25 * time.Millisecond)
+		_, _ = w.Write(payload)
+	}))
+	defer srv.Close()
+
+	a := NewAudio(t.TempDir())
+	a.multiRangeMinBytes = 256 << 10
+	a.multiRangeChunkBytes = 256 << 10
+	a.multiRangeWorkers = 4
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	doneCh := make(chan struct{})
+	st := &model.AudioStream{URL: srv.URL + "/hires.flac", Type: "flac", Quality: "hires", BitRate: 2800000}
+	proxied, ok := a.OpenStream(ctx, "src@u1/hires/multi", st, func() { close(doneCh) })
+	if !ok {
+		t.Fatal("OpenStream returned ok=false")
+	}
+
+	resp, err := http.Get(proxied.URL)
+	if err != nil {
+		t.Fatalf("GET proxied: %v", err)
+	}
+	got, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil {
+		t.Fatalf("read proxied body: %v", err)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("proxied payload mismatch: got %d bytes, want %d", len(got), len(payload))
+	}
+	<-doneCh
+
+	if hits := rangeHits.Load(); hits < 3 {
+		t.Fatalf("rangeHits = %d, want >= 3", hits)
+	}
+	if maxC := maxInFlight.Load(); maxC < 2 {
+		t.Fatalf("maxInFlight = %d, want >= 2 concurrent connections", maxC)
+	}
+	cached, ok := a.Get("src@u1/hires/multi")
+	if !ok {
+		t.Fatal("expected multi-range stream committed to audio cache")
+	}
+	diskBytes, err := os.ReadFile(cached.Path())
+	if err != nil || !bytes.Equal(diskBytes, payload) {
+		t.Fatalf("cached file mismatch: err=%v len=%d", err, len(diskBytes))
+	}
+}
+
+func TestOpenStreamMultiRangeSlowAndStalledChunkRecovery(t *testing.T) {
+	total := 512 << 10 // 512 KiB across 4 x 128 KiB chunks
+	payload := make([]byte, total)
+	for i := range payload {
+		payload[i] = byte((i*13 + 7) % 241)
+	}
+
+	var chunk0Stalled atomic.Bool
+	var chunk2Slowed atomic.Bool
+	var chunk0Retries atomic.Int32
+	var chunk2Retries atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rng := r.Header.Get("Range")
+		if rng == "" {
+			// Initial GET (chunk 0): send 16 KiB and then stall until canceled!
+			chunk0Stalled.Store(true)
+			w.Header().Set("Content-Type", "audio/flac")
+			w.Header().Set("Accept-Ranges", "bytes")
+			w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(payload[:16<<10])
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+			<-r.Context().Done()
+			return
+		}
+		start, end, ok := parseSingleRange(rng, int64(len(payload)))
+		if !ok {
+			http.Error(w, "bad range", http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		if start < 128<<10 {
+			chunk0Retries.Add(1)
+		}
+		// Chunk 2 (256 KiB .. 384 KiB - 1): throttle first attempt severely, succeed on retry.
+		if start == 256<<10 && chunk2Slowed.CompareAndSwap(false, true) {
+			w.Header().Set("Content-Type", "audio/flac")
+			w.Header().Set("Accept-Ranges", "bytes")
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(payload)))
+			w.Header().Set("Content-Length", strconv.FormatInt(end-start+1, 10))
+			w.WriteHeader(http.StatusPartialContent)
+			// Trickle 1 KiB every 40ms (~25 KiB/s, well below 512 KiB/s floor).
+			for pos := start; pos <= end; pos += 1024 {
+				hi := min(pos+1024, end+1)
+				if _, err := w.Write(payload[pos:hi]); err != nil {
+					return
+				}
+				if f, ok := w.(http.Flusher); ok {
+					f.Flush()
+				}
+				select {
+				case <-time.After(40 * time.Millisecond):
+				case <-r.Context().Done():
+					return
+				}
+			}
+			return
+		}
+		if start >= 256<<10 && start < 384<<10 {
+			chunk2Retries.Add(1)
+		}
+		http.ServeContent(w, r, "hires.flac", time.Time{}, bytes.NewReader(payload))
+	}))
+	defer srv.Close()
+
+	a := NewAudio(t.TempDir())
+	a.multiRangeMinBytes = 256 << 10
+	a.multiRangeChunkBytes = 128 << 10
+	a.multiRangeWorkers = 4
+	a.chunkStallTimeout = 150 * time.Millisecond
+	a.chunkSlowAfter = 120 * time.Millisecond
+	a.chunkMinBytesPerSec = 512 << 10
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	doneCh := make(chan struct{})
+	st := &model.AudioStream{URL: srv.URL + "/hires.flac", Type: "flac", Quality: "hires"}
+	proxied, ok := a.OpenStream(ctx, "src@u1/hires/recover", st, func() { close(doneCh) })
+	if !ok {
+		t.Fatal("OpenStream returned ok=false")
+	}
+
+	resp, err := http.Get(proxied.URL)
+	if err != nil {
+		t.Fatalf("GET proxied: %v", err)
+	}
+	got, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil {
+		t.Fatalf("read proxied body: %v", err)
+	}
+	if !bytes.Equal(got, payload) {
+		t.Fatalf("recovered payload mismatch: got %d bytes, want %d", len(got), len(payload))
+	}
+	<-doneCh
+
+	if !chunk0Stalled.Load() || chunk0Retries.Load() < 1 {
+		t.Fatalf("expected stalled chunk 0 to recover via range retry (stalled=%v retries=%d)", chunk0Stalled.Load(), chunk0Retries.Load())
+	}
+	if !chunk2Slowed.Load() || chunk2Retries.Load() < 1 {
+		t.Fatalf("expected throttled chunk 2 to recover via fresh retry (slowed=%v retries=%d)", chunk2Slowed.Load(), chunk2Retries.Load())
+	}
+	cached, ok := a.Get("src@u1/hires/recover")
+	if !ok {
+		t.Fatal("expected recovered stream committed to audio cache")
+	}
+	diskBytes, err := os.ReadFile(cached.Path())
+	if err != nil || !bytes.Equal(diskBytes, payload) {
+		t.Fatalf("cached file mismatch after recovery: err=%v len=%d", err, len(diskBytes))
+	}
+}

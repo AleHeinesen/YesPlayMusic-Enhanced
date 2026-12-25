@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"crypto/tls"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptrace"
@@ -154,6 +155,33 @@ func (t *SmartTransport) CloseIdleConnections() {
 	}
 	if c, ok := t.proxied.(idleCloser); ok {
 		c.CloseIdleConnections()
+	}
+}
+
+// Clone returns a SmartTransport with independent connection pools (fresh
+// TCP/TLS sockets) while inheriting the currently learned direct/proxy routes.
+func (t *SmartTransport) Clone() http.RoundTripper {
+	direct := t.direct
+	if ht, ok := direct.(*http.Transport); ok {
+		direct = ht.Clone()
+	}
+	proxied := t.proxied
+	if ht, ok := proxied.(*http.Transport); ok {
+		proxied = ht.Clone()
+	}
+	t.mu.Lock()
+	routes := maps.Clone(t.routes)
+	t.mu.Unlock()
+	return &SmartTransport{
+		direct:       direct,
+		proxied:      proxied,
+		proxyFunc:    t.proxyFunc,
+		probeDirect:  t.probeDirect,
+		probeTimeout: t.probeTimeout,
+		routeTTL:     t.routeTTL,
+		nowFn:        t.nowFn,
+		routes:       routes,
+		probing:      map[string]*probeCall{},
 	}
 }
 

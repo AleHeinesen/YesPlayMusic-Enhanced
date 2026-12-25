@@ -82,7 +82,7 @@ func TestAlternativeQualitiesSearchesOtherPluginsAndCaches(t *testing.T) {
 export function search() { throw new Error("excluded source must not be searched"); }
 export function stream() { return { url: "https://kg.test/1.mp3", type: "mp3", quality: "high" }; }
 `)
-	ne := makePlugin("netease", "网易云音乐", `,"qualities":[{"id":"high","label":"极高"},{"id":"jymaster","label":"超清母带"}]`, `
+	ne := makePlugin("netease", "网易云音乐", `,"qualities":[{"id":"high","label":"极高"},{"id":"hires","label":"Hi-Res"},{"id":"jymaster","label":"超清母带"}]`, `
 let calls = 0;
 export function search({ query }) {
   calls++;
@@ -90,7 +90,12 @@ export function search({ query }) {
   return { tracks: [{ id: "186016", name: "晴天", artists: [{ name: "周杰伦" }], duration: 269000 }] };
 }
 export function qualities({ id }) {
-  return [{ id: "high", bitRate: 320000 }, { id: "jymaster", bitRate: 2800000 }];
+  return [
+    { id: "high", bitRate: 320000 },
+    { id: "hires", bitRate: 1999000 },
+    { id: "jyeffect", bitRate: 2200000 },
+    { id: "jymaster", bitRate: 2800000 }
+  ];
 }
 export function stream({ id, quality }) { return { url: "https://ne.test/" + id + ".flac", type: "flac", quality }; }
 `)
@@ -194,10 +199,13 @@ func TestStreamsResolveTargetAndOverrideQuality(t *testing.T) {
 }
 
 func TestSelectBestQualityRankingRules(t *testing.T) {
-	// 1. Higher quality tier wins across platforms, ignoring unavailable tiers.
+	// 1. Higher quality tier wins across platforms, ignoring unavailable and processed tiers.
 	best, ok := SelectBestQuality([]QualityCandidate{
 		{Source: "kugou-lite", TrackID: "kg1", Option: model.QualityOption{ID: "lossless", Size: 40 << 20}},
 		{Source: "kugou-lite", TrackID: "kg1", Option: model.QualityOption{ID: "hires", Size: 80 << 20, Unavailable: true}},
+		{Source: "netease", TrackID: "ne1", Option: model.QualityOption{ID: "jyeffect", Size: 90 << 20, BitRate: 2800000}},
+		{Source: "netease", TrackID: "ne1", Option: model.QualityOption{ID: "jymaster", Size: 110 << 20, BitRate: 3200000}},
+		{Source: "multisource", TrackID: "ms1", Option: model.QualityOption{ID: "master", Size: 120 << 20, BitRate: 9216000}},
 		{Source: "netease", TrackID: "ne1", Option: model.QualityOption{ID: "hires", Size: 55 << 20}},
 	}, "kugou-lite")
 	if !ok || best.Source != "netease" || best.Option.ID != "hires" {

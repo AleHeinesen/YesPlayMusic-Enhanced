@@ -43,6 +43,15 @@ type Audio struct {
 	// others; without it the cache trims itself.
 	Grew func()
 
+	// Optional overrides for multi-range streaming parameters (used by tests;
+	// zero values fall back to production defaults in stream.go).
+	multiRangeMinBytes   int64
+	multiRangeChunkBytes int64
+	multiRangeWorkers    int
+	chunkStallTimeout    time.Duration
+	chunkSlowAfter       time.Duration
+	chunkMinBytesPerSec  int64
+
 	dirMu     sync.RWMutex
 	mu        sync.Mutex
 	inflight  map[string]*download

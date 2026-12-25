@@ -117,13 +117,16 @@ func (c *Content) SourceQualities(source string) []model.QualityOption {
 		return nil
 	}
 	lang, _ := c.language.Load().(string)
-	out := make([]model.QualityOption, len(raw))
-	for i, q := range raw {
+	out := make([]model.QualityOption, 0, len(raw))
+	for _, q := range raw {
+		if model.IsProcessedQuality(q.ID) {
+			continue
+		}
 		q.Label = s.Translate(lang, q.Label)
 		q.ShortLabel = s.Translate(lang, q.ShortLabel)
 		q.Description = s.Translate(lang, q.Description)
 		q.Group = s.Translate(lang, q.Group)
-		out[i] = q
+		out = append(out, q)
 	}
 	return out
 }
@@ -166,7 +169,8 @@ func (c *Content) HasTrackOverride(t *model.Track) bool {
 		return false
 	}
 	choice, ok := c.TrackOverride(t.Key())
-	if !ok || choice.Source == "" || choice.ID == "" || choice.Source == model.SourceLocal || !model.ValidQualityID(choice.Quality) {
+	if !ok || choice.Source == "" || choice.ID == "" || choice.Source == model.SourceLocal ||
+		!model.ValidQualityID(choice.Quality) || model.IsProcessedQuality(choice.Quality) {
 		return false
 	}
 	s := c.Plugin(choice.Source)
@@ -184,7 +188,8 @@ func (c *Content) PlaybackTarget(t *model.Track) (source, id, quality string) {
 	}
 	if c.TrackOverride != nil && c.Plugin != nil {
 		if choice, ok := c.TrackOverride(t.Key()); ok && choice.Source != "" && choice.ID != "" &&
-			choice.Source != model.SourceLocal && model.ValidQualityID(choice.Quality) {
+			choice.Source != model.SourceLocal && model.ValidQualityID(choice.Quality) &&
+			!model.IsProcessedQuality(choice.Quality) {
 			if s := c.Plugin(choice.Source); s != nil && s.Can(plugin.OpStream) {
 				return choice.Source, choice.ID, choice.Quality
 			}
@@ -267,8 +272,11 @@ func (c *Content) qualitiesSync(source, id, lang string) ([]model.QualityOption,
 		}
 		return src.Translate(lang, text)
 	}
-	merged := make([]model.QualityOption, len(got.Options))
-	for i, q := range got.Options {
+	merged := make([]model.QualityOption, 0, len(got.Options))
+	for _, q := range got.Options {
+		if model.IsProcessedQuality(q.ID) {
+			continue
+		}
 		q.Label = tr(q.Label)
 		q.ShortLabel = tr(q.ShortLabel)
 		q.Description = tr(q.Description)
@@ -295,7 +303,7 @@ func (c *Content) qualitiesSync(source, id, lang string) ([]model.QualityOption,
 		if q.ShortLabel == "" {
 			q.ShortLabel = q.Label
 		}
-		merged[i] = q
+		merged = append(merged, q)
 	}
 	return merged, nil
 }

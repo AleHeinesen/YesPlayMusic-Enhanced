@@ -124,28 +124,37 @@ func TestStreamQualityIsolatedPerSource(t *testing.T) {
 }
 
 func TestResolveQuality(t *testing.T) {
-	// Legacy source (no manifest qualities): only standard/high/lossless accepted.
+	// Legacy source (no manifest qualities): only standard/high/lossless accepted,
+	// while saved processed tiers downgrade cleanly to lossless.
 	if got := ResolveQuality("", nil); got != "high" {
 		t.Errorf("legacy empty = %q, want high", got)
 	}
 	if got := ResolveQuality("lossless", nil); got != "lossless" {
 		t.Errorf("legacy lossless = %q, want lossless", got)
 	}
-	if got := ResolveQuality("viper_tape", nil); got != "high" {
+	if got := ResolveQuality("custom_unknown", nil); got != "high" {
 		t.Errorf("legacy unknown = %q, want high", got)
 	}
+	if got := ResolveQuality("viper_tape", nil); got != "lossless" {
+		t.Errorf("legacy processed = %q, want lossless", got)
+	}
 
-	// Declared qualities with explicit default.
+	// Declared qualities with explicit default; saved processed tiers downgrade to hires/lossless.
 	declared := []model.QualityOption{
 		{ID: "standard", Label: "Standard"},
 		{ID: "lossless", Label: "Lossless", Default: true},
-		{ID: "jymaster", Label: "Master"},
+		{ID: "hires", Label: "Hi-Res"},
 	}
 	if got := ResolveQuality("", declared); got != "lossless" {
 		t.Errorf("declared default = %q, want lossless", got)
 	}
-	if got := ResolveQuality("jymaster", declared); got != "jymaster" {
-		t.Errorf("declared saved = %q, want jymaster", got)
+	if got := ResolveQuality("hires", declared); got != "hires" {
+		t.Errorf("declared saved = %q, want hires", got)
+	}
+	for _, proc := range []string{"jyeffect", "sky", "jymaster", "master", "atmos2", "viper_tape"} {
+		if got := ResolveQuality(proc, declared); got != "hires" {
+			t.Errorf("processed %q = %q, want hires", proc, got)
+		}
 	}
 
 	// Declared without explicit default: prefer "high" if present, else first entry.
@@ -153,7 +162,7 @@ func TestResolveQuality(t *testing.T) {
 	if got := ResolveQuality("", noDefWithHigh); got != "high" {
 		t.Errorf("noDefWithHigh = %q, want high", got)
 	}
-	noDefNoHigh := []model.QualityOption{{ID: "flac"}, {ID: "dsd"}}
+	noDefNoHigh := []model.QualityOption{{ID: "flac"}, {ID: "hires"}}
 	if got := ResolveQuality("", noDefNoHigh); got != "flac" {
 		t.Errorf("noDefNoHigh = %q, want flac", got)
 	}

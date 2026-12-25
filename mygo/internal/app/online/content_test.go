@@ -195,9 +195,9 @@ func TestContentFallbackDelegatesQualitiesAndLyrics(t *testing.T) {
 		 export function lyrics() { return { lrc: "[00:01.00]KG lyric" }; }`,
 	)
 	ne := makePlugin("netease",
-		`{"id":"netease","name":"NE","version":"1.0.0","main":"index.js","qualities":[{"id":"standard","label":"标准"},{"id":"high","label":"极高"},{"id":"jymaster","label":"超清母带"}]}`,
+		`{"id":"netease","name":"NE","version":"1.0.0","main":"index.js","qualities":[{"id":"standard","label":"标准"},{"id":"high","label":"极高"},{"id":"hires","label":"Hi-Res"},{"id":"jymaster","label":"超清母带"}]}`,
 		`export function stream({ id, quality }) { return { url: "https://ne.test/" + id + ".flac", type: "flac", quality }; }
-		 export function qualities({ id }) { return [{ id: "standard" }, { id: "high" }, { id: "jymaster", bitRate: 2800000, description: "id=" + id }]; }
+		 export function qualities({ id }) { return [{ id: "standard" }, { id: "high" }, { id: "hires", bitRate: 1999000, description: "id=" + id }, { id: "jymaster", bitRate: 2800000 }]; }
 		 export function lyrics({ id }) { return { lrc: "[00:01.00]NE lyric " + id }; }`,
 	)
 
@@ -221,7 +221,7 @@ func TestContentFallbackDelegatesQualitiesAndLyrics(t *testing.T) {
 		ch <- opts
 	})
 	opts := <-ch
-	if len(opts) != 3 || opts[2].ID != "jymaster" || opts[2].Label != "超清母带" || opts[2].Description != "id=186016" {
+	if len(opts) != 3 || opts[2].ID != "hires" || opts[2].Label != "Hi-Res" || opts[2].Description != "id=186016" {
 		t.Fatalf("delegated TrackQualities = %+v", opts)
 	}
 	if lyr := c.Lyrics(tr); lyr == nil || len(lyr.Lines) == 0 || lyr.Lines[0].Text != "NE lyric 186016" {
