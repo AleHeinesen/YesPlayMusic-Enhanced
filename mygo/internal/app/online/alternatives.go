@@ -820,38 +820,346 @@ func stripBracketed(s string) string {
 }
 
 func (c *Content) matchAlbumInSource(src *plugin.Source, a *model.Album, albumKey string) (MatchMeta, bool, error) {
-	path := "alalt/" + url.PathEscape(albumKey)
+	path := "alalt2/" + url.PathEscape(albumKey)
 	box, err := Get(c.Data, c.key(src.ID(), path), PolicyAlbum, func() (*MatchMeta, error) {
 		best, tier, err := searchBestAlbumMatch(src, a)
 		if err != nil {
 			return nil, err
 		}
-		if best == nil {
-			return &MatchMeta{}, nil
+		if best != nil && tier >= 2 {
+			return albumMatchMeta(best, false), nil
 		}
-		artist := best.Artist
-		if len(best.Artists) > 0 {
-			names := make([]string, 0, len(best.Artists))
-			for _, ar := range best.Artists {
-				if n := strings.TrimSpace(ar.Name); n != "" {
-					names = append(names, n)
-				}
-			}
-			if len(names) > 0 {
-				artist = strings.Join(names, ", ")
-			}
+		// Fallback 1: match via the artist's discography (handles romaji vs
+		// Japanese/translated album titles such as "Anohi Anotoki" vs "あの日 あの時").
+		if cand, approx, ok := c.matchAlbumViaArtistDiscography(src, a); ok {
+			return albumMatchMeta(cand, approx), nil
 		}
-		return &MatchMeta{
-			TrackID:     best.ID,
-			Title:       best.Name,
-			Artist:      artist,
-			Approximate: tier == 1,
-		}, nil
+		// Fallback 2: match via 2-track album consensus (handles compilations,
+		// OSTs, different artist spellings, or artists with >100 albums).
+		if cand, approx, ok := searchAlbumViaTracks(src, a); ok {
+			return albumMatchMeta(cand, approx), nil
+		}
+		if best != nil {
+			return albumMatchMeta(best, tier == 1), nil
+		}
+		return &MatchMeta{}, nil
 	})
 	if err != nil || box == nil || box.TrackID == "" {
 		return MatchMeta{}, false, err
 	}
 	return *box, true, nil
+}
+
+func albumMatchMeta(best *model.Album, approximate bool) *MatchMeta {
+	artist := best.Artist
+	if len(best.Artists) > 0 {
+		names := make([]string, 0, len(best.Artists))
+		for _, ar := range best.Artists {
+			if n := strings.TrimSpace(ar.Name); n != "" {
+				names = append(names, n)
+			}
+		}
+		if len(names) > 0 {
+			artist = strings.Join(names, ", ")
+		}
+	}
+	return &MatchMeta{
+		TrackID:     best.ID,
+		Title:       best.Name,
+		Artist:      artist,
+		Approximate: approximate,
+	}
+}
+
+func albumPrimaryArtistName(a *model.Album) string {
+	for _, ar := range a.Artists {
+		if n := strings.TrimSpace(ar.Name); n != "" {
+			return n
+		}
+	}
+	return strings.TrimSpace(a.Artist)
+}
+
+func (c *Content) matchAlbumViaArtistDiscography(src *plugin.Source, a *model.Album) (*model.Album, bool, bool) {
+	if !src.Can(plugin.OpArtist) || !src.Can(plugin.OpSearch) {
+		return nil, false, false
+	}
+	artistName := albumPrimaryArtistName(a)
+	if artistName == "" {
+		return nil, false, false
+	}
+	cands, err := searchExactArtists(src, artistName)
+	if err != nil || len(cands) == 0 {
+		return nil, false, false
+	}
+	limit := min(2, len(cands))
+	for _, ar := range cands[:limit] {
+		page, err := Get(c.Data, c.key(src.ID(), "artist/"+url.PathEscape(ar.ID)), PolicyArtist,
+			func() (*model.ArtistPage, error) { return src.Artist(ar.ID) })
+		if err != nil || page == nil || len(page.Albums) == 0 {
+			continue
+		}
+		if matched, approx, ok := matchAlbumFromDiscography(a, page.Albums); ok {
+			return matched, approx, true
+		}
+	}
+	return nil, false, false
+}
+
+// matchAlbumFromDiscography finds a matching album inside the same artist's
+// discography on another platform, first by normalized title and then by
+// release date (±7 days) + compatible track count (handling romaji/localized
+// album names).
+func matchAlbumFromDiscography(target *model.Album, albums []*model.Album) (*model.Album, bool, bool) {
+	if len(albums) == 0 {
+		return nil, false, false
+	}
+	// First, exact normalized album name within the same artist's discography.
+	wantName := normMatchText(target.Name)
+	if wantName != "" {
+		var nameHit *model.Album
+		bestDiff := 1 << 30
+		targetCount := target.Count
+		if targetCount == 0 {
+			targetCount = len(target.Tracks)
+		}
+		for _, cand := range albums {
+			if cand == nil || cand.ID == "" {
+				continue
+			}
+			if normMatchText(cand.Name) != wantName {
+				continue
+			}
+			diff := 0
+			if targetCount > 0 && cand.Count > 0 {
+				diff = targetCount - cand.Count
+				if diff < 0 {
+					diff = -diff
+				}
+			}
+			if nameHit == nil || diff < bestDiff {
+				nameHit = cand
+				bestDiff = diff
+			}
+		}
+		if nameHit != nil {
+			return nameHit, false, true
+		}
+	}
+
+	// Second, match by release date (±7 days) + compatible track count.
+	targetDate, err := time.Parse("2006-01-02", strings.TrimSpace(target.Released))
+	if err != nil {
+		return nil, false, false
+	}
+	targetCount := target.Count
+	if targetCount == 0 {
+		targetCount = len(target.Tracks)
+	}
+	type scored struct {
+		album     *model.Album
+		dayDiff   int
+		countDiff int
+		exactCnt  bool
+	}
+	var hits []scored
+	for _, cand := range albums {
+		if cand == nil || cand.ID == "" {
+			continue
+		}
+		candDate, err := time.Parse("2006-01-02", strings.TrimSpace(cand.Released))
+		if err != nil {
+			continue
+		}
+		days := int(targetDate.Sub(candDate).Hours() / 24)
+		if days < 0 {
+			days = -days
+		}
+		if days > 7 {
+			continue
+		}
+		countDiff := 0
+		exactCnt := false
+		if targetCount > 0 && cand.Count > 0 {
+			countDiff = targetCount - cand.Count
+			if countDiff < 0 {
+				countDiff = -countDiff
+			}
+			tol := max(1, targetCount/10)
+			if targetCount == 1 {
+				tol = 1
+			}
+			if countDiff > tol {
+				continue
+			}
+			exactCnt = countDiff == 0
+		}
+		hits = append(hits, scored{album: cand, dayDiff: days, countDiff: countDiff, exactCnt: exactCnt})
+	}
+	if len(hits) == 0 {
+		return nil, false, false
+	}
+	slices.SortFunc(hits, func(x, y scored) int {
+		if x.exactCnt != y.exactCnt {
+			if x.exactCnt {
+				return -1
+			}
+			return 1
+		}
+		if x.countDiff != y.countDiff {
+			return cmp.Compare(x.countDiff, y.countDiff)
+		}
+		return cmp.Compare(x.dayDiff, y.dayDiff)
+	})
+	best := hits[0]
+	if targetCount <= 1 {
+		// For singles, require a unique hit in the ±7-day window so two
+		// same-day singles aren't confused.
+		if len(hits) > 1 {
+			return nil, false, false
+		}
+		sameTrackName := len(target.Tracks) > 0 && normMatchText(best.album.Name) == normMatchText(target.Tracks[0].Title)
+		return best.album, !sameTrackName, true
+	}
+	// Multi-track album: if multiple albums released in the same week tie on
+	// exact track count and date proximity, treat as ambiguous.
+	if len(hits) > 1 && hits[1].exactCnt == best.exactCnt && hits[1].countDiff == best.countDiff && hits[1].dayDiff == best.dayDiff {
+		return nil, false, false
+	}
+	confident := best.exactCnt && best.dayDiff <= 3
+	return best.album, !confident, true
+}
+
+// searchAlbumViaTracks matches an album on src by searching up to two
+// representative tracks from a.Tracks and finding an album ID confirmed by
+// both tracks (or a year-confirmed single track).
+func searchAlbumViaTracks(src *plugin.Source, a *model.Album) (*model.Album, bool, bool) {
+	if !src.Can(plugin.OpSearch) || len(a.Tracks) == 0 {
+		return nil, false, false
+	}
+	var sampled []*model.Track
+	seenTitles := map[string]bool{}
+	addSample := func(tr *model.Track) {
+		if tr == nil {
+			return
+		}
+		nt := normMatchText(tr.Title)
+		if nt == "" || seenTitles[nt] {
+			return
+		}
+		seenTitles[nt] = true
+		sampled = append(sampled, tr)
+	}
+	addSample(a.Tracks[0])
+	if len(a.Tracks) >= 2 {
+		addSample(a.Tracks[len(a.Tracks)/2])
+		if len(sampled) < 2 {
+			for _, tr := range a.Tracks[1:] {
+				addSample(tr)
+				if len(sampled) >= 2 {
+					break
+				}
+			}
+		}
+	}
+	if len(sampled) == 0 {
+		return nil, false, false
+	}
+
+	type albumVote struct {
+		album   *model.Album
+		votes   int
+		rankSum int
+	}
+	votes := map[string]*albumVote{}
+	albumArtists := albumNormalizedArtists(a)
+	fallbackArtist := albumPrimaryArtistName(a)
+
+	for _, tr := range sampled {
+		title := strings.TrimSpace(tr.Title)
+		wantTitle := normMatchText(title)
+		trArtists := normalizedArtists(tr.Artists)
+		if len(trArtists) == 0 {
+			trArtists = albumArtists
+		}
+		query := title
+		if len(tr.Artists) > 0 && strings.TrimSpace(tr.Artists[0].Name) != "" {
+			query = title + " " + strings.TrimSpace(tr.Artists[0].Name)
+		} else if fallbackArtist != "" {
+			query = title + " " + fallbackArtist
+		}
+		res, err := src.Search(query, model.SearchTracks, 0)
+		if err != nil || res == nil {
+			continue
+		}
+		hitAlbums := map[string]bool{}
+		for rank, cand := range res.Tracks {
+			if cand == nil || cand.Album.ID == "" || hitAlbums[cand.Album.ID] {
+				continue
+			}
+			if normMatchText(cand.Title) != wantTitle {
+				continue
+			}
+			if tr.Duration > 0 && cand.Duration > 0 {
+				diff := tr.Duration - cand.Duration
+				if diff < 0 {
+					diff = -diff
+				}
+				if diff > maxAltDurationDiff {
+					continue
+				}
+			}
+			candArtists := normalizedArtists(cand.Artists)
+			if len(trArtists) > 0 && (len(candArtists) == 0 || !artistsOverlap(trArtists, candArtists)) {
+				continue
+			}
+			hitAlbums[cand.Album.ID] = true
+			v := votes[cand.Album.ID]
+			if v == nil {
+				al := &model.Album{
+					Source: src.ID(),
+					ID:     cand.Album.ID,
+					Name:   cand.Album.Name,
+					Artist: cand.ArtistNames(),
+				}
+				if len(cand.Artists) > 0 {
+					al.Artists = cand.Artists
+				}
+				v = &albumVote{album: al}
+				votes[cand.Album.ID] = v
+			}
+			v.votes++
+			v.rankSum += rank
+		}
+	}
+
+	if len(votes) == 0 {
+		return nil, false, false
+	}
+	var list []*albumVote
+	for _, v := range votes {
+		list = append(list, v)
+	}
+	slices.SortFunc(list, func(x, y *albumVote) int {
+		if x.votes != y.votes {
+			return cmp.Compare(y.votes, x.votes)
+		}
+		return cmp.Compare(x.rankSum, y.rankSum)
+	})
+	top := list[0]
+	if len(sampled) >= 2 {
+		if top.votes < 2 {
+			return nil, false, false
+		}
+		// Unique 2/2 track consensus is high confidence; multiple 2/2 albums
+		// (e.g. original + compilation) are marked approximate.
+		ambiguous := len(list) > 1 && list[1].votes >= 2
+		return top.album, ambiguous, true
+	}
+	// Single-track album: only accept when the single track's album is clearly
+	// matching (same title as the track) and mark approximate if album titles differ.
+	sameTitle := normMatchText(top.album.Name) == normMatchText(a.Name)
+	return top.album, !sameTitle, true
 }
 
 func searchBestAlbumMatch(src *plugin.Source, a *model.Album) (*model.Album, int, error) {
@@ -975,7 +1283,7 @@ func matchAlbumScored(target *model.Album, candidates []*model.Album) (*model.Al
 }
 
 func (c *Content) matchArtistInSource(src *plugin.Source, a *model.Artist, artistKey string) (MatchMeta, bool, error) {
-	path := "aralt/" + url.PathEscape(artistKey)
+	path := "aralt2/" + url.PathEscape(artistKey)
 	box, err := Get(c.Data, c.key(src.ID(), path), PolicyArtist, func() (*MatchMeta, error) {
 		best, err := searchBestArtistMatch(src, a)
 		if err != nil {
@@ -996,22 +1304,107 @@ func (c *Content) matchArtistInSource(src *plugin.Source, a *model.Artist, artis
 }
 
 func searchBestArtistMatch(src *plugin.Source, a *model.Artist) (*model.Artist, error) {
-	name := strings.TrimSpace(a.Name)
-	want := normMatchText(name)
+	cands, err := searchExactArtists(src, a.Name)
+	if err != nil || len(cands) == 0 {
+		return nil, err
+	}
+	return cands[0], nil
+}
+
+// searchExactArtists returns up to 3 distinct artist candidates on src whose
+// normalized name exactly matches name. When name contains whitespace (e.g.
+// "星乃 一歌") and yields no exact matches, it retries with spaces removed.
+func searchExactArtists(src *plugin.Source, name string) ([]*model.Artist, error) {
+	trimmed := strings.TrimSpace(name)
+	want := normMatchText(trimmed)
 	if want == "" {
 		return nil, nil
 	}
-	res, err := src.Search(name, model.SearchArtists, 0)
-	if err != nil || res == nil {
-		return nil, err
+	var queries []string
+	queries = append(queries, trimmed)
+	compact := strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, trimmed)
+	if compact != "" && compact != trimmed {
+		queries = append(queries, compact)
 	}
-	for _, cand := range res.Artists {
-		if cand == nil || cand.ID == "" {
+
+	var out []*model.Artist
+	seen := map[string]bool{}
+	var lastErr error
+	succeeded := false
+	for _, q := range queries {
+		res, err := src.Search(q, model.SearchArtists, 0)
+		if err != nil {
+			lastErr = err
 			continue
 		}
-		if normMatchText(cand.Name) == want {
-			return cand, nil
+		succeeded = true
+		if res == nil {
+			continue
+		}
+		for _, cand := range res.Artists {
+			if cand == nil || cand.ID == "" || seen[cand.ID] {
+				continue
+			}
+			if normMatchText(cand.Name) == want {
+				seen[cand.ID] = true
+				out = append(out, cand)
+				if len(out) >= 3 {
+					return out, nil
+				}
+			}
+		}
+		if len(out) > 0 {
+			return out, nil
 		}
 	}
-	return nil, nil
+	if !succeeded && lastErr != nil {
+		return nil, lastErr
+	}
+	return out, nil
+}
+
+// findArtistDescriptionInSource resolves a non-empty artist biography on src
+// for artist a, skipping excludeID (used when the artist's own source has a
+// duplicate empty stub ID alongside a populated artist entry).
+func (c *Content) findArtistDescriptionInSource(src *plugin.Source, a *model.Artist, artistKey, excludeID string) (IntroEntry, bool) {
+	path := "ardesc/" + url.PathEscape(artistKey)
+	if excludeID != "" {
+		path += "/ex/" + url.PathEscape(excludeID)
+	}
+	type descBox struct {
+		Text string
+	}
+	box, err := Get(c.Data, c.key(src.ID(), path), PolicyArtist, func() (*descBox, error) {
+		cands, err := searchExactArtists(src, a.Name)
+		if err != nil {
+			return nil, err
+		}
+		for _, cand := range cands {
+			if cand.ID == "" || cand.ID == excludeID {
+				continue
+			}
+			page, err := Get(c.Data, c.key(src.ID(), "artist/"+url.PathEscape(cand.ID)), PolicyArtist,
+				func() (*model.ArtistPage, error) { return src.Artist(cand.ID) })
+			if err != nil || page == nil || page.Artist == nil {
+				continue
+			}
+			if text := strings.TrimSpace(page.Artist.Description); text != "" {
+				return &descBox{Text: text}, nil
+			}
+		}
+		return &descBox{}, nil
+	})
+	if err != nil || box == nil || box.Text == "" {
+		return IntroEntry{}, false
+	}
+	return IntroEntry{
+		Source:     src.ID(),
+		SourceName: c.SourceName(src.ID()),
+		Text:       box.Text,
+	}, true
 }

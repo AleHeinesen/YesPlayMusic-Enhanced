@@ -519,3 +519,186 @@ func TestMatchMetaSummaryAndApproximateFlag(t *testing.T) {
 		t.Fatalf("tier3 match = (%v, %+v), want tier=3", got, sc)
 	}
 }
+
+func TestAlbumCrossPlatformFallbackDiscographyAndTracks(t *testing.T) {
+	makePlugin := func(id, name, js string) *plugin.Source {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), id)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		manifest := `{"id":"` + id + `","name":"` + name + `","version":"1.0.0","main":"index.js"}`
+		if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "index.js"), []byte(js), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s, err := plugin.StartSource(dir, plugin.SourceOptions{DataRoot: t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		return s
+	}
+
+	kg := makePlugin("kugou-lite", "酷狗音乐 Lite", `
+export function albumComments() { return { comments: [], total: 4, more: false }; }
+`)
+	// NetEase does not index "Anohi Anotoki" under romaji, only "あの日 あの時" (2016-04-19, 50 tracks).
+	ne := makePlugin("netease", "网易云音乐", `
+export function search({ query, kind }) {
+  if (kind === "albums") return { albums: [] };
+  if (kind === "artists" && query.includes("小田和正")) {
+    return { artists: [{ id: "15085", name: "小田和正" }] };
+  }
+  if (kind === "tracks") {
+    if (query.includes("Track A")) {
+      return { tracks: [{ id: "t1", name: "Track A", artists: [{ name: "OST Band" }], album: { id: "ost99", name: "Localized OST" }, duration: 200000 }] };
+    }
+    if (query.includes("Track B")) {
+      return { tracks: [{ id: "t2", name: "Track B", artists: [{ name: "OST Band" }], album: { id: "ost99", name: "Localized OST" }, duration: 210000 }] };
+    }
+  }
+  return { [kind]: [] };
+}
+export function artist({ id }) {
+  if (id === "15085") {
+    return {
+      artist: { id: "15085", name: "小田和正" },
+      albums: [
+        { id: "34609709", name: "あの日 あの時", artists: [{ id: "15085", name: "小田和正" }], released: "2016-04-19", trackCount: 50 },
+        { id: "9999", name: "Other Album", artists: [{ id: "15085", name: "小田和正" }], released: "2012-05-01", trackCount: 12 },
+      ],
+    };
+  }
+  return { artist: { id, name: "" }, albums: [] };
+}
+export function album({ id }) {
+  if (id === "34609709") {
+    return { album: { id: "34609709", name: "あの日 あの時", description: "网易云精选专辑介绍" }, tracks: [] };
+  }
+  if (id === "ost99") {
+    return { album: { id: "ost99", name: "Localized OST", description: "OST 专辑介绍" }, tracks: [] };
+  }
+  return { album: { id, name: "" }, tracks: [] };
+}
+export function albumComments() { return { comments: [], total: 184, more: false }; }
+`)
+
+	pluginsMap := map[string]*plugin.Source{"kugou-lite": kg, "netease": ne}
+	c := &Content{
+		Data:    &Data{Dir: t.TempDir()},
+		Plugin:  func(id string) *plugin.Source { return pluginsMap[id] },
+		Sources: func() []*plugin.Source { return []*plugin.Source{kg, ne} },
+		Post:    func(f func()) { f() },
+	}
+
+	// Case 1: Romaji album name matched via artist discography (date ±1d + track count 50==50).
+	anohi := &model.Album{
+		Source:      "kugou-lite",
+		ID:          "1590241",
+		Name:        "Anohi Anotoki",
+		Artist:      "小田和正",
+		Artists:     []model.ArtistRef{{ID: "ar1", Name: "小田和正"}},
+		Released:    "2016-04-20",
+		Year:        2016,
+		Count:       50,
+		Description: "2016年4月小田和正精选专辑。",
+	}
+	cmtCh := make(chan []AlbumCommentTarget, 1)
+	c.AlbumCommentSources(anohi, func(list []AlbumCommentTarget) { cmtCh <- list })
+	cmts := <-cmtCh
+	if len(cmts) != 2 || cmts[1].Source != "netease" || cmts[1].AlbumID != "34609709" || cmts[1].Approximate {
+		t.Fatalf("AlbumCommentSources(Anohi Anotoki) = %+v, want netease/34609709 (non-approx)", cmts)
+	}
+
+	descCh := make(chan []IntroEntry, 1)
+	c.AlbumDescriptions(anohi, func(list []IntroEntry) { descCh <- list })
+	descs := <-descCh
+	if len(descs) != 2 || descs[0].Source != "kugou-lite" || descs[1].Source != "netease" || descs[1].Text != "网易云精选专辑介绍" {
+		t.Fatalf("AlbumDescriptions(Anohi Anotoki) = %+v, want both kugou-lite and netease", descs)
+	}
+
+	// Case 2: OST album where artist lookup misses -> matched via 2-track album consensus.
+	ost := &model.Album{
+		Source: "kugou-lite",
+		ID:     "ost1",
+		Name:   "Original Soundtrack Romaji",
+		Artist: "Various Artists",
+		Tracks: []*model.Track{
+			{Title: "Track A", Artists: []model.ArtistRef{{Name: "OST Band"}}, Duration: 200 * time.Second},
+			{Title: "Track B", Artists: []model.ArtistRef{{Name: "OST Band"}}, Duration: 210 * time.Second},
+		},
+	}
+	ostCh := make(chan []AlbumCommentTarget, 1)
+	c.AlbumCommentSources(ost, func(list []AlbumCommentTarget) { ostCh <- list })
+	ostCmts := <-ostCh
+	if len(ostCmts) != 2 || ostCmts[1].Source != "netease" || ostCmts[1].AlbumID != "ost99" {
+		t.Fatalf("AlbumCommentSources(OST tracks consensus) = %+v, want netease/ost99", ostCmts)
+	}
+}
+
+func TestArtistDescriptionsRecoversDuplicateStubOnOwnSource(t *testing.T) {
+	makePlugin := func(id, name, js string) *plugin.Source {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), id)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		manifest := `{"id":"` + id + `","name":"` + name + `","version":"1.0.0","main":"index.js"}`
+		if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "index.js"), []byte(js), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s, err := plugin.StartSource(dir, plugin.SourceOptions{DataRoot: t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		return s
+	}
+
+	// Kugou has an empty stub artist "14707028" ("星乃 一歌") and a populated entry "6763110" ("星乃一歌").
+	kg := makePlugin("kugou-lite", "酷狗音乐 Lite", `
+export function search({ kind }) {
+  if (kind === "artists") {
+    return { artists: [{ id: "6763110", name: "星乃一歌" }, { id: "14707028", name: "星乃 一歌" }] };
+  }
+  return { [kind]: [] };
+}
+export function artist({ id }) {
+  if (id === "6763110") return { artist: { id: "6763110", name: "星乃一歌", description: "酷狗歌手简介" } };
+  return { artist: { id, name: "星乃 一歌", description: "" } };
+}
+`)
+	ne := makePlugin("netease", "网易云音乐", `
+export function search({ kind }) {
+  if (kind === "artists") {
+    return { artists: [{ id: "49076193", name: "星乃一歌" }] };
+  }
+  return { [kind]: [] };
+}
+export function artist({ id }) {
+  return { artist: { id, name: "星乃一歌", description: "网易云歌手简介" } };
+}
+`)
+
+	pluginsMap := map[string]*plugin.Source{"kugou-lite": kg, "netease": ne}
+	c := &Content{
+		Data:    &Data{Dir: t.TempDir()},
+		Plugin:  func(id string) *plugin.Source { return pluginsMap[id] },
+		Sources: func() []*plugin.Source { return []*plugin.Source{kg, ne} },
+		Post:    func(f func()) { f() },
+	}
+
+	stub := &model.Artist{Source: "kugou-lite", ID: "14707028", Name: "星乃 一歌", Description: ""}
+	ch := make(chan []IntroEntry, 1)
+	c.ArtistDescriptions(stub, func(list []IntroEntry) { ch <- list })
+	got := <-ch
+	if len(got) != 2 || got[0].Source != "kugou-lite" || got[0].Text != "酷狗歌手简介" || got[1].Source != "netease" || got[1].Text != "网易云歌手简介" {
+		t.Fatalf("ArtistDescriptions(stub) = %+v, want both kugou-lite and netease", got)
+	}
+}
