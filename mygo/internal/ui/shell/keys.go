@@ -159,5 +159,5 @@ func (app App) tabs() []navigation.Route {
 
 func (app App) goTab(r navigation.Route) {
 	app.Navigation.CloseNowPlaying()
-	app.Navigation.Go(r)
+	app.Navigation.SwitchSection(r)
 }
