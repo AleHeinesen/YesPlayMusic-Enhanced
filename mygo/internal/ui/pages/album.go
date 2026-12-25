@@ -348,7 +348,7 @@ func (p *Pages) albumIntroCard(a *model.Album) {
 			}
 		})
 	}
-	descriptionCardMulti(l10n.AlbumIntro(), entries, 220)
+	descriptionCardMulti(l10n.AlbumIntro(), a.Source, entries, 220)
 }
 
 func (p *Pages) artistIntroCard(a *model.Artist) {
@@ -368,13 +368,14 @@ func (p *Pages) artistIntroCard(a *model.Artist) {
 			}
 		})
 	}
-	descriptionCardMulti(l10n.ArtistIntro(), entries, 0)
+	descriptionCardMulti(l10n.ArtistIntro(), a.Source, entries, 0)
 }
 
 // descriptionCardMulti renders a selectable, collapsible introduction block
 // for albums and artists, with compact platform switcher pills when 2+ enabled
-// platforms provide descriptions.
-func descriptionCardMulti(heading string, entries *ui.Signal[[]online.IntroEntry], maxExpandedHeight float32) {
+// platforms provide descriptions (or a source badge when the only available
+// description came from a different platform).
+func descriptionCardMulti(heading, ownSource string, entries *ui.Signal[[]online.IntroEntry], maxExpandedHeight float32) {
 	activeSrc := ui.NewSignal("")
 	expanded := ui.NewSignal(false)
 	ui.Show(func() bool { return len(entries.Get()) > 0 }, func() {
@@ -397,7 +398,11 @@ func descriptionCardMulti(heading string, entries *ui.Signal[[]online.IntroEntry
 			}
 			ui.Row().Style(s.Align(s.Center), s.Gap(10), s.Width(s.Fill), s.Wrap(true)).Children(func() {
 				ui.Text(heading).Style(theme.Text(13, 700, theme.Semi), s.TextColor(detailMuted))
-				ui.Show(func() bool { return len(entries.Get()) > 1 }, func() {
+				showSources := func() bool {
+					list := entries.Get()
+					return len(list) > 1 || (len(list) == 1 && ownSource != "" && list[0].Source != ownSource)
+				}
+				ui.Show(showSources, func() {
 					ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
 						ui.For(entries.Get, func(e online.IntroEntry) string { return e.Source }, func(e online.IntroEntry) {
 							on := func() bool { return currentEntry().Source == e.Source }

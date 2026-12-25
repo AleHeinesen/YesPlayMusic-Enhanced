@@ -749,8 +749,9 @@ func (c *Content) AlbumDescriptions(a *model.Album, done func([]IntroEntry)) {
 }
 
 // ArtistDescriptions collects non-empty artist biographies across enabled
-// online sources: the artist's own source first (if non-empty), followed by
-// exact-name matches in other searchable sources.
+// online sources: the artist's own source first (falling back to another
+// exact-name entry on the same source when the current artist ID is an empty
+// stub), followed by exact-name matches in other searchable sources.
 func (c *Content) ArtistDescriptions(a *model.Artist, done func([]IntroEntry)) {
 	if a == nil || a.Source == "" || a.Source == model.SourceLocal || strings.TrimSpace(a.Name) == "" {
 		c.Post(func() { done(nil) })
@@ -758,15 +759,27 @@ func (c *Content) ArtistDescriptions(a *model.Artist, done func([]IntroEntry)) {
 	}
 	var base []IntroEntry
 	seen := map[string]bool{a.Source: true}
+	hasOwn := false
 	if text := strings.TrimSpace(a.Description); text != "" {
+		hasOwn = true
 		base = append(base, IntroEntry{
 			Source:     a.Source,
 			SourceName: c.SourceName(a.Source),
 			Text:       text,
 		})
 	}
-	var others []*plugin.Source
+	type task struct {
+		src       *plugin.Source
+		excludeID string
+	}
+	var tasks []task
+	if !hasOwn && c.Plugin != nil {
+		if own := c.Plugin(a.Source); own != nil && own.Can(plugin.OpArtist) && own.Can(plugin.OpSearch) {
+			tasks = append(tasks, task{src: own, excludeID: a.ID})
+		}
+	}
 	if c.Sources != nil {
+		var others []*plugin.Source
 		for _, s := range c.Sources() {
 			if s == nil || seen[s.ID()] {
 				continue
@@ -776,8 +789,11 @@ func (c *Content) ArtistDescriptions(a *model.Artist, done func([]IntroEntry)) {
 			}
 		}
 		slices.SortFunc(others, func(x, y *plugin.Source) int { return cmp.Compare(x.ID(), y.ID()) })
+		for _, s := range others {
+			tasks = append(tasks, task{src: s})
+		}
 	}
-	if len(others) == 0 {
+	if len(tasks) == 0 {
 		c.Post(func() { done(base) })
 		return
 	}
@@ -791,40 +807,17 @@ func (c *Content) ArtistDescriptions(a *model.Artist, done func([]IntroEntry)) {
 			entry IntroEntry
 			ok    bool
 		}
-		ch := make(chan found, len(others))
-		for i, s := range others {
-			idx, src := i, s
+		ch := make(chan found, len(tasks))
+		for i, tk := range tasks {
+			idx, job := i, tk
 			go func() {
-				m, ok, _ := c.matchArtistInSource(src, a, artistKey)
-				if !ok || m.TrackID == "" {
-					ch <- found{idx: idx}
-					return
-				}
-				page, err := Get(c.Data, c.key(src.ID(), "artist/"+url.PathEscape(m.TrackID)), PolicyArtist,
-					on(c, src.ID(), func(p *plugin.Source) (*model.ArtistPage, error) { return p.Artist(m.TrackID) }))
-				if err != nil || page == nil || page.Artist == nil {
-					ch <- found{idx: idx}
-					return
-				}
-				text := strings.TrimSpace(page.Artist.Description)
-				if text == "" {
-					ch <- found{idx: idx}
-					return
-				}
-				ch <- found{
-					idx: idx,
-					entry: IntroEntry{
-						Source:     src.ID(),
-						SourceName: c.SourceName(src.ID()),
-						Text:       text,
-					},
-					ok: true,
-				}
+				entry, ok := c.findArtistDescriptionInSource(job.src, a, artistKey, job.excludeID)
+				ch <- found{idx: idx, entry: entry, ok: ok}
 			}()
 		}
-		extras := make([]IntroEntry, len(others))
-		has := make([]bool, len(others))
-		for range len(others) {
+		extras := make([]IntroEntry, len(tasks))
+		has := make([]bool, len(tasks))
+		for range len(tasks) {
 			f := <-ch
 			if f.ok {
 				extras[f.idx] = f.entry
