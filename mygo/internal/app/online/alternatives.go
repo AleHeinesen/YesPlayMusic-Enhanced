@@ -68,8 +68,11 @@ type QualityCandidate struct {
 }
 
 // QualityRank maps a quality option to a cross-platform comparable tier rank
-// (higher means better quality).
+// (higher means better quality, capped at original Hi-Res = 40).
 func QualityRank(opt model.QualityOption) int {
+	if model.IsProcessedQuality(opt.ID) {
+		return 0
+	}
 	switch strings.ToLower(opt.ID) {
 	case "standard":
 		return 10
@@ -79,12 +82,6 @@ func QualityRank(opt model.QualityOption) int {
 		return 30
 	case "hires":
 		return 40
-	case "jyeffect":
-		return 50
-	case "sky":
-		return 60
-	case "jymaster":
-		return 70
 	}
 	switch {
 	case opt.BitDepth >= 24 || opt.SampleRate >= 88200 || opt.BitRate >= 1500000:
@@ -111,7 +108,8 @@ func SelectBestQuality(candidates []QualityCandidate, currentSource string) (Qua
 	var best QualityCandidate
 	found := false
 	for _, c := range candidates {
-		if c.Source == "" || c.TrackID == "" || !model.ValidQualityID(c.Option.ID) || c.Option.Unavailable {
+		if c.Source == "" || c.TrackID == "" || !model.ValidQualityID(c.Option.ID) ||
+			model.IsProcessedQuality(c.Option.ID) || c.Option.Unavailable {
 			continue
 		}
 		if !found || betterQualityCandidate(c, best, currentSource) {
@@ -169,7 +167,7 @@ func (c *Content) PeekBestTarget(t *model.Track) (source, id, quality string, ok
 	c.bestMu.Lock()
 	cand, hit := c.best[key]
 	c.bestMu.Unlock()
-	if !hit || cand.Source == "" || cand.TrackID == "" || !model.ValidQualityID(cand.Option.ID) {
+	if !hit || cand.Source == "" || cand.TrackID == "" || !model.ValidQualityID(cand.Option.ID) || model.IsProcessedQuality(cand.Option.ID) {
 		return "", "", "", false
 	}
 	if c.Plugin != nil {
@@ -190,7 +188,7 @@ func (c *Content) PeekRuntimeFallback(t *model.Track) (source, id, quality strin
 	c.bestMu.Lock()
 	cand, hit := c.runtimeFallback[key]
 	c.bestMu.Unlock()
-	if !hit || cand.Source == "" || cand.TrackID == "" || !model.ValidQualityID(cand.Option.ID) {
+	if !hit || cand.Source == "" || cand.TrackID == "" || !model.ValidQualityID(cand.Option.ID) || model.IsProcessedQuality(cand.Option.ID) {
 		return "", "", "", false
 	}
 	if c.Plugin != nil {

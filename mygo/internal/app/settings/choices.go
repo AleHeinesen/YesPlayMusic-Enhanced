@@ -328,13 +328,25 @@ func (s *Settings) ClearTrackSource(trackKey string) {
 }
 
 // ResolveQuality returns the effective quality ID for a source given a saved
-// preference and the source's declared manifest qualities (if any).
+// preference and the source's declared manifest qualities (if any). Saved
+// platform-processed tiers above original Hi-Res are downgraded to the highest
+// original tier available (hires, then lossless).
 func ResolveQuality(saved string, declared []model.QualityOption) string {
 	if saved != "" && model.ValidQualityID(saved) {
-		if len(declared) > 0 {
+		if model.IsProcessedQuality(saved) {
+			if len(declared) == 0 {
+				return "lossless"
+			}
+			for _, want := range []string{"hires", "lossless"} {
+				for _, q := range declared {
+					if q.ID == want {
+						return want
+					}
+				}
+			}
+		} else if len(declared) > 0 {
 			return saved
-		}
-		if saved == "standard" || saved == "high" || saved == "lossless" {
+		} else if saved == "standard" || saved == "high" || saved == "lossless" {
 			return saved
 		}
 	}

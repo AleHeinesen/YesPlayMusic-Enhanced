@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
@@ -25,6 +26,58 @@ import (
 // seek can be before serving it via a direct upstream Range pass-through
 // instead of waiting for the sequential download to catch up.
 const forwardRangeThreshold = 2 << 20
+
+const (
+	defaultMultiRangeMinBytes   int64 = 4 << 20 // enable parallel range chunks for >= 4 MiB files
+	defaultMultiRangeChunkBytes int64 = 2 << 20 // 2 MiB per chunk
+	defaultMultiRangeWorkers          = 4       // total concurrent chunk workers
+	defaultChunkStallTimeout          = 10 * time.Second
+	defaultChunkSlowAfter             = 5 * time.Second
+	defaultChunkMinBytesPerSec  int64 = 256 << 10 // 256 KiB/s floor before retrying on a fresh connection
+	maxChunkAttempts                  = 4
+)
+
+func (a *Audio) rangeMinBytes() int64 {
+	if a.multiRangeMinBytes > 0 {
+		return a.multiRangeMinBytes
+	}
+	return defaultMultiRangeMinBytes
+}
+
+func (a *Audio) rangeChunkBytes() int64 {
+	if a.multiRangeChunkBytes > 0 {
+		return a.multiRangeChunkBytes
+	}
+	return defaultMultiRangeChunkBytes
+}
+
+func (a *Audio) rangeWorkers() int {
+	if a.multiRangeWorkers > 0 {
+		return a.multiRangeWorkers
+	}
+	return defaultMultiRangeWorkers
+}
+
+func (a *Audio) stallTimeout() time.Duration {
+	if a.chunkStallTimeout > 0 {
+		return a.chunkStallTimeout
+	}
+	return defaultChunkStallTimeout
+}
+
+func (a *Audio) slowAfter() time.Duration {
+	if a.chunkSlowAfter > 0 {
+		return a.chunkSlowAfter
+	}
+	return defaultChunkSlowAfter
+}
+
+func (a *Audio) minBytesPerSec() int64 {
+	if a.chunkMinBytesPerSec > 0 {
+		return a.chunkMinBytesPerSec
+	}
+	return defaultChunkMinBytesPerSec
+}
 
 type streamProxy struct {
 	baseURL string
@@ -225,7 +278,10 @@ func (a *Audio) downloadLive(ctx context.Context, ls *liveStream, limit int64) e
 		return err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ls.sourceURL, nil)
+	initCtx, initCancel := context.WithCancel(ctx)
+	defer initCancel()
+
+	req, err := http.NewRequestWithContext(initCtx, http.MethodGet, ls.sourceURL, nil)
 	if err != nil {
 		return fail(err)
 	}
@@ -263,33 +319,16 @@ func (a *Audio) downloadLive(ctx context.Context, ls *liveStream, limit int64) e
 	ls.cond.Broadcast()
 	ls.mu.Unlock()
 
-	buf := make([]byte, 64<<10)
+	acceptsRanges := strings.EqualFold(strings.TrimSpace(resp.Header.Get("Accept-Ranges")), "bytes")
 	var written int64
-	for {
-		n, rerr := resp.Body.Read(buf)
-		if n > 0 {
-			timer.Reset(idle)
-			if limit > 0 && written+int64(n) > limit {
-				_ = f.Close()
-				return fail(tooBig)
-			}
-			if _, werr := f.Write(buf[:n]); werr != nil {
-				_ = f.Close()
-				return fail(werr)
-			}
-			written += int64(n)
-			ls.mu.Lock()
-			ls.written = written
-			ls.cond.Broadcast()
-			ls.mu.Unlock()
-		}
-		if rerr != nil {
-			if errors.Is(rerr, io.EOF) {
-				break
-			}
-			_ = f.Close()
-			return fail(rerr)
-		}
+	if acceptsRanges && resp.ContentLength >= a.rangeMinBytes() && resp.ContentLength > a.rangeChunkBytes() {
+		written, err = a.downloadLiveMultiRange(ctx, initCancel, ls, f, resp.Body, resp.ContentLength, timer, idle)
+	} else {
+		written, err = downloadLiveSingle(ls, f, resp.Body, limit, tooBig, timer, idle)
+	}
+	if err != nil {
+		_ = f.Close()
+		return fail(err)
 	}
 	if cerr := f.Close(); cerr != nil {
 		return fail(cerr)
@@ -316,6 +355,452 @@ func (a *Audio) downloadLive(ctx context.Context, ls *liveStream, limit int64) e
 	ls.cond.Broadcast()
 	ls.mu.Unlock()
 	return commitErr
+}
+
+func downloadLiveSingle(ls *liveStream, f *os.File, body io.Reader, limit int64, tooBig error, timer *time.Timer, idle time.Duration) (int64, error) {
+	buf := make([]byte, 64<<10)
+	var written int64
+	for {
+		n, rerr := body.Read(buf)
+		if n > 0 {
+			timer.Reset(idle)
+			if limit > 0 && written+int64(n) > limit {
+				return written, tooBig
+			}
+			if _, werr := f.Write(buf[:n]); werr != nil {
+				return written, werr
+			}
+			written += int64(n)
+			ls.mu.Lock()
+			ls.written = written
+			ls.cond.Broadcast()
+			ls.mu.Unlock()
+		}
+		if rerr != nil {
+			if errors.Is(rerr, io.EOF) {
+				return written, nil
+			}
+			return written, rerr
+		}
+	}
+}
+
+var errChunkSlowOrStalled = errors.New("audio cache: chunk stalled or too slow")
+
+func cloneClient(base *http.Client) (*http.Client, func()) {
+	tr := base.Transport
+	if tr == nil {
+		tr = http.DefaultTransport
+	}
+	if ht, ok := tr.(*http.Transport); ok {
+		cloned := ht.Clone()
+		cp := *base
+		cp.Transport = cloned
+		return &cp, cloned.CloseIdleConnections
+	}
+	type cloner interface {
+		Clone() http.RoundTripper
+	}
+	if c, ok := tr.(cloner); ok {
+		cloned := c.Clone()
+		cp := *base
+		cp.Transport = cloned
+		cleanup := func() {
+			if ic, ok := cloned.(interface{ CloseIdleConnections() }); ok {
+				ic.CloseIdleConnections()
+			}
+		}
+		return &cp, cleanup
+	}
+	return base, func() {}
+}
+
+// downloadLiveMultiRange downloads a large Range-capable stream in parallel
+// fixed-size chunks while streaming chunk 0 immediately from the already-open
+// initial response. If any chunk stalls or falls below minBytesPerSec on a
+// throttled CDN connection, that chunk is canceled and retried on a fresh
+// TCP/TLS connection from its current byte offset.
+func (a *Audio) downloadLiveMultiRange(
+	parent context.Context,
+	initCancel context.CancelFunc,
+	ls *liveStream,
+	f *os.File,
+	initBody io.ReadCloser,
+	total int64,
+	idleTimer *time.Timer,
+	idle time.Duration,
+) (int64, error) {
+	chunkSize := a.rangeChunkBytes()
+	numChunks := int((total + chunkSize - 1) / chunkSize)
+	workers := a.rangeWorkers()
+	if workers > numChunks {
+		workers = numChunks
+	}
+	if workers < 1 {
+		workers = 1
+	}
+
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+
+	chunkBounds := func(idx int) (start, end, length int64) {
+		start = int64(idx) * chunkSize
+		end = start + chunkSize - 1
+		if end >= total {
+			end = total - 1
+		}
+		return start, end, end - start + 1
+	}
+
+	progress := make([]int64, numChunks)
+	frontier := 0
+	reportProgress := func(idx int, got int64) {
+		ls.mu.Lock()
+		idleTimer.Reset(idle)
+		if got > progress[idx] {
+			progress[idx] = got
+		}
+		for frontier < numChunks {
+			_, _, clen := chunkBounds(frontier)
+			if progress[frontier] < clen {
+				break
+			}
+			frontier++
+		}
+		var avail int64
+		if frontier == numChunks {
+			avail = total
+		} else {
+			avail = int64(frontier)*chunkSize + progress[frontier]
+		}
+		if avail > ls.written {
+			ls.written = avail
+			ls.cond.Broadcast()
+		}
+		ls.mu.Unlock()
+	}
+
+	var errOnce sync.Once
+	var firstErr error
+	recordErr := func(err error) {
+		if err == nil {
+			return
+		}
+		errOnce.Do(func() {
+			firstErr = err
+			cancel()
+		})
+	}
+
+	// Queue chunks 1..numChunks-1 for Range workers; worker 0 handles chunk 0
+	// first using initBody and then joins the queue for any remaining chunks.
+	jobs := make(chan int, max(0, numChunks-1))
+	for i := 1; i < numChunks; i++ {
+		jobs <- i
+	}
+	close(jobs)
+
+	var wg sync.WaitGroup
+	runWorker := func(handleChunk0 bool) {
+		defer wg.Done()
+		if handleChunk0 {
+			if err := a.downloadChunk0(ctx, initCancel, ls, f, initBody, chunkBounds, reportProgress); err != nil {
+				recordErr(err)
+				return
+			}
+		}
+		for idx := range jobs {
+			if ctx.Err() != nil {
+				return
+			}
+			start, end, _ := chunkBounds(idx)
+			if err := a.downloadRangeChunk(ctx, ls, f, idx, start, end, 0, false, reportProgress); err != nil {
+				recordErr(err)
+				return
+			}
+		}
+	}
+
+	wg.Add(workers)
+	go runWorker(true)
+	for i := 1; i < workers; i++ {
+		go runWorker(false)
+	}
+	wg.Wait()
+
+	if firstErr != nil {
+		return ls.written, firstErr
+	}
+	if ctx.Err() != nil {
+		return ls.written, ctx.Err()
+	}
+	ls.mu.Lock()
+	written := ls.written
+	ls.mu.Unlock()
+	return written, nil
+}
+
+func (a *Audio) downloadChunk0(
+	ctx context.Context,
+	initCancel context.CancelFunc,
+	ls *liveStream,
+	f *os.File,
+	initBody io.ReadCloser,
+	chunkBounds func(int) (int64, int64, int64),
+	report func(int, int64),
+) error {
+	start, end, length := chunkBounds(0)
+	got, err := a.copyWithWatchdog(ctx, initCancel, initBody, f, start, length, true, func(n int64) {
+		report(0, n)
+	})
+	// Always stop the initial 200 GET stream once chunk 0 completes or fails so
+	// we do not keep downloading bytes that Range workers are already fetching.
+	initCancel()
+	_ = initBody.Close()
+	if err == nil && got == length {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	// Chunk 0 stalled, slowed down, or dropped early — resume the remaining
+	// bytes of chunk 0 via a fresh Range connection.
+	return a.downloadRangeChunk(ctx, ls, f, 0, start, end, got, true, report)
+}
+
+func (a *Audio) downloadRangeChunk(
+	ctx context.Context,
+	ls *liveStream,
+	f *os.File,
+	idx int,
+	chunkStart, chunkEnd, already int64,
+	forceFresh bool,
+	report func(int, int64),
+) error {
+	length := chunkEnd - chunkStart + 1
+	got := already
+	var lastErr error
+	for attempt := 0; attempt < maxChunkAttempts && got < length; attempt++ {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		client := ls.client
+		cleanup := func() {}
+		if forceFresh || attempt > 0 {
+			client, cleanup = cloneClient(ls.client)
+		}
+		// Never cancel the final attempt for low throughput so genuinely slow
+		// networks still finish playback reliably.
+		enforceSpeed := attempt < maxChunkAttempts-1
+		n, err := a.fetchRangeSegment(ctx, client, ls, f, chunkStart+got, chunkEnd, enforceSpeed, func(segBytes int64) {
+			report(idx, got+segBytes)
+		})
+		cleanup()
+		got += n
+		if err == nil && got == length {
+			return nil
+		}
+		lastErr = err
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		// Non-retryable range mismatch (e.g., server returned 200 instead of 206).
+		if errors.Is(err, errRangeUnsupported) {
+			return err
+		}
+		forceFresh = true
+	}
+	if got == length {
+		return nil
+	}
+	if lastErr != nil {
+		return lastErr
+	}
+	return fmt.Errorf("audio cache: chunk %d incomplete (%d of %d bytes)", idx, got, length)
+}
+
+var errRangeUnsupported = errors.New("audio cache: upstream ignored range request")
+
+func (a *Audio) fetchRangeSegment(
+	ctx context.Context,
+	client *http.Client,
+	ls *liveStream,
+	f *os.File,
+	segStart, segEnd int64,
+	enforceSpeed bool,
+	onBytes func(int64),
+) (int64, error) {
+	reqCtx, reqCancel := context.WithCancel(ctx)
+	defer reqCancel()
+
+	// Guard response headers with stallTimeout as well when retries remain.
+	var hdrTimer *time.Timer
+	if enforceSpeed {
+		hdrTimer = time.AfterFunc(a.stallTimeout(), reqCancel)
+	}
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, ls.sourceURL, nil)
+	if err != nil {
+		if hdrTimer != nil {
+			hdrTimer.Stop()
+		}
+		return 0, err
+	}
+	for k, v := range ls.headers {
+		req.Header.Set(k, v)
+	}
+	req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", segStart, segEnd))
+
+	resp, err := client.Do(req)
+	if hdrTimer != nil {
+		hdrTimer.Stop()
+	}
+	if err != nil {
+		if reqCtx.Err() != nil && ctx.Err() == nil {
+			return 0, errChunkSlowOrStalled
+		}
+		return 0, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusOK {
+		return 0, errRangeUnsupported
+	}
+	if resp.StatusCode != http.StatusPartialContent {
+		return 0, fmt.Errorf("audio cache: range HTTP %d", resp.StatusCode)
+	}
+	if !contentRangeStartsAt(resp.Header.Get("Content-Range"), segStart) {
+		return 0, errRangeUnsupported
+	}
+
+	want := segEnd - segStart + 1
+	return a.copyWithWatchdog(ctx, reqCancel, resp.Body, f, segStart, want, enforceSpeed, onBytes)
+}
+
+func contentRangeStartsAt(hdr string, wantStart int64) bool {
+	if hdr == "" {
+		return true
+	}
+	rest, ok := strings.CutPrefix(strings.TrimSpace(hdr), "bytes ")
+	if !ok {
+		return false
+	}
+	rng, _, ok := strings.Cut(rest, "/")
+	if !ok {
+		return false
+	}
+	lo, _, ok := strings.Cut(strings.TrimSpace(rng), "-")
+	if !ok {
+		return false
+	}
+	gotStart, err := strconv.ParseInt(strings.TrimSpace(lo), 10, 64)
+	return err == nil && gotStart == wantStart
+}
+
+// copyWithWatchdog reads up to want bytes from body and writes them into f
+// starting at fileOffset via WriteAt. When enforceSpeed is true, it cancels
+// reqCancel if the stream stalls for stallTimeout or sustains less than
+// minBytesPerSec past slowAfter.
+func (a *Audio) copyWithWatchdog(
+	parent context.Context,
+	reqCancel context.CancelFunc,
+	body io.Reader,
+	f *os.File,
+	fileOffset, want int64,
+	enforceSpeed bool,
+	onBytes func(int64),
+) (int64, error) {
+	var totalBytes atomic.Int64
+	var lastReadNano atomic.Int64
+	startTime := time.Now()
+	lastReadNano.Store(startTime.UnixNano())
+	var triggered atomic.Bool
+
+	var stopWatch chan struct{}
+	var watchWG sync.WaitGroup
+	if enforceSpeed {
+		stopWatch = make(chan struct{})
+		stall := a.stallTimeout()
+		slowAfter := a.slowAfter()
+		minRate := a.minBytesPerSec()
+		tick := min(stall, slowAfter) / 4
+		if tick < 20*time.Millisecond {
+			tick = 20 * time.Millisecond
+		}
+		if tick > 500*time.Millisecond {
+			tick = 500 * time.Millisecond
+		}
+		watchWG.Add(1)
+		go func() {
+			defer watchWG.Done()
+			t := time.NewTicker(tick)
+			defer t.Stop()
+			for {
+				select {
+				case <-stopWatch:
+					return
+				case <-parent.Done():
+					return
+				case now := <-t.C:
+					last := time.Unix(0, lastReadNano.Load())
+					if now.Sub(last) >= stall {
+						triggered.Store(true)
+						reqCancel()
+						return
+					}
+					elapsed := now.Sub(startTime)
+					if elapsed >= slowAfter {
+						got := totalBytes.Load()
+						if got < want && float64(got)/elapsed.Seconds() < float64(minRate) {
+							triggered.Store(true)
+							reqCancel()
+							return
+						}
+					}
+				}
+			}
+		}()
+	}
+	defer func() {
+		if stopWatch != nil {
+			close(stopWatch)
+			watchWG.Wait()
+		}
+	}()
+
+	buf := make([]byte, 64<<10)
+	var written int64
+	for written < want {
+		toRead := len(buf)
+		if rem := want - written; rem < int64(toRead) {
+			toRead = int(rem)
+		}
+		n, rerr := body.Read(buf[:toRead])
+		if n > 0 {
+			lastReadNano.Store(time.Now().UnixNano())
+			if _, werr := f.WriteAt(buf[:n], fileOffset+written); werr != nil {
+				return written, werr
+			}
+			written += int64(n)
+			totalBytes.Store(written)
+			if onBytes != nil {
+				onBytes(written)
+			}
+		}
+		if rerr != nil {
+			if errors.Is(rerr, io.EOF) {
+				if written == want {
+					return written, nil
+				}
+				return written, io.ErrUnexpectedEOF
+			}
+			if triggered.Load() && parent.Err() == nil {
+				return written, errChunkSlowOrStalled
+			}
+			return written, rerr
+		}
+	}
+	return written, nil
 }
 
 func (a *Audio) commitLive(ls *liveStream) error {

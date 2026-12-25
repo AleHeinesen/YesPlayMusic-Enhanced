@@ -59,6 +59,24 @@ func ValidQualityID(id string) bool {
 	return true
 }
 
+// IsProcessedQuality reports whether id refers to a platform-processed,
+// AI-upscaled, spatial/surround, or remastered audio tier above original
+// Hi-Res (such as NetEase jyeffect/sky/jymaster, QQ master/atmos, or Kugou
+// viper/magic/dsd).
+func IsProcessedQuality(id string) bool {
+	low := strings.ToLower(strings.TrimSpace(id))
+	switch low {
+	case "jyeffect", "sky", "jymaster", "master", "srmaster", "super_master",
+		"atmos", "atmos2", "atmos_plus", "dolby", "spatial", "dsd", "magic":
+		return true
+	}
+	return strings.HasPrefix(low, "viper") ||
+		strings.HasPrefix(low, "dolby") ||
+		strings.HasPrefix(low, "spatial") ||
+		strings.HasPrefix(low, "magic") ||
+		strings.HasPrefix(low, "dsd")
+}
+
 // SettingOption is one choice of a select setting.
 type SettingOption struct {
 	Value, Label string
