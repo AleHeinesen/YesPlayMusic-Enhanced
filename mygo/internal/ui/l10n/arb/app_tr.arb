@@ -670,5 +670,8 @@
   "updaterDirty": "Commit edilmemiş yerel değişiklikler var; güncelleme atlandı",
   "pluginGitUpdatedToast": "{name} upstream üzerinden güncellendi (+{count} commit) ve yeniden yüklendi",
   "pluginGitConflictToast": "{name} otomatik güncelleme başarısız: upstream ile çakışma",
-  "pluginGitDirtyToast": "{name} içinde commit edilmemiş değişiklikler var; atlandı"
+  "pluginGitDirtyToast": "{name} içinde commit edilmemiş değişiklikler var; atlandı",
+  "actionExpand": "Genişlet",
+  "albumIntro": "Albüm Hakkında",
+  "artistIntro": "Sanatçı Hakkında"
 }

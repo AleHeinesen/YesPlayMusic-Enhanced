@@ -670,5 +670,8 @@
   "updaterDirty": "未コミットの変更があるため自動更新をスキップしました",
   "pluginGitUpdatedToast": "{name} をアップストリームから自動更新（+{count} コミット）し再読み込みしました",
   "pluginGitConflictToast": "{name} の自動更新に失敗：アップストリームと競合したため中止しました",
-  "pluginGitDirtyToast": "{name} に未コミットの変更があるため自動更新をスキップしました"
+  "pluginGitDirtyToast": "{name} に未コミットの変更があるため自動更新をスキップしました",
+  "actionExpand": "展開",
+  "albumIntro": "アルバム紹介",
+  "artistIntro": "アーティスト紹介"
 }

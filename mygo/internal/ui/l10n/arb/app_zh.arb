@@ -2198,5 +2198,17 @@
         "type": "String"
       }
     }
+  },
+  "actionExpand": "展开",
+  "@actionExpand": {
+    "description": "Button label to expand truncated description text"
+  },
+  "albumIntro": "专辑介绍",
+  "@albumIntro": {
+    "description": "Section heading for an album description on the album page"
+  },
+  "artistIntro": "歌手介绍",
+  "@artistIntro": {
+    "description": "Section heading for an artist biography on the artist page"
   }
 }

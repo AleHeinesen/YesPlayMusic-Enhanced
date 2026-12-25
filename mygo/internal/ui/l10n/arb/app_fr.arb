@@ -670,5 +670,8 @@
   "updaterDirty": "Modifications locales non validées ; mise à jour ignorée",
   "pluginGitUpdatedToast": "{name} mis à jour depuis upstream (+{count} commits) et rechargé",
   "pluginGitConflictToast": "{name} : échec de mise à jour (conflits avec upstream)",
-  "pluginGitDirtyToast": "{name} a des modifications locales non validées ; ignoré"
+  "pluginGitDirtyToast": "{name} a des modifications locales non validées ; ignoré",
+  "actionExpand": "Déplier",
+  "albumIntro": "À propos de l’album",
+  "artistIntro": "À propos de l’artiste"
 }

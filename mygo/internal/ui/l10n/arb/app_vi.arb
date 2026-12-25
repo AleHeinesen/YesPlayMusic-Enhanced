@@ -670,5 +670,8 @@
   "updaterDirty": "Có thay đổi cục bộ chưa commit; đã bỏ qua cập nhật",
   "pluginGitUpdatedToast": "{name} đã cập nhật từ upstream (+{count} commit) và tải lại",
   "pluginGitConflictToast": "{name} tự động cập nhật thất bại: xung đột với upstream",
-  "pluginGitDirtyToast": "{name} có thay đổi chưa commit; đã bỏ qua"
+  "pluginGitDirtyToast": "{name} có thay đổi chưa commit; đã bỏ qua",
+  "actionExpand": "Mở rộng",
+  "albumIntro": "Giới thiệu album",
+  "artistIntro": "Giới thiệu nghệ sĩ"
 }

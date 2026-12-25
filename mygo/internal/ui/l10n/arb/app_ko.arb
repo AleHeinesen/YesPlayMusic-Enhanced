@@ -670,5 +670,8 @@
   "updaterDirty": "커밋되지 않은 로컬 변경 사항이 있어 건너뛰었습니다",
   "pluginGitUpdatedToast": "{name} 업스트림에서 자동 업데이트 (+{count}개 커밋) 및 다시 로드됨",
   "pluginGitConflictToast": "{name} 자동 업데이트 실패: 업스트림과 충돌하여 취소됨",
-  "pluginGitDirtyToast": "{name}에 커밋되지 않은 변경 사항이 있어 건너뛰었습니다"
+  "pluginGitDirtyToast": "{name}에 커밋되지 않은 변경 사항이 있어 건너뛰었습니다",
+  "actionExpand": "펼치기",
+  "albumIntro": "앨범 소개",
+  "artistIntro": "아티스트 소개"
 }

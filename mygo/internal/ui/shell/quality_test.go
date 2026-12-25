@@ -976,7 +976,20 @@ func TestNowPlayingShowsAlbumLinkTrackStatsAndDelegatedComments(t *testing.T) {
 	}
 	if err := os.WriteFile(filepath.Join(kgDir, "index.js"), []byte(`
 export function stream() { return { url: "https://kg.test/1.mp3", type: "mp3" }; }
-export function album({ id }) { return { album: { id, name: "叶惠美" }, tracks: [] }; }
+export function album({ id }) { return { album: { id, name: "叶惠美", artists: [{ id: "kg_jay", name: "周杰伦" }], description: "酷狗专辑简介" }, tracks: [] }; }
+export function search({ query, kind }) {
+  if (kind === "albums") {
+    return { albums: [{ id: "kg_al_18905", name: "叶惠美", artists: [{ name: "周杰伦" }], released: "2003-07-31" }] };
+  }
+  return { tracks: [] };
+}
+export function albumComments({ id }) {
+  return {
+    total: 88,
+    more: false,
+    comments: [{ id: "kg_ac1", user: { name: "酷狗专辑乐迷" }, text: "这是酷狗平台的专辑评论", likes: 66, time: 1700000000000 }]
+  };
+}
 export function comments({ id }) {
   return {
     total: 520,
@@ -999,7 +1012,25 @@ export function comments({ id }) {
 	}
 	if err := os.WriteFile(filepath.Join(neDir, "index.js"), []byte(`
 export function stream() { return { url: "https://ne.test/186016.mp3", type: "mp3" }; }
-export function album({ id }) { return { album: { id, name: "叶惠美" }, tracks: [] }; }
+export function album({ id }) {
+  return {
+    album: {
+      id,
+      name: "叶惠美",
+      artists: [{ id: "6452", name: "周杰伦" }],
+      released: "2003-07-31",
+      description: "2003年发行的经典专辑介绍"
+    },
+    tracks: []
+  };
+}
+export function artist({ id }) {
+  return {
+    artist: { id, name: "周杰伦", description: "周杰伦，华语流行乐男歌手与音乐人。" },
+    tracks: [],
+    albums: []
+  };
+}
 export function comments({ id, sort }) {
   if (sort === "recommend") {
     return {
@@ -1137,20 +1168,34 @@ export function trackStats({ id }) {
 		return !w.app.Navigation.NowPlaying().Peek() && r.Page == navigation.Album && r.ID == "18905" && r.Source == "netease"
 	})
 
-	// On the Album page, switch to the Album Comments tab and verify comments, pagination, and floor replies!
-	w.until(func() bool { return w.HasText("曲目") && w.HasText("评论") })
+	// On the Album page, verify album intro appears, then switch to Album Comments and verify
+	// comments, pagination, floor replies, and multi-platform switching to Kugou!
+	w.until(func() bool {
+		return w.HasText("曲目") && w.HasText("评论") && w.HasText("专辑介绍") && w.HasText("2003年发行的经典专辑介绍")
+	})
 	if err := w.Click("评论"); err != nil {
 		t.Fatalf("click album comments tab: %v", err)
 	}
 	w.step(400 * time.Millisecond)
 	w.until(func() bool {
-		return w.HasText("经典专辑评论") && w.HasText("专辑第二页热评") && w.HasText("展开 15 条回复")
+		return w.HasText("经典专辑评论") && w.HasText("专辑第二页热评") && w.HasText("展开 15 条回复") &&
+			w.HasText("网易云音乐") && w.HasText("酷狗音乐 Lite")
 	})
 	if err := w.Click("展开 15 条回复"); err != nil {
 		t.Fatalf("click expand album replies: %v", err)
 	}
 	w.until(func() bool {
 		return w.HasText("专辑一级回复") && w.HasText("专辑二级回复") && w.HasText("▸ @专辑回复甲")
+	})
+	if err := w.Click("酷狗音乐 Lite"); err != nil {
+		t.Fatalf("switch album comments to Kugou: %v", err)
+	}
+	w.until(func() bool { return w.HasText("这是酷狗平台的专辑评论") })
+
+	// Navigate to Artist page and verify Artist bio is shown for the current platform.
+	w.app.Navigation.Go(navigation.Route{Page: navigation.Artist, ID: "6452", Source: "netease"})
+	w.until(func() bool {
+		return w.HasText("歌手介绍") && w.HasText("周杰伦，华语流行乐男歌手与音乐人。")
 	})
 }
 

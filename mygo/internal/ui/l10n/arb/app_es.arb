@@ -670,5 +670,8 @@
   "updaterDirty": "Cambios locales sin confirmar; actualización omitida",
   "pluginGitUpdatedToast": "{name} actualizado desde upstream (+{count} commits) y recargado",
   "pluginGitConflictToast": "{name}: error al actualizar por conflictos con upstream",
-  "pluginGitDirtyToast": "{name} tiene cambios locales sin confirmar; omitido"
+  "pluginGitDirtyToast": "{name} tiene cambios locales sin confirmar; omitido",
+  "actionExpand": "Expandir",
+  "albumIntro": "Acerca del álbum",
+  "artistIntro": "Acerca del artista"
 }

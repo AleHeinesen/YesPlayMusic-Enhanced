@@ -670,5 +670,8 @@
   "updaterDirty": "Niet-gecommitte lokale wijzigingen; update overgeslagen",
   "pluginGitUpdatedToast": "{name} bijgewerkt vanaf upstream (+{count} commits) en herladen",
   "pluginGitConflictToast": "{name}: automatische update mislukt door conflicten met upstream",
-  "pluginGitDirtyToast": "{name} heeft niet-gecommitte wijzigingen; overgeslagen"
+  "pluginGitDirtyToast": "{name} heeft niet-gecommitte wijzigingen; overgeslagen",
+  "actionExpand": "Uitvouwen",
+  "albumIntro": "Over het album",
+  "artistIntro": "Over de artiest"
 }

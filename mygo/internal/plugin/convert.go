@@ -150,7 +150,8 @@ func (s *Source) album(j obj) *model.Album {
 		Source: s.ID(), ID: str(j["id"]), Name: str(j["name"]), Cover: cover, Images: images,
 		Artists: artistRefs(j["artists"]), Released: str(j["released"]), Saved: j["saved"] == true,
 		Kind: str(j["kind"]), Count: intOf(j["trackCount"]), Copyright: str(j["copyright"]),
-		Added: timeOf(j["added"]), ContentRating: model.ParseContentRating(str(j["contentRating"])),
+		Description: strings.TrimSpace(str(j["description"])),
+		Added:       timeOf(j["added"]), ContentRating: model.ParseContentRating(str(j["contentRating"])),
 	}
 	a.Year = YearOf(a.Released)
 	if len(a.Artists) > 0 {
@@ -170,7 +171,7 @@ func (s *Source) albums(v any) []*model.Album {
 func (s *Source) artist(j obj) *model.Artist {
 	cover, images := imageOf(j)
 	return &model.Artist{Source: s.ID(), ID: str(j["id"]), Name: str(j["name"]), Cover: cover,
-		Images: images, Following: j["following"] == true}
+		Images: images, Following: j["following"] == true, Description: strings.TrimSpace(str(j["description"]))}
 }
 
 func (s *Source) artists(v any) []*model.Artist {

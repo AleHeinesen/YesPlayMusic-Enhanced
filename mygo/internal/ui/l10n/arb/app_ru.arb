@@ -670,5 +670,8 @@
   "updaterDirty": "Есть незафиксированные локальные изменения; обновление пропущено",
   "pluginGitUpdatedToast": "{name} обновлено из upstream (+{count} коммитов) и перезагружено",
   "pluginGitConflictToast": "{name}: ошибка автообновления из-за конфликтов с upstream",
-  "pluginGitDirtyToast": "{name} имеет незафиксированные изменения; пропущено"
+  "pluginGitDirtyToast": "{name} имеет незафиксированные изменения; пропущено",
+  "actionExpand": "Развернуть",
+  "albumIntro": "Об альбоме",
+  "artistIntro": "Об исполнителе"
 }
