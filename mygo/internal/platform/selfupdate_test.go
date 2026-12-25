@@ -51,12 +51,45 @@ func TestFetchLatestReleaseFromAndExtractZip(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	info, found, err := fetchLatestReleaseFrom(context.Background(), srv.URL, "3.2.0", "windows", "amd64")
+	info, found, err := fetchLatestReleaseFrom(context.Background(), srv.URL, "", "3.2.0", "windows", "amd64")
 	if err != nil || !found {
 		t.Fatalf("fetchLatestReleaseFrom: found=%v err=%v", found, err)
 	}
 	if info.Version != "3.2.1" || info.AssetURL != "https://dl/win.zip" {
 		t.Fatalf("unexpected info: %+v", info)
+	}
+
+	// When api.github.com returns 403 rate limit, fall back to github.com 302 redirect.
+	rateLimited := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer rateLimited.Close()
+	var webSrv *httptest.Server
+	webSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/AleHeinesen/YesPlayMusic/releases/latest":
+			w.Header().Set("Location", webSrv.URL+"/AleHeinesen/YesPlayMusic/releases/tag/v3.2.5")
+			w.WriteHeader(http.StatusFound)
+		case "/AleHeinesen/Empty/releases/latest":
+			w.Header().Set("Location", webSrv.URL+"/AleHeinesen/Empty/releases")
+			w.WriteHeader(http.StatusFound)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer webSrv.Close()
+
+	fb, found, err := fetchLatestReleaseFrom(context.Background(), rateLimited.URL, webSrv.URL+"/AleHeinesen/YesPlayMusic/releases/latest", "3.2.0", "darwin", "arm64")
+	if err != nil || !found {
+		t.Fatalf("302 fallback: found=%v err=%v", found, err)
+	}
+	wantDL := webSrv.URL + "/AleHeinesen/YesPlayMusic/releases/download/v3.2.5/YesPlayMusic-3.2.5-macos.zip"
+	if fb.Version != "3.2.5" || fb.AssetURL != wantDL {
+		t.Fatalf("302 fallback got %+v, want version=3.2.5 asset=%q", fb, wantDL)
+	}
+	_, foundEmpty, err := fetchLatestReleaseFrom(context.Background(), rateLimited.URL, webSrv.URL+"/AleHeinesen/Empty/releases/latest", "3.2.0", "darwin", "arm64")
+	if err != nil || foundEmpty {
+		t.Fatalf("empty repo 302 fallback: found=%v err=%v, want false/nil", foundEmpty, err)
 	}
 
 	// Verify zip extraction and Windows portable swap logic.

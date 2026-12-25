@@ -232,6 +232,10 @@ type Installer struct {
 	Client     *http.Client
 	// GitHubAPI is GitHub's API address; tests point it elsewhere.
 	GitHubAPI string
+	// GitHubWeb is GitHub's web origin used as a rate-limit fallback when
+	// api.github.com returns HTTP 403. Defaults to https://github.com when
+	// GitHubAPI is empty; disabled when GitHubAPI is overridden unless set.
+	GitHubWeb string
 }
 
 func (in *Installer) api() string {
@@ -239,6 +243,16 @@ func (in *Installer) api() string {
 		return strings.TrimSuffix(in.GitHubAPI, "/")
 	}
 	return "https://api.github.com"
+}
+
+func (in *Installer) web() string {
+	if in.GitHubWeb != "" {
+		return strings.TrimSuffix(in.GitHubWeb, "/")
+	}
+	if in.GitHubAPI == "" {
+		return "https://github.com"
+	}
+	return ""
 }
 
 func (in *Installer) client() *http.Client {
@@ -442,21 +456,87 @@ func (in *Installer) Install(p *Package, replace string) (string, error) {
 }
 
 // LatestGitHubVersion is the tag of a repository's latest release without a
-// leading v, or "" without one.
+// leading v, or "" without one. Falls back to github.com's /releases/latest
+// 302 redirect when api.github.com returns HTTP 403 rate limit.
 func (in *Installer) LatestGitHubVersion(g *GitHubRef) (string, error) {
 	j, err := in.json(in.api()+"/repos/"+g.Slug()+"/releases/latest", true)
 	if err != nil {
+		if isRateLimited(err) && in.web() != "" {
+			tag, werr := in.latestTagViaWeb(g)
+			if werr == nil {
+				return strings.TrimPrefix(tag, "v"), nil
+			}
+		}
 		return "", wrapInstall(err)
 	}
 	return strings.TrimPrefix(str(j["tag_name"]), "v"), nil
+}
+
+func isRateLimited(err error) bool {
+	var ie *InstallError
+	return errors.As(err, &ie) && ie.Kind == InstallRateLimited
+}
+
+// latestTagViaWeb resolves the latest release tag of g via github.com's
+// /releases/latest 302 redirect, bypassing api.github.com's 60/hour IP quota.
+func (in *Installer) latestTagViaWeb(g *GitHubRef) (string, error) {
+	web := in.web()
+	if web == "" {
+		return "", &InstallError{Kind: InstallRateLimited}
+	}
+	endpoint := web + "/" + g.Slug() + "/releases/latest"
+	req, err := http.NewRequest(http.MethodHead, endpoint, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", "YesPlayMusic/"+in.AppVersion)
+	base := in.client()
+	noRedir := *base
+	noRedir.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	res, err := noRedir.Do(req)
+	if err != nil {
+		return "", &InstallError{Kind: InstallNetwork, Detail: err.Error()}
+	}
+	defer res.Body.Close()
+	if res.StatusCode == http.StatusNotFound {
+		return "", &InstallError{Kind: InstallRepoNotFound, Detail: g.Slug()}
+	}
+	if res.StatusCode < 300 || res.StatusCode >= 400 {
+		return "", &InstallError{Kind: InstallHTTP, Status: res.StatusCode}
+	}
+	loc := strings.TrimSpace(res.Header.Get("Location"))
+	if loc == "" {
+		return "", nil
+	}
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return "", err
+	}
+	target, err := u.Parse(loc)
+	if err != nil {
+		return "", err
+	}
+	const marker = "/releases/tag/"
+	idx := strings.Index(target.Path, marker)
+	if idx < 0 {
+		// Redirected to /releases: repository exists but has no release yet.
+		return "", nil
+	}
+	return strings.Trim(target.Path[idx+len(marker):], "/"), nil
 }
 
 func (in *Installer) fromGitHub(g *GitHubRef, stage string) (*Package, error) {
 	api := in.api() + "/repos/" + g.Slug()
 	var zipURL, tag string
 	var published time.Time
+	var fallbackURLs []string
 	if g.Ref != "" {
 		zipURL = api + "/zipball/" + url.PathEscape(g.Ref)
+		if w := in.web(); w != "" {
+			fallbackURLs = []string{w + "/" + g.Slug() + "/archive/" + url.PathEscape(g.Ref) + ".zip"}
+		}
 	} else {
 		rel := api + "/releases/latest"
 		if g.Tag != "" {
@@ -464,19 +544,56 @@ func (in *Installer) fromGitHub(g *GitHubRef, stage string) (*Package, error) {
 		}
 		j, err := in.json(rel, g.Tag == "")
 		if err != nil {
-			return nil, err
-		}
-		if j == nil {
+			if isRateLimited(err) && in.web() != "" {
+				w := in.web()
+				resolvedTag := g.Tag
+				if resolvedTag == "" {
+					var werr error
+					resolvedTag, werr = in.latestTagViaWeb(g)
+					if werr != nil {
+						return nil, werr
+					}
+				}
+				if resolvedTag != "" {
+					tag = resolvedTag
+					zipURL = w + "/" + g.Slug() + "/archive/refs/tags/" + url.PathEscape(resolvedTag) + ".zip"
+				} else {
+					zipURL = w + "/" + g.Slug() + "/archive/refs/heads/main.zip"
+					fallbackURLs = []string{
+						w + "/" + g.Slug() + "/archive/refs/heads/master.zip",
+						w + "/" + g.Slug() + "/archive/refs/heads/dev.zip",
+					}
+				}
+			} else {
+				return nil, err
+			}
+		} else if j == nil {
 			// Never released: the default branch, once the repository is
 			// known to be there.
 			repo, err := in.json(api, true)
 			if err != nil {
-				return nil, err
-			}
-			if repo == nil {
+				if isRateLimited(err) && in.web() != "" {
+					w := in.web()
+					zipURL = w + "/" + g.Slug() + "/archive/refs/heads/main.zip"
+					fallbackURLs = []string{
+						w + "/" + g.Slug() + "/archive/refs/heads/master.zip",
+						w + "/" + g.Slug() + "/archive/refs/heads/dev.zip",
+					}
+				} else {
+					return nil, err
+				}
+			} else if repo == nil {
 				return nil, &InstallError{Kind: InstallRepoNotFound, Detail: g.Slug()}
+			} else {
+				zipURL = api + "/zipball"
+				if w := in.web(); w != "" {
+					fallbackURLs = []string{
+						w + "/" + g.Slug() + "/archive/refs/heads/main.zip",
+						w + "/" + g.Slug() + "/archive/refs/heads/master.zip",
+						w + "/" + g.Slug() + "/archive/refs/heads/dev.zip",
+					}
+				}
 			}
-			zipURL = api + "/zipball"
 		} else {
 			tag = str(j["tag_name"])
 			published, _ = time.Parse(time.RFC3339, str(j["published_at"]))
@@ -487,9 +604,18 @@ func (in *Installer) fromGitHub(g *GitHubRef, stage string) (*Package, error) {
 					break
 				}
 			}
+			if w := in.web(); w != "" && tag != "" {
+				fallbackURLs = []string{w + "/" + g.Slug() + "/archive/refs/tags/" + url.PathEscape(tag) + ".zip"}
+			}
 		}
 	}
 	b, err := in.get(zipURL)
+	for _, fb := range fallbackURLs {
+		if err == nil {
+			break
+		}
+		b, err = in.get(fb)
+	}
 	if err != nil {
 		return nil, err
 	}
