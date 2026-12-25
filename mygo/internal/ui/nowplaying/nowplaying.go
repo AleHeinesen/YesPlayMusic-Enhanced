@@ -138,9 +138,11 @@ func (n *Page) page(up *ui.Animated, closing func() bool) {
 		writing := func() bool { return n.drafting.Get() != nil }
 		ui.Box().IgnoreInput(writing).AccessHidden(writing).Style(s.Size(s.Fill)).Children(func() {
 			n.deck()
+			winSize := ui.Current().Size()
 			ui.Box().DragWindow().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Height(titleRoom))
 			ui.Box().PassThrough(true).Style(
-				s.Position(s.Absolute), s.Left(margin), s.Top(0), s.Bottom(barRoom), s.Width(leftWidth),
+				s.Position(s.Absolute), s.Left(margin), s.Top(0), s.Bottom(barRoom),
+				s.Width(func() float32 { return n.colWidth(winSize.Get().Width) }),
 			).Children(n.column)
 			n.tabs(ctl)
 			n.bar(ctl)

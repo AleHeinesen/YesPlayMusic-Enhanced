@@ -55,6 +55,7 @@ var (
 type lyricsView struct {
 	page     *Page
 	context  *ui.Context
+	width    func() float32
 	layout   ui.Reader[*layout]
 	place    ui.Reader[lyrics.Place]
 	height   ui.Reader[float32] // of the room for them
@@ -75,10 +76,18 @@ type window struct {
 
 func (n *Page) lyrics() {
 	c := ui.Current()
-	v := &lyricsView{page: n, context: c, browsing: ui.NewSignal(false), browsed: ui.NewSignal[float32](0)}
+	winSize := c.Size()
+	v := &lyricsView{
+		page:     n,
+		context:  c,
+		width:    func() float32 { return max(n.colWidth(winSize.Get().Width)-(leftWidth-lyricsWidth), 400) },
+		browsing: ui.NewSignal(false),
+		browsed:  ui.NewSignal[float32](0),
+	}
 	v.layout = ui.NewMemo(func() *layout {
+		w := v.width()
 		heightIn := func(style s.Attr) func(string) float32 {
-			return func(text string) float32 { return c.ShapeText(text, style, lyricsWidth).Height }
+			return func(text string) float32 { return c.ShapeText(text, style, w).Height }
 		}
 		standard := n.Settings != nil && n.Settings.LyricFont() == settings.LyricFontStandard
 		lines := n.Lyrics.Lines().Get()
@@ -181,12 +190,12 @@ func (v *lyricsView) line(k lineKey) {
 			v.page.Playback.Seek(box.Start)
 		}
 	}).Style(
-		s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(lyricsWidth), s.Cursor(s.CursorPointer),
+		s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(v.width), s.Cursor(s.CursorPointer),
 		s.Height(func() float32 { return k.of.height(k.i, v.shown.Get().large) }),
 		ui.LiveOpacity(opacity),
 		ui.LivePose(func() s.Transform { return s.Transform{Y: y.Get()} }),
 	).Children(func() {
-		part := s.Of(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(lyricsWidth), s.Origin(0, 0))
+		part := s.Of(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(v.width), s.Origin(0, 0))
 		ui.Text(box.Text).IgnoreInput(true).Style(
 			part, wordsStyle(k.of.standard), ui.LivePose(func() s.Transform {
 				k := scale(wordsSmall)

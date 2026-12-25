@@ -43,8 +43,9 @@ func (n *Page) similar() {
 				return
 			}
 			place := ui.NewScrollState()
+			winSize := ui.Current().Size()
 			list2 := ui.ScrollView().TrackScroll(place).Scrollbars(false)
-			list2.Style(s.Grow(1), s.MinHeight(0), s.Width(leftWidth), s.MarginLeft(-queueInset), s.PaddingBottom(margin)).Children(func() {
+			list2.Style(s.Grow(1), s.MinHeight(0), s.Width(func() float32 { return n.colWidth(winSize.Get().Width) }), s.MarginLeft(-queueInset), s.PaddingBottom(margin)).Children(func() {
 				for i, song := range list {
 					row := ui.Box()
 					row.Children(func() { n.songRow(song, func() { n.Playback.PlayTrack(song) }) })
