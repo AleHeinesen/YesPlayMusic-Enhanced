@@ -153,7 +153,12 @@ func thumbName(path string) (string, error) {
 // Load returns the picture in the file at path scaled down so that its
 // shorter side is side pixels. A smaller one keeps its size.
 func (t *Thumbs) Load(path string, side int) (image.Image, error) {
-	return t.get(model.ImageAt(path, side), size{side: side})
+	resolved := model.ImageAt(path, side)
+	img, err := t.get(resolved, size{side: side})
+	if err != nil && resolved != path && web(path) {
+		return t.get(path, size{side: side})
+	}
+	return img, err
 }
 
 // sampleSide is the side of the sample that is made of every picture decoded,
