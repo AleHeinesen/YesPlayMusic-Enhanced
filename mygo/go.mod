@@ -11,6 +11,7 @@ require (
 	go.senan.xyz/taglib v0.15.1
 	golang.org/x/image v0.46.0
 	golang.org/x/sys v0.50.0
+	golang.org/x/text v0.43.0
 	modernc.org/quickjs v0.28.0
 )
 
@@ -25,7 +26,6 @@ require (
 	github.com/tetratelabs/wazero v1.11.1-0.20260428013916-2bbd517b7633 // indirect
 	golang.org/x/crypto v0.57.0 // indirect
 	golang.org/x/net v0.59.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
 	modernc.org/libc v1.83.0 // indirect
 	modernc.org/libquickjs v0.16.0 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
