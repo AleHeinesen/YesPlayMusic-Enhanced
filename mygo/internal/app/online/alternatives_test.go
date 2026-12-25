@@ -13,7 +13,7 @@ import (
 
 func TestMatchTrackConfidence(t *testing.T) {
 	target := &model.Track{
-		Title:    "晴天 (Live)",
+		Title:    "晴天（正式版）",
 		Artists:  []model.ArtistRef{{Name: "周杰伦"}},
 		Duration: 269 * time.Second,
 	}
@@ -21,12 +21,18 @@ func TestMatchTrackConfidence(t *testing.T) {
 		{ID: "unavail", Title: "晴天", Artists: []model.ArtistRef{{Name: "周杰伦"}}, Duration: 269 * time.Second, Unavailable: true},
 		{ID: "wrong-dur", Title: "晴天", Artists: []model.ArtistRef{{Name: "周杰伦"}}, Duration: 280 * time.Second},
 		{ID: "wrong-artist", Title: "晴天", Artists: []model.ArtistRef{{Name: "翻唱歌手"}}, Duration: 269 * time.Second},
+		{ID: "inst-version", Title: "晴天 (伴奏)", Artists: []model.ArtistRef{{Name: "周杰伦"}}, Duration: 269 * time.Second},
+		{ID: "live-version", Title: "晴天 (Live)", Artists: []model.ArtistRef{{Name: "周杰伦"}}, Duration: 269 * time.Second},
 		{ID: "farther", Title: "晴天（正式版）", Artists: []model.ArtistRef{{Name: "周杰伦"}}, Duration: 271 * time.Second},
 		{ID: "closest", Title: "晴天", Artists: []model.ArtistRef{{Name: "周杰伦 / 合唱"}}, Duration: 270 * time.Second},
 	}
 	got := matchTrack(target, candidates)
-	if got == nil || got.ID != "closest" {
-		t.Fatalf("matchTrack = %+v, want closest", got)
+	if got == nil || got.ID != "farther" {
+		t.Fatalf("matchTrack = %+v, want farther (exact full-token + single-artist match)", got)
+	}
+	// Instrumental and Live versions must NOT match a normal studio track.
+	if bad := matchTrack(target, []*model.Track{candidates[3], candidates[4]}); bad != nil {
+		t.Fatalf("studio track unexpectedly matched inst/live: %+v", bad)
 	}
 
 	// Doujin/ACG track: vocalist ("玖閖アカネ") vs circle ("surreacheese"),
@@ -811,5 +817,64 @@ export function comments() { return { comments: [], total: 0, more: false }; }
 	aGot := <-aCh
 	if len(aGot) != 3 || aGot[0].Source != "kugou-lite" || aGot[1].Source != "multisource" || !aGot[1].Unsupported || aGot[2].Source != "netease" || aGot[2].AlbumID != "" {
 		t.Fatalf("AlbumCommentSources = %+v, want kugou-lite, multisource(unsupported), netease(unmatched)", aGot)
+	}
+}
+
+func TestTokenSetMatchingTracksAlbumsAndArtists(t *testing.T) {
+	// 1. Order-independent substantive tokens with feat + Inst in different orders/formats.
+	tA := &model.Track{
+		Title:    "Starlight (feat. Bob) [Inst.]",
+		Artists:  []model.ArtistRef{{Name: "Alice"}, {Name: "Bob"}},
+		Duration: 200 * time.Second,
+	}
+	tB := &model.Track{
+		ID:       "ne_inst",
+		Title:    "Starlight - Instrumental ft. Bob",
+		Artists:  []model.ArtistRef{{Name: "Bob"}, {Name: "Alice"}},
+		Duration: 201 * time.Second,
+	}
+	tVocal := &model.Track{
+		ID:       "ne_vocal",
+		Title:    "Starlight (feat. Bob)",
+		Artists:  []model.ArtistRef{{Name: "Alice"}, {Name: "Bob"}},
+		Duration: 200 * time.Second,
+	}
+	if got := matchTrack(tA, []*model.Track{tVocal, tB}); got == nil || got.ID != "ne_inst" {
+		t.Fatalf("reordered inst+feat match = %+v, want ne_inst (and never vocal)", got)
+	}
+
+	// 2. Traditional/Simplified folding + 6s duration tolerance when title+artist+album all match.
+	trad := &model.Track{
+		Title:    "無限の夢",
+		Artists:  []model.ArtistRef{{Name: "張學友"}},
+		Album:    model.AlbumRef{Name: "愛與夢"},
+		Duration: 240 * time.Second,
+	}
+	simp := &model.Track{
+		ID:       "ne_simp",
+		Title:    "无限の梦",
+		Artists:  []model.ArtistRef{{Name: "张学友"}},
+		Album:    model.AlbumRef{Name: "爱与梦"},
+		Duration: 246 * time.Second,
+	}
+	if got := matchTrack(trad, []*model.Track{simp}); got == nil || got.ID != "ne_simp" {
+		t.Fatalf("trad/simp + 6s 3-way match = %+v, want ne_simp", got)
+	}
+
+	// 3. Album token-set matching handles reordered/symbol differences while rejecting Vol.1 vs Vol.2.
+	albTarget := &model.Album{Name: "龙族：卡塞尔之门 OST Vol.1", Artists: []model.ArtistRef{{Name: "SaKy"}}}
+	albVol2 := &model.Album{ID: "v2", Name: "龙族：卡塞尔之门 OST Vol.2", Artists: []model.ArtistRef{{Name: "SaKy"}}}
+	albVol1 := &model.Album{ID: "v1", Name: "《龙族: 卡塞尔之门》Vol.1 OST", Artists: []model.ArtistRef{{Name: "SaKy"}}}
+	if got, tier := matchAlbumScored(albTarget, []*model.Album{albVol2, albVol1}); got == nil || got.ID != "v1" || tier != 3 {
+		t.Fatalf("album token-set match = (%+v, tier=%d), want v1 tier=3", got, tier)
+	}
+
+	// 4. Standalone artist matching allows reversed name order ("Oda Kazumasa" <-> "Kazumasa Oda")
+	// and rejects multi-artist collab groups ("初音ミク、星乃一歌、...").
+	if !matchSingleArtistName("Oda Kazumasa", "Kazumasa Oda") {
+		t.Fatal("expected reversed artist name order to match")
+	}
+	if matchSingleArtistName("星乃 一歌", "初音ミク、星乃一歌、花里みのり") {
+		t.Fatal("single artist must not match multi-artist collaboration group")
 	}
 }
