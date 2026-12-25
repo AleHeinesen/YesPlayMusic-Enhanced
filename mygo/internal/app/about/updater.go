@@ -16,6 +16,7 @@ type Status int
 const (
 	Unchecked Status = iota
 	Checking
+	Installing
 	NewVersion
 	UpToDate
 	Failed
@@ -33,7 +34,7 @@ type RebaseResult struct {
 }
 
 // ReleasesPage lists the releases, where an update downloads.
-const ReleasesPage = "https://github.com/qier222/YesPlayMusic/releases"
+const ReleasesPage = "https://github.com/AleHeinesen/YesPlayMusic/releases"
 
 // Updater checks for a newer release, by hand and once a day; on the main
 // thread.
@@ -42,6 +43,12 @@ type Updater struct {
 	Current string
 	// Latest asks for the latest release off the main thread.
 	Latest func() (version, page string, found bool, err error)
+	// LatestRelease optionally returns the latest release together with the
+	// matching downloadable package asset for this OS/architecture.
+	LatestRelease func() (version, page, assetName, assetURL string, found bool, err error)
+	// InstallRelease downloads and installs a release asset in place without
+	// requiring git or go.
+	InstallRelease func(version, assetName, assetURL string) error
 	// Post runs a function on the main thread.
 	Post func(func())
 	// Save keeps the automatic check's choice.
@@ -53,8 +60,8 @@ type Updater struct {
 	// AutoRebase, when set, replaces the GitHub release check with an automatic
 	// git fetch + rebase + rebuild against the configured upstream remote.
 	AutoRebase func() (RebaseResult, error)
-	// OnResult is called on the main thread after an AutoRebase check finishes
-	// so the shell can surface toast notifications on success or conflict.
+	// OnResult is called on the main thread after an AutoRebase or in-app
+	// release install check finishes so the shell can surface toast notices.
 	OnResult func(status Status, res RebaseResult, manual bool)
 	// Restart relaunches the rebuilt binary when the user clicks Restart Now.
 	Restart func()
@@ -65,6 +72,8 @@ type Updater struct {
 	status        Status
 	latest        string
 	page          string
+	assetName     string
+	assetURL      string
 	updatedCount  int
 	conflictFiles []string
 	timer         *time.Timer
@@ -165,6 +174,41 @@ func (u *Updater) SetAutoCheck(on bool) {
 	u.schedule()
 }
 
+// CanInstallRelease reports whether a newly found release can be installed in
+// place without leaving the app.
+func (u *Updater) CanInstallRelease() bool {
+	u.version.Get()
+	return u.InstallRelease != nil && u.assetURL != "" && u.latest != ""
+}
+
+// InstallNow downloads and installs the pending release asset in place.
+func (u *Updater) InstallNow() {
+	if u.checking || u.InstallRelease == nil || u.assetURL == "" || u.latest == "" {
+		return
+	}
+	v, name, dl := u.latest, u.assetName, u.assetURL
+	u.checking = true
+	u.status = Installing
+	u.changed()
+	go func() {
+		err := u.InstallRelease(v, name, dl)
+		u.Post(func() {
+			u.checking = false
+			if err != nil {
+				u.status = NewVersion
+				u.changed()
+				return
+			}
+			u.status = AutoUpdated
+			u.updatedCount = 0
+			u.changed()
+			if u.OnResult != nil {
+				u.OnResult(AutoUpdated, RebaseResult{Status: AutoUpdated, Version: v}, true)
+			}
+		})
+	}()
+}
+
 // Check asks for the latest release, or runs AutoRebase when configured; by
 // hand, it tells that it checks.
 func (u *Updater) Check(manual bool) {
@@ -204,7 +248,7 @@ func (u *Updater) Check(manual bool) {
 		u.Native.Check(manual)
 		return
 	}
-	if u.checking || u.Latest == nil {
+	if u.checking || (u.Latest == nil && u.LatestRelease == nil) {
 		return
 	}
 	u.checking = true
@@ -213,17 +257,54 @@ func (u *Updater) Check(manual bool) {
 	}
 	u.changed()
 	go func() {
-		v, page, found, err := u.Latest()
+		var (
+			v, page, assetName, assetURL string
+			found                        bool
+			err                          error
+		)
+		if u.LatestRelease != nil {
+			v, page, assetName, assetURL, found, err = u.LatestRelease()
+		} else {
+			v, page, found, err = u.Latest()
+		}
 		u.Post(func() {
-			u.checking = false
-			switch {
-			case err != nil:
+			if err != nil {
+				u.checking = false
 				u.status = Failed
-			case found && Compare(v, u.Current) > 0:
-				u.status, u.latest, u.page = NewVersion, v, page
-			default:
-				u.status, u.latest, u.page = UpToDate, "", ""
+				u.changed()
+				return
 			}
+			if !found || Compare(v, u.Current) <= 0 {
+				u.checking = false
+				u.status, u.latest, u.page, u.assetName, u.assetURL = UpToDate, "", "", "", ""
+				u.changed()
+				return
+			}
+			u.latest, u.page, u.assetName, u.assetURL = v, page, assetName, assetURL
+			if u.InstallRelease != nil && assetURL != "" && u.autoCheck {
+				u.status = Installing
+				u.changed()
+				go func() {
+					ierr := u.InstallRelease(v, assetName, assetURL)
+					u.Post(func() {
+						u.checking = false
+						if ierr != nil {
+							u.status = NewVersion
+							u.changed()
+							return
+						}
+						u.status = AutoUpdated
+						u.updatedCount = 0
+						u.changed()
+						if u.OnResult != nil {
+							u.OnResult(AutoUpdated, RebaseResult{Status: AutoUpdated, Version: v}, manual)
+						}
+					})
+				}()
+				return
+			}
+			u.checking = false
+			u.status = NewVersion
 			u.changed()
 		})
 	}()

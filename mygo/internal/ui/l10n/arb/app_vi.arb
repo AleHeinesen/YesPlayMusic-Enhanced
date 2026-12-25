@@ -687,5 +687,7 @@
   "coverSaveImage": "Lưu hình ảnh",
   "coverSaving": "Đang lưu…",
   "coverSaved": "Đã lưu hình ảnh",
-  "coverSaveFailed": "Không thể lưu hình ảnh"
+  "coverSaveFailed": "Không thể lưu hình ảnh",
+  "updaterInstalling": "Đang tải bản cập nhật…",
+  "updaterReleaseInstalled": "Đã cập nhật lên {version} — khởi động lại để áp dụng"
 }

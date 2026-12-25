@@ -326,3 +326,8 @@ func CoverSaveImage() string  { return t("coverSaveImage") }
 func CoverSaving() string     { return t("coverSaving") }
 func CoverSaved() string      { return t("coverSaved") }
 func CoverSaveFailed() string { return t("coverSaveFailed") }
+
+func UpdaterInstalling() string { return t("updaterInstalling") }
+func UpdaterReleaseInstalled(version string) string {
+	return f("updaterReleaseInstalled", "version", version)
+}

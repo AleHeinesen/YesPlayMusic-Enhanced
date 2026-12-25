@@ -2266,5 +2266,18 @@
   "coverSaveFailed": "保存图片失败",
   "@coverSaveFailed": {
     "description": "Toast shown when saving a cover image fails"
+  },
+  "updaterInstalling": "正在下载更新…",
+  "@updaterInstalling": {
+    "description": "Status text while downloading and installing a release update"
+  },
+  "updaterReleaseInstalled": "已更新到 {version}，重启即可生效",
+  "@updaterReleaseInstalled": {
+    "description": "Status and toast shown after downloading and installing a new release",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
   }
 }

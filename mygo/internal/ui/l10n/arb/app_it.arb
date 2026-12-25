@@ -687,5 +687,7 @@
   "coverSaveImage": "Salva immagine",
   "coverSaving": "Salvataggio…",
   "coverSaved": "Immagine salvata",
-  "coverSaveFailed": "Impossibile salvare l'immagine"
+  "coverSaveFailed": "Impossibile salvare l'immagine",
+  "updaterInstalling": "Download dell'aggiornamento…",
+  "updaterReleaseInstalled": "Aggiornato alla {version} — riavvia per applicare"
 }

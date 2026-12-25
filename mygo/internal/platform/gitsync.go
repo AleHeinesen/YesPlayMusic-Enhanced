@@ -355,7 +355,7 @@ func RebuildAppBinary(ctx context.Context, repoDir, goBin, targetExe string) (st
 		_ = os.Remove(stage)
 		return "", err
 	}
-	if err := os.Rename(stage, targetExe); err != nil {
+	if err := replaceExecutable(stage, targetExe); err != nil {
 		_ = os.Remove(stage)
 		return "", err
 	}

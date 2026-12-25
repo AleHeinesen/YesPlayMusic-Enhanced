@@ -687,5 +687,7 @@
   "coverSaveImage": "Afbeelding opslaan",
   "coverSaving": "Opslaan…",
   "coverSaved": "Afbeelding opgeslagen",
-  "coverSaveFailed": "Afbeelding opslaan mislukt"
+  "coverSaveFailed": "Afbeelding opslaan mislukt",
+  "updaterInstalling": "Update downloaden…",
+  "updaterReleaseInstalled": "Bijgewerkt naar {version} — herstart om toe te passen"
 }

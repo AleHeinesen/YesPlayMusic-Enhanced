@@ -687,5 +687,7 @@
   "coverSaveImage": "บันทึกรูปภาพ",
   "coverSaving": "กำลังบันทึก…",
   "coverSaved": "บันทึกรูปภาพแล้ว",
-  "coverSaveFailed": "บันทึกรูปภาพไม่สำเร็จ"
+  "coverSaveFailed": "บันทึกรูปภาพไม่สำเร็จ",
+  "updaterInstalling": "กำลังดาวน์โหลดอัปเดต…",
+  "updaterReleaseInstalled": "อัปเดตเป็น {version} แล้ว — รีสตาร์ตเพื่อใช้งาน"
 }

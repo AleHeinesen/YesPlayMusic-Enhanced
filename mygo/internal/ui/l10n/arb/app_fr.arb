@@ -687,5 +687,7 @@
   "coverSaveImage": "Enregistrer l'image",
   "coverSaving": "Enregistrement…",
   "coverSaved": "Image enregistrée",
-  "coverSaveFailed": "Impossible d'enregistrer l'image"
+  "coverSaveFailed": "Impossible d'enregistrer l'image",
+  "updaterInstalling": "Téléchargement de la mise à jour…",
+  "updaterReleaseInstalled": "Mis à jour vers {version} — redémarrez pour appliquer"
 }

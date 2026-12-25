@@ -687,5 +687,7 @@
   "coverSaveImage": "Bild speichern",
   "coverSaving": "Wird gespeichert…",
   "coverSaved": "Bild gespeichert",
-  "coverSaveFailed": "Bild konnte nicht gespeichert werden"
+  "coverSaveFailed": "Bild konnte nicht gespeichert werden",
+  "updaterInstalling": "Update wird heruntergeladen…",
+  "updaterReleaseInstalled": "Auf {version} aktualisiert — zum Anwenden neu starten"
 }
