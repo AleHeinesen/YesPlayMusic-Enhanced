@@ -678,6 +678,7 @@
   "actionExpand": "펼치기",
   "albumIntro": "앨범 소개",
   "artistIntro": "아티스트 소개",
+  "introUnavailable": "소개를 불러오지 못했습니다",
   "settingsCoverStyle": "재생 화면 커버",
   "coverStyleTilt": "클래식 기울임",
   "coverStyleFull": "전체 표시"

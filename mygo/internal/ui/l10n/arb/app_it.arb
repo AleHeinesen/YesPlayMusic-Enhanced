@@ -679,6 +679,7 @@
   "actionExpand": "Espandi",
   "albumIntro": "Informazioni sull’album",
   "artistIntro": "Informazioni sull’artista",
+  "introUnavailable": "Nessuna descrizione disponibile",
   "settingsCoverStyle": "Copertina in riproduzione",
   "coverStyleTilt": "Inclinata classica",
   "coverStyleFull": "Completa"

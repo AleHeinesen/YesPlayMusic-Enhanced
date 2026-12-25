@@ -678,6 +678,7 @@
   "actionExpand": "Mehr",
   "albumIntro": "Über das Album",
   "artistIntro": "Über den Künstler",
+  "introUnavailable": "Keine Beschreibung verfügbar",
   "settingsCoverStyle": "Cover-Ansicht",
   "coverStyleTilt": "Klassisch geneigt",
   "coverStyleFull": "Vollständig"

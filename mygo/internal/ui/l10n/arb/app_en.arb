@@ -678,6 +678,7 @@
   "actionExpand": "Expand",
   "albumIntro": "About the Album",
   "artistIntro": "About the Artist",
+  "introUnavailable": "No description available",
   "settingsCoverStyle": "Now Playing cover",
   "coverStyleTilt": "Classic Tilt",
   "coverStyleFull": "Full Cover"

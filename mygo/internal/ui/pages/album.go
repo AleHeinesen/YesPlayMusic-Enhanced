@@ -332,50 +332,58 @@ func (p *Pages) albumTracks(a *model.Album) {
 }
 
 func (p *Pages) albumIntroCard(a *model.Album) {
-	var initial []online.IntroEntry
-	if desc := strings.TrimSpace(a.Description); desc != "" {
-		initial = []online.IntroEntry{{
-			Source:     a.Source,
-			SourceName: p.Content.SourceName(a.Source),
-			Text:       desc,
-		}}
+	if a.Source == "" || a.Source == model.SourceLocal {
+		if desc := strings.TrimSpace(a.Description); desc != "" {
+			entries := ui.NewSignalFunc([]online.IntroEntry{{
+				Source:     a.Source,
+				SourceName: p.Content.SourceName(a.Source),
+				Text:       desc,
+			}}, nil)
+			descriptionCardMulti(l10n.AlbumIntro(), entries, 220)
+		}
+		return
+	}
+	initial := p.Content.IntroSources(a.Source, "album")
+	if len(initial) > 0 {
+		initial[0].Text = strings.TrimSpace(a.Description)
+		initial[0].Loading = false
 	}
 	entries := ui.NewSignalFunc(initial, nil)
-	if a.Source != "" && a.Source != model.SourceLocal {
-		p.Content.AlbumDescriptions(a, func(list []online.IntroEntry) {
-			if len(list) > 0 {
-				entries.Set(list)
-			}
-		})
-	}
-	descriptionCardMulti(l10n.AlbumIntro(), a.Source, entries, 220)
+	p.Content.AlbumDescriptions(a, func(list []online.IntroEntry) {
+		if len(list) > 0 {
+			entries.Set(list)
+		}
+	})
+	descriptionCardMulti(l10n.AlbumIntro(), entries, 220)
 }
 
 func (p *Pages) artistIntroCard(a *model.Artist) {
-	var initial []online.IntroEntry
-	if desc := strings.TrimSpace(a.Description); desc != "" {
-		initial = []online.IntroEntry{{
-			Source:     a.Source,
-			SourceName: p.Content.SourceName(a.Source),
-			Text:       desc,
-		}}
+	if a.Source == "" || a.Source == model.SourceLocal {
+		return
+	}
+	initial := p.Content.IntroSources(a.Source, "artist")
+	if len(initial) > 0 {
+		if desc := strings.TrimSpace(a.Description); desc != "" {
+			initial[0].Text = desc
+			initial[0].Loading = false
+		} else {
+			initial[0].Loading = p.Content.SourceCan(a.Source, "artist") && p.Content.SourceCan(a.Source, "search")
+		}
 	}
 	entries := ui.NewSignalFunc(initial, nil)
-	if a.Source != "" && a.Source != model.SourceLocal {
-		p.Content.ArtistDescriptions(a, func(list []online.IntroEntry) {
-			if len(list) > 0 {
-				entries.Set(list)
-			}
-		})
-	}
-	descriptionCardMulti(l10n.ArtistIntro(), a.Source, entries, 0)
+	p.Content.ArtistDescriptions(a, func(list []online.IntroEntry) {
+		if len(list) > 0 {
+			entries.Set(list)
+		}
+	})
+	descriptionCardMulti(l10n.ArtistIntro(), entries, 0)
 }
 
 // descriptionCardMulti renders a selectable, collapsible introduction block
-// for albums and artists, with compact platform switcher pills when 2+ enabled
-// platforms provide descriptions (or a source badge when the only available
-// description came from a different platform).
-func descriptionCardMulti(heading, ownSource string, entries *ui.Signal[[]online.IntroEntry], maxExpandedHeight float32) {
+// for albums and artists, always showing platform selector pills for all
+// enabled platforms (displaying a clear unavailable message when a platform
+// has no description).
+func descriptionCardMulti(heading string, entries *ui.Signal[[]online.IntroEntry], maxExpandedHeight float32) {
 	activeSrc := ui.NewSignal("")
 	expanded := ui.NewSignal(false)
 	ui.Show(func() bool { return len(entries.Get()) > 0 }, func() {
@@ -388,26 +396,44 @@ func descriptionCardMulti(heading, ownSource string, entries *ui.Signal[[]online
 				if len(list) == 0 {
 					return online.IntroEntry{}
 				}
-				want := activeSrc.Get()
+				if want := activeSrc.Get(); want != "" {
+					for _, e := range list {
+						if e.Source == want {
+							return e
+						}
+					}
+				}
 				for _, e := range list {
-					if e.Source == want {
+					if strings.TrimSpace(e.Text) != "" {
 						return e
 					}
 				}
 				return list[0]
 			}
+			entryOf := func(source string) online.IntroEntry {
+				for _, e := range entries.Get() {
+					if e.Source == source {
+						return e
+					}
+				}
+				return online.IntroEntry{Source: source}
+			}
 			ui.Row().Style(s.Align(s.Center), s.Gap(10), s.Width(s.Fill), s.Wrap(true)).Children(func() {
 				ui.Text(heading).Style(theme.Text(13, 700, theme.Semi), s.TextColor(detailMuted))
-				showSources := func() bool {
+				ui.Show(func() bool {
 					list := entries.Get()
-					return len(list) > 1 || (len(list) == 1 && ownSource != "" && list[0].Source != ownSource)
-				}
-				ui.Show(showSources, func() {
+					return len(list) > 0 && list[0].Source != "" && list[0].Source != model.SourceLocal
+				}, func() {
 					ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Wrap(true)).Children(func() {
 						ui.For(entries.Get, func(e online.IntroEntry) string { return e.Source }, func(e online.IntroEntry) {
-							on := func() bool { return currentEntry().Source == e.Source }
+							srcID := e.Source
+							on := func() bool { return currentEntry().Source == srcID }
+							missing := func() bool {
+								cur := entryOf(srcID)
+								return !cur.Loading && strings.TrimSpace(cur.Text) == ""
+							}
 							ui.ButtonBase().Label(e.SourceName).AccessSelected(on).OnClick(func() {
-								activeSrc.Set(e.Source)
+								activeSrc.Set(srcID)
 							}).Group().Style(widget.Press(0.95)).Children(func() {
 								ui.Row().Style(
 									s.Height(22), s.PaddingX(9), s.Radius(11), s.Align(s.Center), s.Gap(4),
@@ -416,14 +442,16 @@ func descriptionCardMulti(heading, ownSource string, entries *ui.Signal[[]online
 								).Children(func() {
 									ui.Text(e.SourceName).Style(
 										theme.Text(11, 700, theme.Semi),
-										s.TextColor(theme.White.Alpha(0.8)), s.When(on, s.TextColor(theme.Ground)),
+										s.TextColor(theme.White.Alpha(0.8)),
+										s.When(missing, s.TextColor(theme.White.Alpha(0.48))),
+										s.When(on, s.TextColor(theme.Ground)),
 									)
-									if e.Approximate {
+									ui.Show(func() bool { return entryOf(srcID).Approximate }, func() {
 										ui.Box().Style(
 											s.Size(4), s.Radius(2), s.NoShrink(true),
 											s.Background(s.RGB(245, 180, 70)),
 										)
-									}
+									})
 								})
 							})
 						})
@@ -452,6 +480,18 @@ func descriptionCardMulti(heading, ownSource string, entries *ui.Signal[[]online
 			})
 			ui.Dynamic(func() {
 				cur := currentEntry()
+				if cur.Loading {
+					ui.Text(l10n.StateLoading()).Style(
+						theme.Text(13, 500, theme.Body), s.TextColor(detailFaint),
+					)
+					return
+				}
+				if strings.TrimSpace(cur.Text) == "" {
+					ui.Text(l10n.IntroUnavailable()).Style(
+						theme.Text(13, 500, theme.Body), s.TextColor(detailFaint),
+					)
+					return
+				}
 				if cur.Approximate {
 					ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Width(s.Fill)).Children(func() {
 						ui.Box().Style(

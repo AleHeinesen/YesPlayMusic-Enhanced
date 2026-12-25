@@ -716,36 +716,68 @@ func (c *Content) CommentRepliesOf(source, trackID, commentID, cursor string, of
 	}()
 }
 
-// IntroEntry holds an album or artist description fetched from one plugin source.
+// IntroEntry holds an album or artist description for one plugin source.
+// Text is empty when the platform returned no description or no match.
 type IntroEntry struct {
 	Source       string
 	SourceName   string
 	Text         string
 	MatchSummary string
 	Approximate  bool
+	Loading      bool
 }
 
-// AlbumDescriptions collects non-empty album descriptions across enabled
-// online sources: the album's own source first (if non-empty), followed by
-// matched equivalents in other searchable sources.
+// IntroSources returns the ordered list of enabled online sources that can
+// serve descriptions for ownSource (ownSource first, followed by other enabled
+// sources supporting requiredOp and search, marked Loading: true).
+func (c *Content) IntroSources(ownSource, requiredOp string) []IntroEntry {
+	if ownSource == "" || ownSource == model.SourceLocal {
+		return nil
+	}
+	out := []IntroEntry{{
+		Source:     ownSource,
+		SourceName: c.SourceName(ownSource),
+	}}
+	if c.Sources == nil {
+		return out
+	}
+	var others []*plugin.Source
+	for _, s := range c.Sources() {
+		if s == nil || s.ID() == ownSource {
+			continue
+		}
+		if s.Can(plugin.Op(requiredOp)) && s.Can(plugin.OpSearch) {
+			others = append(others, s)
+		}
+	}
+	slices.SortFunc(others, func(x, y *plugin.Source) int { return cmp.Compare(x.ID(), y.ID()) })
+	for _, s := range others {
+		out = append(out, IntroEntry{
+			Source:     s.ID(),
+			SourceName: c.SourceName(s.ID()),
+			Loading:    true,
+		})
+	}
+	return out
+}
+
+// AlbumDescriptions collects album descriptions across all enabled online
+// sources: the album's own source first, followed by every other enabled
+// searchable source (with empty Text when unavailable on that platform).
 func (c *Content) AlbumDescriptions(a *model.Album, done func([]IntroEntry)) {
 	if a == nil || a.Source == "" || a.Source == model.SourceLocal || a.ID == "" {
 		c.Post(func() { done(nil) })
 		return
 	}
-	var base []IntroEntry
-	seen := map[string]bool{a.Source: true}
-	if text := strings.TrimSpace(a.Description); text != "" {
-		base = append(base, IntroEntry{
-			Source:     a.Source,
-			SourceName: c.SourceName(a.Source),
-			Text:       text,
-		})
+	ownEntry := IntroEntry{
+		Source:     a.Source,
+		SourceName: c.SourceName(a.Source),
+		Text:       strings.TrimSpace(a.Description),
 	}
 	var others []*plugin.Source
-	if c.Sources != nil && strings.TrimSpace(a.Name) != "" {
+	if c.Sources != nil {
 		for _, s := range c.Sources() {
-			if s == nil || seen[s.ID()] {
+			if s == nil || s.ID() == a.Source {
 				continue
 			}
 			if s.Can(plugin.OpAlbum) && s.Can(plugin.OpSearch) {
@@ -755,7 +787,7 @@ func (c *Content) AlbumDescriptions(a *model.Album, done func([]IntroEntry)) {
 		slices.SortFunc(others, func(x, y *plugin.Source) int { return cmp.Compare(x.ID(), y.ID()) })
 	}
 	if len(others) == 0 {
-		c.Post(func() { done(base) })
+		c.Post(func() { done([]IntroEntry{ownEntry}) })
 		return
 	}
 	albumKey := a.Source + ":" + a.ID
@@ -763,26 +795,33 @@ func (c *Content) AlbumDescriptions(a *model.Album, done func([]IntroEntry)) {
 		type found struct {
 			idx   int
 			entry IntroEntry
-			ok    bool
 		}
 		ch := make(chan found, len(others))
 		for i, s := range others {
 			idx, src := i, s
 			go func() {
+				empty := IntroEntry{
+					Source:     src.ID(),
+					SourceName: c.SourceName(src.ID()),
+				}
+				if strings.TrimSpace(a.Name) == "" {
+					ch <- found{idx: idx, entry: empty}
+					return
+				}
 				m, ok, _ := c.matchAlbumInSource(src, a, albumKey)
 				if !ok || m.TrackID == "" {
-					ch <- found{idx: idx}
+					ch <- found{idx: idx, entry: empty}
 					return
 				}
 				page, err := Get(c.Data, c.key(src.ID(), "album/"+url.PathEscape(m.TrackID)), PolicyAlbum,
 					on(c, src.ID(), func(p *plugin.Source) (*model.AlbumPage, error) { return p.Album(m.TrackID) }))
 				if err != nil || page == nil || page.Album == nil {
-					ch <- found{idx: idx}
+					ch <- found{idx: idx, entry: empty}
 					return
 				}
 				text := strings.TrimSpace(page.Album.Description)
 				if text == "" {
-					ch <- found{idx: idx}
+					ch <- found{idx: idx, entry: empty}
 					return
 				}
 				ch <- found{
@@ -794,63 +833,51 @@ func (c *Content) AlbumDescriptions(a *model.Album, done func([]IntroEntry)) {
 						MatchSummary: m.Summary(),
 						Approximate:  m.Approximate,
 					},
-					ok: true,
 				}
 			}()
 		}
 		extras := make([]IntroEntry, len(others))
-		has := make([]bool, len(others))
 		for range len(others) {
 			f := <-ch
-			if f.ok {
-				extras[f.idx] = f.entry
-				has[f.idx] = true
-			}
+			extras[f.idx] = f.entry
 		}
-		out := slices.Clone(base)
-		for i, ok := range has {
-			if ok {
-				out = append(out, extras[i])
-			}
-		}
+		out := make([]IntroEntry, 0, 1+len(extras))
+		out = append(out, ownEntry)
+		out = append(out, extras...)
 		c.Post(func() { done(out) })
 	}()
 }
 
-// ArtistDescriptions collects non-empty artist biographies across enabled
-// online sources: the artist's own source first (falling back to another
-// exact-name entry on the same source when the current artist ID is an empty
-// stub), followed by exact-name matches in other searchable sources.
+// ArtistDescriptions collects artist biographies across all enabled online
+// sources: the artist's own source first (falling back to another exact-name
+// entry on the same source when the current artist ID is an empty stub),
+// followed by every other enabled searchable source (with empty Text when
+// unavailable on that platform).
 func (c *Content) ArtistDescriptions(a *model.Artist, done func([]IntroEntry)) {
 	if a == nil || a.Source == "" || a.Source == model.SourceLocal || strings.TrimSpace(a.Name) == "" {
 		c.Post(func() { done(nil) })
 		return
 	}
-	var base []IntroEntry
-	seen := map[string]bool{a.Source: true}
-	hasOwn := false
-	if text := strings.TrimSpace(a.Description); text != "" {
-		hasOwn = true
-		base = append(base, IntroEntry{
-			Source:     a.Source,
-			SourceName: c.SourceName(a.Source),
-			Text:       text,
-		})
+	ownEntry := IntroEntry{
+		Source:     a.Source,
+		SourceName: c.SourceName(a.Source),
+		Text:       strings.TrimSpace(a.Description),
 	}
 	type task struct {
 		src       *plugin.Source
 		excludeID string
+		isOwn     bool
 	}
 	var tasks []task
-	if !hasOwn && c.Plugin != nil {
+	if ownEntry.Text == "" && c.Plugin != nil {
 		if own := c.Plugin(a.Source); own != nil && own.Can(plugin.OpArtist) && own.Can(plugin.OpSearch) {
-			tasks = append(tasks, task{src: own, excludeID: a.ID})
+			tasks = append(tasks, task{src: own, excludeID: a.ID, isOwn: true})
 		}
 	}
 	if c.Sources != nil {
 		var others []*plugin.Source
 		for _, s := range c.Sources() {
-			if s == nil || seen[s.ID()] {
+			if s == nil || s.ID() == a.Source {
 				continue
 			}
 			if s.Can(plugin.OpArtist) && s.Can(plugin.OpSearch) {
@@ -863,7 +890,7 @@ func (c *Content) ArtistDescriptions(a *model.Artist, done func([]IntroEntry)) {
 		}
 	}
 	if len(tasks) == 0 {
-		c.Post(func() { done(base) })
+		c.Post(func() { done([]IntroEntry{ownEntry}) })
 		return
 	}
 	artistKey := a.Source + ":" + a.ID
@@ -881,23 +908,30 @@ func (c *Content) ArtistDescriptions(a *model.Artist, done func([]IntroEntry)) {
 			idx, job := i, tk
 			go func() {
 				entry, ok := c.findArtistDescriptionInSource(job.src, a, artistKey, job.excludeID)
+				if !ok {
+					entry = IntroEntry{
+						Source:     job.src.ID(),
+						SourceName: c.SourceName(job.src.ID()),
+					}
+				}
 				ch <- found{idx: idx, entry: entry, ok: ok}
 			}()
 		}
-		extras := make([]IntroEntry, len(tasks))
-		has := make([]bool, len(tasks))
+		results := make([]found, len(tasks))
 		for range len(tasks) {
 			f := <-ch
-			if f.ok {
-				extras[f.idx] = f.entry
-				has[f.idx] = true
-			}
+			results[f.idx] = f
 		}
-		out := slices.Clone(base)
-		for i, ok := range has {
-			if ok {
-				out = append(out, extras[i])
+		out := make([]IntroEntry, 0, 1+len(tasks))
+		out = append(out, ownEntry)
+		for i, tk := range tasks {
+			if tk.isOwn {
+				if results[i].ok {
+					out[0] = results[i].entry
+				}
+				continue
 			}
+			out = append(out, results[i].entry)
 		}
 		c.Post(func() { done(out) })
 	}()

@@ -701,4 +701,20 @@ export function artist({ id }) {
 	if len(got) != 2 || got[0].Source != "kugou-lite" || got[0].Text != "酷狗歌手简介" || got[1].Source != "netease" || got[1].Text != "网易云歌手简介" {
 		t.Fatalf("ArtistDescriptions(stub) = %+v, want both kugou-lite and netease", got)
 	}
+
+	// Unmatched artist still returns every enabled platform with empty Text so
+	// UI buttons stay visible and display an unavailable placeholder.
+	unknown := &model.Artist{Source: "kugou-lite", ID: "u1", Name: "Unknown Artist", Description: ""}
+	ch2 := make(chan []IntroEntry, 1)
+	c.ArtistDescriptions(unknown, func(list []IntroEntry) { ch2 <- list })
+	got2 := <-ch2
+	if len(got2) != 2 || got2[0].Source != "kugou-lite" || got2[0].Text != "" || got2[1].Source != "netease" || got2[1].Text != "" {
+		t.Fatalf("ArtistDescriptions(unknown) = %+v, want both platforms with empty text", got2)
+	}
+
+	// IntroSources returns ownSource first followed by other enabled searchable sources (Loading: true).
+	srcs := c.IntroSources("kugou-lite", "artist")
+	if len(srcs) != 2 || srcs[0].Source != "kugou-lite" || srcs[0].Loading || srcs[1].Source != "netease" || !srcs[1].Loading {
+		t.Fatalf("IntroSources = %+v, want [kugou-lite(loaded), netease(loading)]", srcs)
+	}
 }

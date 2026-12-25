@@ -678,6 +678,7 @@
   "actionExpand": "Развернуть",
   "albumIntro": "Об альбоме",
   "artistIntro": "Об исполнителе",
+  "introUnavailable": "Описание недоступно",
   "settingsCoverStyle": "Обложка плеера",
   "coverStyleTilt": "Классический наклон",
   "coverStyleFull": "Полностью"

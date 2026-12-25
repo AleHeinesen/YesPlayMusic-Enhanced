@@ -679,6 +679,7 @@
   "actionExpand": "Perluas",
   "albumIntro": "Tentang Album",
   "artistIntro": "Tentang Artis",
+  "introUnavailable": "Deskripsi tidak tersedia",
   "settingsCoverStyle": "Sampul Sedang Diputar",
   "coverStyleTilt": "Miring Klasik",
   "coverStyleFull": "Penuh"

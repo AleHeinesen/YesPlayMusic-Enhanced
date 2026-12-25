@@ -679,6 +679,7 @@
   "actionExpand": "Expandir",
   "albumIntro": "Sobre o álbum",
   "artistIntro": "Sobre o artista",
+  "introUnavailable": "Nenhuma descrição disponível",
   "settingsCoverStyle": "Capa em reprodução",
   "coverStyleTilt": "Inclinação clássica",
   "coverStyleFull": "Completa"
