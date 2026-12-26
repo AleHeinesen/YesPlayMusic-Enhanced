@@ -729,5 +729,7 @@
   "chorusEnd": "Akhir reff",
   "listSearchPlaceholder": "Cari lagu",
   "actionEnterImmersive": "Layar penuh imersif",
-  "actionExitImmersive": "Keluar dari layar penuh"
+  "actionExitImmersive": "Keluar dari layar penuh",
+  "commentImage": "Gambar komentar",
+  "commentImagePlaceholder": "[Gambar]"
 }

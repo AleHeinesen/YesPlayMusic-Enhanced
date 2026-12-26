@@ -448,15 +448,20 @@ func (p *Pages) albumCommentRow(source, albumID string, c *albumShownComment) {
 				name = l10n.CommentAnonymous()
 			}
 			ui.Text(name).Style(theme.Text(13, 700, theme.Body), s.TextColor(theme.Ink))
-			ui.Text(c.Text).Selectable().Style(
-				s.MarginTop(4), theme.Text(14, 500, theme.Body), s.SingleLine(false), s.LineHeight(1.57),
-				s.TextColor(theme.White.Alpha(0.86)), s.SelectionColor(theme.Accent.Alpha(0.35)),
-			)
+			if strings.TrimSpace(c.Text) != "" {
+				ui.Text(c.Text).Selectable().Style(
+					s.MarginTop(4), theme.Text(14, 500, theme.Body), s.SingleLine(false), s.LineHeight(1.57),
+					s.TextColor(theme.White.Alpha(0.86)), s.SelectionColor(theme.Accent.Alpha(0.35)),
+				)
+			}
+			widget.CommentImages(p.Artwork, c.Images, 120, 92, 10, p.PreviewCover, name)
 			if q := c.ReplyTo; q != nil {
-				ui.Row().Style(s.MarginTop(8), s.Align(s.Stretch)).Children(func() {
-					ui.Box().Style(s.Width(2), s.Radius(1), s.Background(theme.White.Alpha(0.2)), s.NoShrink(true))
-					albumQuoteText(q.UserName, q.Text, 13)
-				})
+				if qt := widget.CommentQuoteDisplay(q.Text, q.Images); qt != "" || q.UserName != "" {
+					ui.Row().Style(s.MarginTop(8), s.Align(s.Stretch)).Children(func() {
+						ui.Box().Style(s.Width(2), s.Radius(1), s.Background(theme.White.Alpha(0.2)), s.NoShrink(true))
+						albumQuoteText(q.UserName, qt, 13)
+					})
+				}
 			}
 			ui.Row().Style(s.MarginTop(8), s.Align(s.Center)).Children(func() {
 				ui.Text(albumCommentMetaTime(c.Comment)).Style(s.Grow(1), theme.Text(12, 500, theme.Body), s.TextColor(detailFaint))
@@ -511,7 +516,7 @@ func (p *Pages) albumCommentRepliesSection(source, albumID string, parent *album
 			}, func() {
 				if len(parent.Replies) > 0 {
 					for _, preview := range parent.Replies[:min(2, len(parent.Replies))] {
-						albumQuoteText(preview.UserName, preview.Text, 12)
+						albumQuoteText(preview.UserName, widget.CommentQuoteDisplay(preview.Text, preview.Images), 12)
 					}
 				}
 				label := func() string { return l10n.CommentViewReplies(max(parent.repliesTotal.Get(), len(parent.Replies))) }
@@ -550,15 +555,20 @@ func (p *Pages) albumFloorReplyRow(parent *model.Comment, r *albumShownComment) 
 					ui.Text("▸ @"+r.ReplyTo.UserName).Style(theme.Text(12, 600, theme.Body), s.TextColor(detailFaint))
 				}
 			})
-			ui.Text(r.Text).Selectable().Style(
-				s.MarginTop(3), theme.Text(13, 500, theme.Body), s.SingleLine(false), s.LineHeight(1.5),
-				s.TextColor(theme.White.Alpha(0.86)), s.SelectionColor(theme.Accent.Alpha(0.35)),
-			)
-			if nestedReply && r.ReplyTo.Text != "" {
-				ui.Row().Style(s.MarginTop(5), s.Align(s.Stretch)).Children(func() {
-					ui.Box().Style(s.Width(2), s.Radius(1), s.Background(theme.White.Alpha(0.18)), s.NoShrink(true))
-					albumQuoteText(r.ReplyTo.UserName, r.ReplyTo.Text, 12)
-				})
+			if strings.TrimSpace(r.Text) != "" {
+				ui.Text(r.Text).Selectable().Style(
+					s.MarginTop(3), theme.Text(13, 500, theme.Body), s.SingleLine(false), s.LineHeight(1.5),
+					s.TextColor(theme.White.Alpha(0.86)), s.SelectionColor(theme.Accent.Alpha(0.35)),
+				)
+			}
+			widget.CommentImages(p.Artwork, r.Images, 92, 76, 8, p.PreviewCover, name)
+			if nestedReply {
+				if qt := widget.CommentQuoteDisplay(r.ReplyTo.Text, r.ReplyTo.Images); qt != "" {
+					ui.Row().Style(s.MarginTop(5), s.Align(s.Stretch)).Children(func() {
+						ui.Box().Style(s.Width(2), s.Radius(1), s.Background(theme.White.Alpha(0.18)), s.NoShrink(true))
+						albumQuoteText(r.ReplyTo.UserName, qt, 12)
+					})
+				}
 			}
 			ui.Row().Style(s.MarginTop(5), s.Align(s.Center)).Children(func() {
 				ui.Text(albumCommentMetaTime(r.Comment)).Style(s.Grow(1), theme.Text(11, 500, theme.Body), s.TextColor(detailFaint))

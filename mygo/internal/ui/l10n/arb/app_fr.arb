@@ -729,5 +729,7 @@
   "chorusEnd": "Fin du refrain",
   "listSearchPlaceholder": "Rechercher un titre",
   "actionEnterImmersive": "Plein écran immersif",
-  "actionExitImmersive": "Quitter le plein écran"
+  "actionExitImmersive": "Quitter le plein écran",
+  "commentImage": "Image du commentaire",
+  "commentImagePlaceholder": "[Image]"
 }

@@ -729,5 +729,7 @@
   "chorusEnd": "Fim do refrão",
   "listSearchPlaceholder": "Buscar músicas",
   "actionEnterImmersive": "Tela cheia imersiva",
-  "actionExitImmersive": "Sair da tela cheia"
+  "actionExitImmersive": "Sair da tela cheia",
+  "commentImage": "Imagem do comentário",
+  "commentImagePlaceholder": "[Imagem]"
 }

@@ -729,5 +729,7 @@
   "chorusEnd": "จบท่อนฮุค",
   "listSearchPlaceholder": "ค้นหาเพลง",
   "actionEnterImmersive": "โหมดเต็มจอ",
-  "actionExitImmersive": "ออกจากโหมดเต็มจอ"
+  "actionExitImmersive": "ออกจากโหมดเต็มจอ",
+  "commentImage": "รูปภาพความคิดเห็น",
+  "commentImagePlaceholder": "[รูปภาพ]"
 }

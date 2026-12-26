@@ -729,5 +729,7 @@
   "chorusEnd": "サビ終了",
   "listSearchPlaceholder": "曲を検索",
   "actionEnterImmersive": "フルスクリーン没入モード",
-  "actionExitImmersive": "フルスクリーンを終了"
+  "actionExitImmersive": "フルスクリーンを終了",
+  "commentImage": "コメント画像",
+  "commentImagePlaceholder": "[画像]"
 }

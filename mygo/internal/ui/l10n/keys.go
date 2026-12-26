@@ -320,17 +320,19 @@ func QualityLossless() string              { return t("qualityLossless") }
 func QualityLosslessShort() string         { return t("qualityLosslessShort") }
 func QualityLosslessDesc() string          { return t("qualityLosslessDesc") }
 
-func Chorus() string               { return t("chorus") }
-func ChorusStart() string          { return t("chorusStart") }
-func ChorusEnd() string            { return t("chorusEnd") }
-func ListSearchHint() string       { return t("listSearchPlaceholder") }
-func ActionEnterImmersive() string { return t("actionEnterImmersive") }
-func ActionExitImmersive() string  { return t("actionExitImmersive") }
-func CoverPreview() string         { return t("coverPreview") }
-func CoverSaveImage() string       { return t("coverSaveImage") }
-func CoverSaving() string          { return t("coverSaving") }
-func CoverSaved() string           { return t("coverSaved") }
-func CoverSaveFailed() string      { return t("coverSaveFailed") }
+func Chorus() string                  { return t("chorus") }
+func ChorusStart() string             { return t("chorusStart") }
+func ChorusEnd() string               { return t("chorusEnd") }
+func ListSearchHint() string          { return t("listSearchPlaceholder") }
+func ActionEnterImmersive() string    { return t("actionEnterImmersive") }
+func ActionExitImmersive() string     { return t("actionExitImmersive") }
+func CoverPreview() string            { return t("coverPreview") }
+func CoverSaveImage() string          { return t("coverSaveImage") }
+func CoverSaving() string             { return t("coverSaving") }
+func CoverSaved() string              { return t("coverSaved") }
+func CoverSaveFailed() string         { return t("coverSaveFailed") }
+func CommentImage() string            { return t("commentImage") }
+func CommentImagePlaceholder() string { return t("commentImagePlaceholder") }
 
 func UpdaterInstalling() string { return t("updaterInstalling") }
 func UpdaterReleaseInstalled(version string) string {

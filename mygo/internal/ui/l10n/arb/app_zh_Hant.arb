@@ -729,5 +729,7 @@
   "chorusEnd": "副歌終點",
   "listSearchPlaceholder": "搜尋歌曲",
   "actionEnterImmersive": "全螢幕沉浸模式",
-  "actionExitImmersive": "結束全螢幕"
+  "actionExitImmersive": "結束全螢幕",
+  "commentImage": "評論圖片",
+  "commentImagePlaceholder": "[圖片]"
 }

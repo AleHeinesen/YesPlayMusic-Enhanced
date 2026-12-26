@@ -729,5 +729,7 @@
   "chorusEnd": "Fin del estribillo",
   "listSearchPlaceholder": "Buscar canciones",
   "actionEnterImmersive": "Pantalla completa inmersiva",
-  "actionExitImmersive": "Salir de pantalla completa"
+  "actionExitImmersive": "Salir de pantalla completa",
+  "commentImage": "Imagen del comentario",
+  "commentImagePlaceholder": "[Imagen]"
 }

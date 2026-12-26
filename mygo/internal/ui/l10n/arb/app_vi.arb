@@ -729,5 +729,7 @@
   "chorusEnd": "Cuối điệp khúc",
   "listSearchPlaceholder": "Tìm bài hát",
   "actionEnterImmersive": "Toàn màn hình đắm chìm",
-  "actionExitImmersive": "Thoát toàn màn hình"
+  "actionExitImmersive": "Thoát toàn màn hình",
+  "commentImage": "Ảnh bình luận",
+  "commentImagePlaceholder": "[Hình ảnh]"
 }

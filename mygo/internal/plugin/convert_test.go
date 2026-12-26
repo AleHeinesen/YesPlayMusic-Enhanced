@@ -53,3 +53,39 @@ func TestTrackFallbackParsing(t *testing.T) {
 		}
 	}
 }
+
+func TestCommentImagesParsing(t *testing.T) {
+	s := &Source{man: &Manifest{Info: model.SourceInfo{ID: "netease"}}}
+	c := s.comment(obj{
+		"id":   "c1",
+		"text": "",
+		"images": []any{
+			"https://example.com/1.jpg",
+			"https://example.com/1.jpg",
+			"",
+			obj{"url": "https://example.com/2.png"},
+		},
+		"replyTo": obj{
+			"id":     "c0",
+			"user":   obj{"name": "Alice"},
+			"text":   "",
+			"images": []any{"https://example.com/quoted.gif"},
+		},
+		"replies": []any{
+			obj{
+				"id":     "r1",
+				"text":   "nice",
+				"images": []any{"https://example.com/reply.webp"},
+			},
+		},
+	})
+	if len(c.Images) != 2 || c.Images[0] != "https://example.com/1.jpg" || c.Images[1] != "https://example.com/2.png" {
+		t.Fatalf("Images = %v, want 2 deduplicated URLs", c.Images)
+	}
+	if c.ReplyTo == nil || len(c.ReplyTo.Images) != 1 || c.ReplyTo.Images[0] != "https://example.com/quoted.gif" {
+		t.Fatalf("ReplyTo.Images = %+v, want [quoted.gif]", c.ReplyTo)
+	}
+	if len(c.Replies) != 1 || len(c.Replies[0].Images) != 1 || c.Replies[0].Images[0] != "https://example.com/reply.webp" {
+		t.Fatalf("Replies[0].Images = %+v, want [reply.webp]", c.Replies)
+	}
+}
