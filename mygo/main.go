@@ -326,6 +326,11 @@ func run() error {
 			toast(l10n.UpdaterReleaseInstalled(version))
 		}
 	}
+	updater.OnInstallFailed = func(err error) {
+		if err != nil {
+			toast(l10n.UpdaterCheckFailed() + ": " + err.Error())
+		}
+	}
 	updater.Restart = func() {
 		if err := platform.RelaunchApp(); err != nil {
 			log.Printf("updater: relaunch failed: %v", err)

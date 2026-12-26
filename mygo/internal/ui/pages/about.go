@@ -21,6 +21,9 @@ func updaterText(u *about.Updater) string {
 	case about.Installing:
 		return l10n.UpdaterInstalling()
 	case about.NewVersion:
+		if errText := u.InstallError(); errText != "" {
+			return l10n.UpdaterCheckFailed() + ": " + errText
+		}
 		return l10n.UpdaterNewVersion(v)
 	case about.AutoUpdated:
 		return l10n.UpdaterReleaseInstalled(v)

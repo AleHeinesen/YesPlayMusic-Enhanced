@@ -51,12 +51,73 @@ func replaceExecutable(stage, targetExe string) error {
 	return nil
 }
 
+// dirWritable reports whether the current process can create files in dir.
+func dirWritable(dir string) bool {
+	f, err := os.CreateTemp(dir, ".ypm-write-test-*")
+	if err != nil {
+		return false
+	}
+	name := f.Name()
+	_ = f.Close()
+	_ = os.Remove(name)
+	return true
+}
+
+// windowsSetupAssetFor derives the matching Inno Setup installer name and URL
+// from a Windows portable zip asset (e.g. -windows-x64-portable.zip ->
+// -windows-x64-setup.exe) so installs under C:\Program Files can self-update
+// via UAC elevation instead of failing with Access Denied.
+func windowsSetupAssetFor(name, rawURL string) (setupName, setupURL string, ok bool) {
+	lowerName := strings.ToLower(name)
+	if strings.HasSuffix(lowerName, "-setup.exe") {
+		return name, rawURL, true
+	}
+	const suffix = "-portable.zip"
+	if !strings.HasSuffix(lowerName, suffix) {
+		return "", "", false
+	}
+	setupName = name[:len(name)-len(suffix)] + "-setup.exe"
+	idx := strings.LastIndex(strings.ToLower(rawURL), suffix)
+	if idx < 0 {
+		return "", "", false
+	}
+	setupURL = rawURL[:idx] + "-setup.exe" + rawURL[idx+len(suffix):]
+	return setupName, setupURL, true
+}
+
 // DownloadAndInstallRelease downloads a GitHub release package for the current
 // OS/architecture and installs it in place without requiring git or go.
 func DownloadAndInstallRelease(ctx context.Context, info ReleaseInfo, appVersion string) error {
 	if info.AssetURL == "" {
 		return errors.New("no release package for this platform")
 	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+
+	// On Windows, installs under Program Files are not writable without UAC.
+	// Switch to the Inno Setup installer and launch it with ShellExecute "runas"
+	// instead of downloading portable.zip and failing on permission denied.
+	if runtime.GOOS == "windows" {
+		lower := strings.ToLower(info.AssetName)
+		if strings.HasSuffix(lower, ".exe") || !dirWritable(filepath.Dir(exe)) {
+			setupName, setupURL, ok := windowsSetupAssetFor(info.AssetName, info.AssetURL)
+			if !ok {
+				return fmt.Errorf("install directory %s is not writable and no setup.exe asset is available", filepath.Dir(exe))
+			}
+			setupPath := filepath.Join(os.TempDir(), filepath.Base(setupName))
+			if err := downloadFile(ctx, setupURL, appVersion, setupPath); err != nil {
+				_ = os.Remove(setupPath)
+				return err
+			}
+			return launchWindowsInstaller(setupPath)
+		}
+	}
+
 	work, err := os.MkdirTemp("", "ypm-selfupdate-*")
 	if err != nil {
 		return err
@@ -69,14 +130,6 @@ func DownloadAndInstallRelease(ctx context.Context, info ReleaseInfo, appVersion
 	}
 	if err := downloadFile(ctx, info.AssetURL, appVersion, archivePath); err != nil {
 		return err
-	}
-
-	exe, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
-		exe = resolved
 	}
 
 	lower := strings.ToLower(info.AssetName)
@@ -97,9 +150,6 @@ func DownloadAndInstallRelease(ctx context.Context, info ReleaseInfo, appVersion
 				return err
 			}
 			return installWindowsPortable(extractDir, exe)
-		}
-		if strings.HasSuffix(lower, ".exe") {
-			return exec.Command(archivePath, "/SILENT").Start()
 		}
 		return fmt.Errorf("unsupported Windows release asset %q", info.AssetName)
 	default:

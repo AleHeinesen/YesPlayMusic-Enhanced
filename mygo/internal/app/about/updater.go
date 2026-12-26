@@ -3,6 +3,7 @@
 package about
 
 import (
+	"log"
 	"strconv"
 	"strings"
 	"time"
@@ -50,18 +51,22 @@ type Updater struct {
 	// OnInstalled is called on the main thread after an in-app release update
 	// finishes installing so the shell can show a toast.
 	OnInstalled func(version string)
+	// OnInstallFailed is called on the main thread when an in-app install fails
+	// so the shell can inform the user instead of silently resetting the button.
+	OnInstallFailed func(err error)
 	// Restart relaunches the updated binary when the user clicks Restart Now.
 	Restart func()
 
-	version   *ui.Signal[int]
-	autoCheck bool
-	checking  bool
-	status    Status
-	latest    string
-	page      string
-	assetName string
-	assetURL  string
-	timer     *time.Timer
+	version    *ui.Signal[int]
+	autoCheck  bool
+	checking   bool
+	status     Status
+	latest     string
+	installErr string
+	page       string
+	assetName  string
+	assetURL   string
+	timer      *time.Timer
 	// FirstCheck and Every are when the automatic checks run.
 	FirstCheck, Every time.Duration
 }
@@ -158,6 +163,12 @@ func (u *Updater) CanInstallRelease() bool {
 	return u.InstallRelease != nil && u.assetURL != "" && u.latest != ""
 }
 
+// InstallError returns the last in-app update install error, if any.
+func (u *Updater) InstallError() string {
+	u.version.Get()
+	return u.installErr
+}
+
 // InstallNow downloads and installs the pending release asset in place.
 func (u *Updater) InstallNow() {
 	if u.checking || u.InstallRelease == nil || u.assetURL == "" || u.latest == "" {
@@ -165,6 +176,7 @@ func (u *Updater) InstallNow() {
 	}
 	v, name, dl := u.latest, u.assetName, u.assetURL
 	u.checking = true
+	u.installErr = ""
 	u.status = Installing
 	u.changed()
 	go func() {
@@ -172,10 +184,16 @@ func (u *Updater) InstallNow() {
 		u.Post(func() {
 			u.checking = false
 			if err != nil {
+				log.Printf("updater: install %s failed: %v", v, err)
+				u.installErr = err.Error()
 				u.status = NewVersion
 				u.changed()
+				if u.OnInstallFailed != nil {
+					u.OnInstallFailed(err)
+				}
 				return
 			}
+			u.installErr = ""
 			u.status = AutoUpdated
 			u.changed()
 			if u.OnInstalled != nil {
@@ -232,10 +250,13 @@ func (u *Updater) Check(manual bool) {
 					u.Post(func() {
 						u.checking = false
 						if ierr != nil {
+							log.Printf("updater: auto-install %s failed: %v", v, ierr)
+							u.installErr = ierr.Error()
 							u.status = NewVersion
 							u.changed()
 							return
 						}
+						u.installErr = ""
 						u.status = AutoUpdated
 						u.changed()
 						if u.OnInstalled != nil {
