@@ -82,7 +82,7 @@ xattr -cr /Applications/YesPlayMusic.app
 
 | 插件 | 安装地址（直接粘贴） | 基于上游与增强亮点 |
 | :--- | :--- | :--- |
-| **酷狗音乐 Lite（增强版）** | `github.com/AleHeinesen/ypm-plugin-kugoulite-enhanced` | 基于 `lanyi233/ypm-plugin-kugoulite`；补齐原始四档音质、`appid=1005` 版权复核、副歌高潮点、楼中楼评论与专辑评论、专辑/歌手简介、高清原图封面、网易云补源与跨源加歌、上报开关 |
+| **酷狗音乐 Lite（增强版）** | `github.com/AleHeinesen/ypm-plugin-kugoulite-enhanced` | 基于 `lanyi233/ypm-plugin-kugoulite`；补齐原始四档音质、`appid=1005` 版权复核、副歌高潮点、楼中楼评论与专辑评论、专辑/歌手简介、高清原图封面、跨源占位加歌、上报开关（无版权曲目统一由主程序全平台自动补源） |
 | **网易云音乐（增强版）** | `github.com/AleHeinesen/ypm-plugin-netease-enhanced` | 基于 `lymzzyh/ypm-plugin-netease`；补齐原始四档音质查询、副歌点、v2 精彩评论/楼中楼/专辑评论、歌曲点赞与评论数、专辑/歌手简介、歌手全部歌曲分页与排序、跨源加歌、上报开关 |
 | **小林的音源扩展（增强版）** | `github.com/AleHeinesen/ypm-plugin-lingaiyuelx-enhanced` | 基于 `Linmord/ypm-plugin-lingaiyuelx`；双平台（QQ + 网易云）+ 洛雪回落，补齐完整四档原始音质展示与洛雪 Hi-Res 保留、副歌点、跨源加歌、评论/简介/歌手全部歌曲与上报开关对齐 |
 

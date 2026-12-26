@@ -80,7 +80,7 @@ YesPlayMusic ships with **no built-in online music services**. To unlock the ful
 
 | Plugin | Install URL (paste directly) | Upstream & Enhancements |
 | :--- | :--- | :--- |
-| **Kugou Music Lite (Enhanced)** | `github.com/AleHeinesen/ypm-plugin-kugoulite-enhanced` | Based on `lanyi233/ypm-plugin-kugoulite`; original 4 quality tiers, `appid=1005` availability recheck, chorus timestamps, floor & album comments, bios, HD covers, NetEase fallback & cross-source adds, report toggle |
+| **Kugou Music Lite (Enhanced)** | `github.com/AleHeinesen/ypm-plugin-kugoulite-enhanced` | Based on `lanyi233/ypm-plugin-kugoulite`; original 4 quality tiers, `appid=1005` availability recheck, chorus timestamps, floor & album comments, bios, HD covers, cross-source placeholder adds, report toggle (host handles universal cross-source fallback across all enabled plugins) |
 | **NetEase Cloud Music (Enhanced)** | `github.com/AleHeinesen/ypm-plugin-netease-enhanced` | Based on `lymzzyh/ypm-plugin-netease`; original 4 quality tiers, chorus timestamps, v2 comments & floor replies, album comments, track stats, bios, artist all-songs sorting, cross-source adds, report toggle |
 | **LingaiyueLX Multi-Source (Enhanced)** | `github.com/AleHeinesen/ypm-plugin-lingaiyuelx-enhanced` | Based on `Linmord/ypm-plugin-lingaiyuelx`; dual QQ + NetEase + LX fallback, full 4-tier quality reporting & Hi-Res preservation, chorus timestamps, cross-source adds, aligned comments/bios/artistSongs & report toggle |
 
