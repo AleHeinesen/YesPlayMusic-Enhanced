@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [3.2.10] - 2026-12-27
+
+- 优化正在播放页顶部「喜欢数」与「评论数」跨平台展示策略：当当前平台没有音源（如无版权、跨平台补源或当前平台返回 0）时，自动并行查询所有已启用平台，并按「评论数最多 → 点赞/喜欢数最多 → 默认插件排序」择优显示同一平台的统计数字；全平台均为 0 时自动隐藏不显示。 / Improved Now Playing track likes and comments stats fallback: when the current platform has no playable source (unavailable, cross-source fallback, or zero stats), all enabled platforms supporting `trackStats` are queried in parallel and ranked by highest comments, then highest likes, then default plugin order (hiding counts when every platform reports 0).
+
 ## [3.2.9] - 2026-12-27
 
 - 评论区全面支持图片与表情显示：歌曲评论、专辑评论以及楼中楼回复均支持展示评论配图（含纯图无文字评论与引用 `[图片]` 占位），单击任意评论缩略图可直接弹出原图比例大图灯箱并支持一键保存。 / Added full comment image and sticker rendering across song comments, album comments, and floor replies (including image-only comments and localized `[Image]` placeholders in quotes), with one-click full-resolution lightbox preview and save.
