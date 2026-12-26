@@ -610,15 +610,125 @@ func (c *Content) CommentsSource(t *model.Track) (source, id string) {
 	return c.featureSource(t, plugin.OpComments)
 }
 
+// pickBestTrackStats chooses the winning platform's stats when the current
+// platform has no playable source for a track:
+//  1. Highest Comments count
+//  2. Highest Likes count on tie
+//  3. Earlier entry in default plugin order on tie
+//  4. Zero TrackStats if every platform reports 0 likes and 0 comments
+func pickBestTrackStats(candidates []model.TrackStats) model.TrackStats {
+	var best model.TrackStats
+	hasBest := false
+	for _, st := range candidates {
+		if st.Comments <= 0 && st.Likes <= 0 {
+			continue
+		}
+		if !hasBest ||
+			st.Comments > best.Comments ||
+			(st.Comments == best.Comments && st.Likes > best.Likes) {
+			best = st
+			hasBest = true
+		}
+	}
+	return best
+}
+
 // TrackStats loads optional social counts (likes/favorites and comments) for
-// t, cached in memory. Returns nil when no plugin serves trackStats for t.
+// t, cached in memory. When the track's own platform has an audio source and
+// reports non-zero counts, those are returned directly; otherwise all enabled
+// platforms supporting trackStats are queried in parallel and ranked by
+// Comments desc, then Likes desc, then default plugin order (returning zero
+// when every platform is 0).
 func (c *Content) TrackStats(t *model.Track) *Result[model.TrackStats] {
-	src, id := c.featureSource(t, plugin.OpTrackStats)
-	if src == "" || id == "" {
+	if c == nil || t == nil {
 		return nil
 	}
-	return Load(c.Data, c.Post, c.key(src, "stats/"+url.PathEscape(id)), PolicyQualities,
-		on(c, src, func(s *plugin.Source) (*model.TrackStats, error) { return s.TrackStats(id) }))
+	pbSrc, pbID := c.PlaybackSource(t)
+	hasCurrentAudio := t.FromPlugin() && !t.Unavailable && t.Fallback == nil &&
+		(pbSrc == "" || pbSrc == t.Source) && c.SourceCan(t.Source, plugin.OpTrackStats)
+
+	// Collect candidate sources in default plugin order.
+	var candidates []*plugin.Source
+	if c.Sources != nil {
+		for _, s := range c.Sources() {
+			if s == nil || !s.Can(plugin.OpTrackStats) {
+				continue
+			}
+			if s.ID() == t.Source {
+				continue
+			}
+			candidates = append(candidates, s)
+		}
+	} else if !hasCurrentAudio {
+		// Fallback when Sources() is not wired (e.g. unit tests with only Plugin).
+		if src, _ := c.featureSource(t, plugin.OpTrackStats); src != "" && src != t.Source {
+			if s := c.Plugin(src); s != nil && s.Can(plugin.OpTrackStats) {
+				candidates = append(candidates, s)
+			}
+		}
+	}
+
+	if !hasCurrentAudio && len(candidates) == 0 {
+		return nil
+	}
+
+	cacheSrc, cacheID := t.Source, t.ID
+	if cacheSrc == "" {
+		cacheSrc = model.SourceLocal
+	}
+	keyPath := "stats/" + url.PathEscape(cacheID)
+	if !hasCurrentAudio {
+		keyPath = "stats-x/" + url.PathEscape(cacheID)
+	}
+	trackCopy := *t
+	return Load(c.Data, c.Post, c.key(cacheSrc, keyPath), PolicyQualities,
+		func() (*model.TrackStats, error) {
+			if hasCurrentAudio {
+				if s := c.Plugin(trackCopy.Source); s != nil {
+					if st, err := s.TrackStats(trackCopy.ID); err == nil && st != nil && (st.Comments > 0 || st.Likes > 0) {
+						return st, nil
+					}
+				}
+			}
+			if len(candidates) == 0 {
+				zero := model.TrackStats{}
+				return &zero, nil
+			}
+			lang, _ := c.language.Load().(string)
+			trackKey := trackCopy.Key()
+			results := make([]model.TrackStats, len(candidates))
+			var wg sync.WaitGroup
+			for i, src := range candidates {
+				wg.Add(1)
+				go func(idx int, s *plugin.Source) {
+					defer wg.Done()
+					id := ""
+					switch {
+					case trackCopy.Fallback != nil && trackCopy.Fallback.Source == s.ID() && trackCopy.Fallback.ID != "":
+						id = trackCopy.Fallback.ID
+					case pbSrc == s.ID() && pbID != "":
+						id = pbID
+					default:
+						if m, ok := c.PeekMatchMeta(s.ID(), &trackCopy); ok && m.TrackID != "" {
+							id = m.TrackID
+						} else if s.Can(plugin.OpSearch) && strings.TrimSpace(trackCopy.Title) != "" {
+							if alt, ok, err := c.findAlternativeVerified(s, &trackCopy, trackKey, lang); err == nil && ok && alt.TrackID != "" {
+								id = alt.TrackID
+							}
+						}
+					}
+					if id == "" {
+						return
+					}
+					if st, err := s.TrackStats(id); err == nil && st != nil {
+						results[idx] = *st
+					}
+				}(i, src)
+			}
+			wg.Wait()
+			best := pickBestTrackStats(results)
+			return &best, nil
+		})
 }
 
 // Chorus loads optional chorus/highlight time ranges for t, falling back to
