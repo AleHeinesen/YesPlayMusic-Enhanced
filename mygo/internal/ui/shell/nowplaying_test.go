@@ -620,14 +620,14 @@ func TestFullScreenTogglesAutoHide(t *testing.T) {
 	w.wants("全屏沉浸模式", true)
 
 	// Switch to Queue first, then click the immersive fullscreen button to the
-	// left of Collapse: should switch back to Lyrics, enter full screen, and
-	// immediately hide the controls.
-	w.ClickAt(w.middle("播放队列"))
+	// right of Queue in the top tab bar: should switch back to Lyrics, enter
+	// full screen, and immediately hide the controls.
+	queuePos := w.middle("播放队列")
+	w.ClickAt(queuePos)
 	w.step(300 * time.Millisecond)
 	immersivePos := w.middle("全屏沉浸模式")
-	collapsePos := w.middle("收起")
-	if immersivePos.X >= collapsePos.X {
-		t.Fatalf("expected immersive button to be left of collapse: immersive=%.1f collapse=%.1f", immersivePos.X, collapsePos.X)
+	if immersivePos.X <= queuePos.X {
+		t.Fatalf("expected immersive button to be right of Queue tab: immersive=%.1f queue=%.1f", immersivePos.X, queuePos.X)
 	}
 	w.ClickAt(immersivePos)
 	w.step(400 * time.Millisecond)

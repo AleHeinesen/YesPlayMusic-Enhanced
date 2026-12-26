@@ -17,6 +17,7 @@ import (
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/playback"
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/settings"
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
+	"github.com/qier222/YesPlayMusic/mygo/internal/ui/assets"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/l10n"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/theme"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/widget"
@@ -125,12 +126,8 @@ func (n *Page) View() (covers ui.Reader[bool]) {
 	closing := ui.NewMemo(func() bool { return !open.Get() && up.Get() > 0 })
 	ui.Show(here.Get, func() { n.page(up, closing.Get) })
 	ui.Show(closing.Get, func() {
-		collapseLeft := float32(margin)
-		if n.ToggleFullScreen != nil {
-			collapseLeft += button.Width + 8
-		}
 		ui.Box().AccessHidden(true).OnClick(func() { n.Navigation.OpenNowPlaying(n.Navigation.Tab().Peek()) }).Style(
-			s.Position(s.Absolute), s.Left(collapseLeft), s.Bottom(barBottom), s.Width(button.Width), s.Height(barHeight),
+			s.Position(s.Absolute), s.Left(margin), s.Bottom(barBottom), s.Width(button.Width), s.Height(barHeight),
 		)
 	})
 	return ui.NewMemo(func() bool { return up.Settled() && up.Get() >= 1 })
@@ -283,6 +280,34 @@ func (n *Page) tabs(c *controls) {
 		ui.Show(func() bool { return n.can("comments") }, func() { n.tabWithCount(l10n.NpComments(), navigation.Comments, n.commentCount) })
 		n.tab(l10n.Queue(), navigation.Queue)
 		ui.Show(func() bool { return n.can("similar") }, func() { n.tab(l10n.NpSimilar(), navigation.Similar) })
+		if n.ToggleFullScreen != nil {
+			n.immersiveTabButton()
+		}
+	})
+}
+
+func (n *Page) immersiveTabButton() {
+	full := func() bool { return n.FullScreen != nil && n.FullScreen.Get() }
+	label := func() string {
+		if full() {
+			return l10n.ActionExitImmersive()
+		}
+		return l10n.ActionEnterImmersive()
+	}
+	fade := ui.Animate(&ui.Transition{Colors: true, Animation: theme.Curve(160*time.Millisecond, ui.Linear)})
+	ui.ButtonBase().Label(label).Tooltip(label).OnClick(n.toggleImmersive).Group().
+		Style(widget.Press(0.95)).Children(func() {
+		ui.Row().Style(
+			s.Size(40), s.Radius(20), s.Align(s.Center), s.Justify(s.Center), s.Background(white(0.08)),
+			s.GroupHover(s.Background(white(0.12))), s.GroupPressed(s.Background(white(0.04))), fade,
+		).Children(func() {
+			ui.Icon(func() *ui.SVG {
+				if full() {
+					return assets.Icon("minimize", 24)
+				}
+				return assets.Icon("maximize", 24)
+			}).Style(s.Size(18), s.TextColor(theme.Ink))
+		})
 	})
 }
 
