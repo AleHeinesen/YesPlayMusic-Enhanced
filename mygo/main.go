@@ -103,7 +103,7 @@ func run() error {
 		log.SetOutput(logOutput(l, os.Stderr))
 		logDir = l.Dir()
 		defer l.Close()
-		log.Printf("app: start v%s (%s/%s) dataRoot=%s custom=%v", appVersion, runtime.GOOS, runtime.GOARCH, dirs.Data, dirs.Custom)
+		log.Printf("app: start v%s (%s/%s) pid=%d args=%v dataRoot=%s custom=%v", appVersion, runtime.GOOS, runtime.GOARCH, os.Getpid(), os.Args[1:], dirs.Data, dirs.Custom)
 	}
 	platform.UseSystemProxy()
 	importFlutter(dirs)
@@ -306,6 +306,7 @@ func run() error {
 		playing.Close()
 		engine.Close()
 		prefs.Flush()
+		log.Printf("app: OnQuit complete (pid=%d)", os.Getpid())
 	})
 
 	lists = playlists.NewOf(playlists.FromPlugins(extensions.Chosen, extensions.Plugin), post)
@@ -419,11 +420,8 @@ func run() error {
 		}
 	}
 	updater.Restart = func() {
-		if err := platform.RelaunchApp(); err != nil {
-			log.Printf("updater: relaunch failed: %v", err)
-			return
-		}
-		mygo.App.Quit()
+		log.Printf("updater: relaunch requested via mygo.App.Relaunch (pid=%d)", os.Getpid())
+		mygo.App.Relaunch("--relaunch")
 	}
 	analytics := about.NewAnalytics(stats.Enabled(), stats.SetEnabled)
 	liked := likes.New()
