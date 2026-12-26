@@ -724,5 +724,7 @@
   "storageBackupDone": "สำรองเพลย์ลิสต์เรียบร้อยแล้ว",
   "storageBackupFailed": "สำรองเพลย์ลิสต์ไม่สำเร็จ",
   "downloadProgress": "กำลังดาวน์โหลด {done} / {total} · {speed}",
-  "downloadProgressUnknown": "กำลังดาวน์โหลด {done} · {speed}"
+  "downloadProgressUnknown": "กำลังดาวน์โหลด {done} · {speed}",
+  "chorusStart": "เริ่มท่อนฮุค",
+  "chorusEnd": "จบท่อนฮุค"
 }

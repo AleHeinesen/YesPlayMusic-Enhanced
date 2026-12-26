@@ -724,5 +724,7 @@
   "storageBackupDone": "プレイリストのバックアップが完了しました",
   "storageBackupFailed": "プレイリストのバックアップに失敗しました",
   "downloadProgress": "ダウンロード中 {done} / {total} · {speed}",
-  "downloadProgressUnknown": "ダウンロード中 {done} · {speed}"
+  "downloadProgressUnknown": "ダウンロード中 {done} · {speed}",
+  "chorusStart": "サビ開始",
+  "chorusEnd": "サビ終了"
 }

@@ -82,3 +82,31 @@ func TestReloadReadsTheSongAgain(t *testing.T) {
 		t.Errorf("shows %v after the reload", got)
 	}
 }
+
+func TestPreviewAt(t *testing.T) {
+	lines := visible(&model.Lyrics{Lines: []model.LyricLine{
+		{Start: 10 * time.Second, Text: "First line", Translation: "第一句"},
+		{Start: 15 * time.Second},
+		{Start: 20 * time.Second, Text: "Chorus line", Translation: "副歌第一句"},
+	}})
+
+	if got := PreviewAt(lines, model.LyricBoth, 2*time.Second); got != "" {
+		t.Errorf("intro before first lyric: got %q, want empty", got)
+	}
+	if got := PreviewAt(lines, model.LyricBoth, 12*time.Second); got != "First line" {
+		t.Errorf("during first line: got %q, want %q", got, "First line")
+	}
+	if got := PreviewAt(lines, model.LyricTranslation, 12*time.Second); got != "第一句" {
+		t.Errorf("translation-only mode: got %q, want %q", got, "第一句")
+	}
+	if got := PreviewAt(lines, model.LyricBoth, 17*time.Second); got != "" {
+		t.Errorf("mid-interlude gap: got %q, want empty", got)
+	}
+	if got := PreviewAt(lines, model.LyricBoth, 19700*time.Millisecond); got != "Chorus line" {
+		t.Errorf("300ms before next line: got %q, want %q", got, "Chorus line")
+	}
+	untimed := visible(&model.Lyrics{Untimed: true, Lines: []model.LyricLine{{Text: "Untimed"}}})
+	if got := PreviewAt(untimed, model.LyricBoth, 10*time.Second); got != "" {
+		t.Errorf("untimed lyrics: got %q, want empty", got)
+	}
+}

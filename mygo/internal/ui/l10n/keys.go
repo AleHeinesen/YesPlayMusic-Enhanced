@@ -321,6 +321,8 @@ func QualityLosslessShort() string         { return t("qualityLosslessShort") }
 func QualityLosslessDesc() string          { return t("qualityLosslessDesc") }
 
 func Chorus() string          { return t("chorus") }
+func ChorusStart() string     { return t("chorusStart") }
+func ChorusEnd() string       { return t("chorusEnd") }
 func CoverPreview() string    { return t("coverPreview") }
 func CoverSaveImage() string  { return t("coverSaveImage") }
 func CoverSaving() string     { return t("coverSaving") }

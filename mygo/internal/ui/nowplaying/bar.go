@@ -1,9 +1,13 @@
 package nowplaying
 
 import (
+	"time"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/qier222/YesPlayMusic/mygo/internal/app/lyrics"
+	"github.com/qier222/YesPlayMusic/mygo/internal/model"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/l10n"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/theme"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/widget"
@@ -77,11 +81,21 @@ func (n *Page) progress(c *controls) {
 		Pointer:             theme.White,
 		Tip:                 s.Background(black(0.75)),
 		Chorus:              n.Chorus,
-		ChorusUnplayed:      white(0.32),
-		ChorusUnplayedHover: white(0.88),
-		ChorusPlayed:        black(0.26),
-		ChorusPlayedHover:   black(0.72),
-		Moved:               c.wake,
+		ChorusUnplayed:      white(0.46),
+		ChorusUnplayedHover: white(0.92),
+		ChorusPlayed:        black(0.34),
+		ChorusPlayedHover:   black(0.80),
+		LyricAt: func(at time.Duration) string {
+			if n.Lyrics == nil {
+				return ""
+			}
+			mode := model.LyricBoth
+			if n.Settings != nil {
+				mode = n.Settings.LyricDisplay()
+			}
+			return lyrics.PreviewAt(n.Lyrics.Lines().Get(), mode, at)
+		},
+		Moved: c.wake,
 		Over: func(p *ui.Painter, r ui.Rect, x float32) {
 			elapsed, total := p.ShapeText(ui.Untrack(b.Elapsed), times, 0), p.ShapeText(ui.Untrack(b.Total), times, 0)
 			write := func(c s.Color) {

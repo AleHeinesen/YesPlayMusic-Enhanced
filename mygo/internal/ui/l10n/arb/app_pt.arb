@@ -724,5 +724,7 @@
   "storageBackupDone": "Backup concluído",
   "storageBackupFailed": "Falha no backup",
   "downloadProgress": "Baixando {done} / {total} · {speed}",
-  "downloadProgressUnknown": "Baixando {done} · {speed}"
+  "downloadProgressUnknown": "Baixando {done} · {speed}",
+  "chorusStart": "Início do refrão",
+  "chorusEnd": "Fim do refrão"
 }

@@ -2396,5 +2396,13 @@
   },
   "@downloadProgressUnknown": {
     "description": "Live download progress and speed when total size is unknown"
+  },
+  "chorusStart": "副歌起点",
+  "@chorusStart": {
+    "description": "Label shown on the playback timeline when snapped to a chorus start marker"
+  },
+  "chorusEnd": "副歌终点",
+  "@chorusEnd": {
+    "description": "Label shown on the playback timeline when snapped to a chorus end marker"
   }
 }
