@@ -2,7 +2,9 @@ package plugins
 
 import (
 	"errors"
+	"maps"
 	"sync"
+	"time"
 
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
 	"github.com/qier222/YesPlayMusic/mygo/internal/plugin"
@@ -22,6 +24,7 @@ type WebSignIn struct {
 	URL, CookiesOf       string
 	Until                []string
 	UserAgent            string
+	KeepSignIn           bool // if true, closing webSignIn lets the plugin stay in its interactive sign-in flow
 
 	once sync.Once
 	done chan webResult
@@ -32,20 +35,61 @@ type webResult struct {
 	err    error
 }
 
+// SignInOption is a tab or platform group choice inside an interactive sign-in prompt.
+type SignInOption struct {
+	ID    string
+	Label string
+}
+
+// SignInAction is a button shown inline next to a field or beside submit.
+type SignInAction struct {
+	ID           string
+	Label        string
+	Disabled     bool
+	CooldownEnds time.Time
+}
+
+// SignInField is a text, password, or multiline input inside an interactive sign-in prompt.
+type SignInField struct {
+	Key         string
+	Label       string
+	Placeholder string
+	Type        string // "text" (default), "password", "multiline"
+	Value       string
+	Action      *SignInAction
+}
+
+// SignInEvent is a user interaction delivered back to a plugin awaiting host.signInWait.
+type SignInEvent struct {
+	Type   string            // "tab", "group", "action", "submit", "cancel"
+	ID     string            // tab/group/action ID
+	Values map[string]string // field values at the time of the event
+}
+
 // SignInPrompt is what a plugin shows while it signs in (host.signInPrompt):
-// a code to scan, and what to do.
+// a code to scan, optional method tabs/groups, form inputs, and status/error text.
 type SignInPrompt struct {
 	PluginID, PluginName string
 	QR, Text             string
+	Error                string
+	SubmitText           string
+	Busy                 bool
+	Groups               []SignInOption
+	ActiveGroup          string
+	Tabs                 []SignInOption
+	ActiveTab            string
+	Fields               []SignInField
+	Actions              []SignInAction
 }
 
 // accounts are who is signed in to each plugin, and the sign-ins under way.
 type accounts struct {
-	mu   sync.Mutex
-	by   map[string]*model.Account
-	gen  map[string]int // a cancelled sign-in's late answer no longer counts
-	busy map[string]bool
-	web  *WebSignIn
+	mu     sync.Mutex
+	by     map[string]*model.Account
+	gen    map[string]int // a cancelled sign-in's late answer no longer counts
+	busy   map[string]bool
+	events map[string]chan SignInEvent
+	web    *WebSignIn
 	// prompt is the sign-in prompt to show, nil for none.
 	prompt *SignInPrompt
 }
@@ -134,9 +178,14 @@ func (m *Manager) SignIn(id string, done func(a *model.Account, err error)) {
 	if m.acct.busy == nil {
 		m.acct.busy, m.acct.gen = map[string]bool{}, map[string]int{}
 	}
+	if m.acct.events == nil {
+		m.acct.events = map[string]chan SignInEvent{}
+	}
 	m.acct.busy[id] = true
 	m.acct.gen[id]++
 	gen := m.acct.gen[id]
+	evCh := make(chan SignInEvent, 16)
+	m.acct.events[id] = evCh
 	m.acct.mu.Unlock()
 	m.changed()
 	go func() {
@@ -148,6 +197,10 @@ func (m *Manager) SignIn(id string, done func(a *model.Account, err error)) {
 		current := m.acct.gen[id] == gen
 		if current {
 			delete(m.acct.busy, id)
+			if m.acct.events[id] == evCh {
+				close(evCh)
+				delete(m.acct.events, id)
+			}
 			if m.acct.prompt != nil && m.acct.prompt.PluginID == id {
 				m.acct.prompt = nil
 			}
@@ -187,6 +240,32 @@ func (m *Manager) ActiveSignInPrompt() *SignInPrompt {
 	return m.acct.prompt
 }
 
+// SendSignInEvent delivers a user interaction (tab switch, form submit, inline
+// action click, etc.) to the plugin currently running signIn.
+func (m *Manager) SendSignInEvent(pluginID string, ev SignInEvent) {
+	if ev.Values != nil {
+		ev.Values = maps.Clone(ev.Values)
+	}
+	m.acct.mu.Lock()
+	ch := m.acct.events[pluginID]
+	if ch != nil {
+		select {
+		case ch <- ev:
+		default:
+			// Drop oldest queued event if full so the latest user click wins.
+			select {
+			case <-ch:
+			default:
+			}
+			select {
+			case ch <- ev:
+			default:
+			}
+		}
+	}
+	m.acct.mu.Unlock()
+}
+
 // CancelSignIn closes the sign-in prompt and stops waiting for its sign-in:
 // what the plugin answers later no longer counts.
 func (m *Manager) CancelSignIn() {
@@ -196,9 +275,105 @@ func (m *Manager) CancelSignIn() {
 	if p != nil && m.acct.busy[p.PluginID] {
 		delete(m.acct.busy, p.PluginID)
 		m.acct.gen[p.PluginID]++
+		if ch := m.acct.events[p.PluginID]; ch != nil {
+			close(ch)
+			delete(m.acct.events, p.PluginID)
+		}
 	}
 	m.acct.mu.Unlock()
 	m.changed()
+}
+
+func parseSignInOptions(v any) []SignInOption {
+	raw, _ := v.([]any)
+	if len(raw) == 0 {
+		return nil
+	}
+	out := make([]SignInOption, 0, len(raw))
+	for _, x := range raw {
+		m, ok := x.(map[string]any)
+		if !ok {
+			continue
+		}
+		id, _ := m["id"].(string)
+		label, _ := m["label"].(string)
+		if id == "" || label == "" {
+			continue
+		}
+		out = append(out, SignInOption{ID: id, Label: label})
+	}
+	return out
+}
+
+func parseSignInAction(v any) *SignInAction {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil
+	}
+	id, _ := m["id"].(string)
+	label, _ := m["label"].(string)
+	if id == "" || label == "" {
+		return nil
+	}
+	act := &SignInAction{
+		ID:       id,
+		Label:    label,
+		Disabled: m["disabled"] == true,
+	}
+	if until, ok := m["cooldownUntil"].(float64); ok && until > 0 {
+		act.CooldownEnds = time.UnixMilli(int64(until))
+	} else if sec, ok := m["cooldown"].(float64); ok && sec > 0 {
+		act.CooldownEnds = time.Now().Add(time.Duration(sec * float64(time.Second)))
+	}
+	return act
+}
+
+func parseSignInFields(v any) []SignInField {
+	raw, _ := v.([]any)
+	if len(raw) == 0 {
+		return nil
+	}
+	out := make([]SignInField, 0, len(raw))
+	for _, x := range raw {
+		m, ok := x.(map[string]any)
+		if !ok {
+			continue
+		}
+		key, _ := m["key"].(string)
+		if key == "" {
+			continue
+		}
+		label, _ := m["label"].(string)
+		ph, _ := m["placeholder"].(string)
+		typ, _ := m["type"].(string)
+		val, _ := m["value"].(string)
+		if typ == "" {
+			typ = "text"
+		}
+		out = append(out, SignInField{
+			Key:         key,
+			Label:       label,
+			Placeholder: ph,
+			Type:        typ,
+			Value:       val,
+			Action:      parseSignInAction(m["action"]),
+		})
+	}
+	return out
+}
+
+func parseSignInActions(v any) []SignInAction {
+	raw, _ := v.([]any)
+	if len(raw) == 0 {
+		return nil
+	}
+	out := make([]SignInAction, 0, len(raw))
+	for _, x := range raw {
+		if a := parseSignInAction(x); a != nil {
+			out = append(out, *a)
+		}
+	}
+	return out
 }
 
 // signInPrompt shows what a plugin signing in asked to; a plugin that is not
@@ -210,9 +385,80 @@ func (m *Manager) signInPrompt(s *plugin.Source, name string, args map[string]an
 		m.acct.mu.Unlock()
 		return
 	}
-	m.acct.prompt = &SignInPrompt{PluginID: s.ID(), PluginName: name, QR: str("qr"), Text: str("text")}
+	p := &SignInPrompt{
+		PluginID:    s.ID(),
+		PluginName:  name,
+		QR:          str("qr"),
+		Text:        str("text"),
+		Error:       str("error"),
+		SubmitText:  str("submitText"),
+		Busy:        args["busy"] == true,
+		Groups:      parseSignInOptions(args["groups"]),
+		ActiveGroup: str("activeGroup"),
+		Tabs:        parseSignInOptions(args["tabs"]),
+		ActiveTab:   str("activeTab"),
+		Fields:      parseSignInFields(args["fields"]),
+		Actions:     parseSignInActions(args["actions"]),
+	}
+	if p.QR == "" && p.Text == "" && p.Error == "" && p.SubmitText == "" &&
+		len(p.Groups) == 0 && len(p.Tabs) == 0 && len(p.Fields) == 0 && len(p.Actions) == 0 {
+		m.acct.prompt = nil
+	} else {
+		m.acct.prompt = p
+	}
 	m.acct.mu.Unlock()
 	m.changed()
+}
+
+// signInWait waits for the next user interaction on s's active sign-in prompt,
+// returning nil if timeoutMs elapses first or {"type":"cancel"} if cancelled.
+func (m *Manager) signInWait(s *plugin.Source, args map[string]any) (any, error) {
+	m.acct.mu.Lock()
+	ch := m.acct.events[s.ID()]
+	busy := m.acct.busy[s.ID()]
+	m.acct.mu.Unlock()
+	if !busy || ch == nil {
+		return map[string]any{"type": "cancel"}, nil
+	}
+	var timeoutMs int
+	switch v := args["timeoutMs"].(type) {
+	case int:
+		timeoutMs = v
+	case float64:
+		timeoutMs = int(v)
+	}
+	encode := func(ev SignInEvent) map[string]any {
+		out := map[string]any{"type": ev.Type}
+		if ev.ID != "" {
+			out["id"] = ev.ID
+		}
+		if len(ev.Values) > 0 {
+			vals := make(map[string]any, len(ev.Values))
+			for k, v := range ev.Values {
+				vals[k] = v
+			}
+			out["values"] = vals
+		}
+		return out
+	}
+	if timeoutMs > 0 {
+		timer := time.NewTimer(time.Duration(timeoutMs) * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case ev, ok := <-ch:
+			if !ok {
+				return map[string]any{"type": "cancel"}, nil
+			}
+			return encode(ev), nil
+		case <-timer.C:
+			return nil, nil
+		}
+	}
+	ev, ok := <-ch
+	if !ok {
+		return map[string]any{"type": "cancel"}, nil
+	}
+	return encode(ev), nil
 }
 
 // ActiveWebSignIn is the sign-in page to show, or nil.
@@ -223,7 +469,7 @@ func (m *Manager) ActiveWebSignIn() *WebSignIn {
 }
 
 // CompleteWebSignIn answers r: the cookie header, or why there is none.
-// Closing it also stops waiting for the plugin's sign-in.
+// Closing it also stops waiting for the plugin's sign-in unless KeepSignIn is set.
 func (m *Manager) CompleteWebSignIn(r *WebSignIn, cookie string, err error) {
 	if r == nil {
 		return
@@ -237,9 +483,13 @@ func (m *Manager) CompleteWebSignIn(r *WebSignIn, cookie string, err error) {
 	if m.acct.web == r {
 		m.acct.web = nil
 	}
-	if err != nil && m.acct.busy[r.PluginID] {
+	if err != nil && !r.KeepSignIn && m.acct.busy[r.PluginID] {
 		delete(m.acct.busy, r.PluginID)
 		m.acct.gen[r.PluginID]++
+		if ch := m.acct.events[r.PluginID]; ch != nil {
+			close(ch)
+			delete(m.acct.events, r.PluginID)
+		}
 	}
 	m.acct.mu.Unlock()
 	m.changed()
@@ -255,6 +505,10 @@ func (m *Manager) closeSignIns(s *plugin.Source) {
 	}
 	if p := m.acct.prompt; p != nil && p.PluginID == s.ID() {
 		m.acct.prompt = nil
+	}
+	if ch := m.acct.events[s.ID()]; ch != nil {
+		close(ch)
+		delete(m.acct.events, s.ID())
 	}
 	m.acct.mu.Unlock()
 	if web != nil {
@@ -279,7 +533,7 @@ func (m *Manager) webSignIn(s *plugin.Source, name string, args map[string]any) 
 		}
 	}
 	r := &WebSignIn{owner: s, PluginID: s.ID(), PluginName: name, URL: str("url"), CookiesOf: str("cookiesOf"),
-		Until: until, UserAgent: str("userAgent"), done: make(chan webResult, 1)}
+		Until: until, UserAgent: str("userAgent"), KeepSignIn: args["keepSignIn"] == true, done: make(chan webResult, 1)}
 	m.acct.mu.Lock()
 	old := m.acct.web
 	// A plugin may start its own sign-in again, but not end another's.

@@ -310,6 +310,8 @@ func (m *Manager) ask(s *plugin.Source, op string, args map[string]any) (any, er
 	case "signInPrompt":
 		m.signInPrompt(s, name, args)
 		return nil, nil
+	case "signInWait":
+		return m.signInWait(s, args)
 	}
 	if m.o.Ask != nil {
 		return m.o.Ask(s, op, args)

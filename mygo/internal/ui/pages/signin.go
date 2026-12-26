@@ -126,12 +126,19 @@ func (p *Pages) webSignIn() {
 				m.CompleteWebSignIn(r, "", plugins.ErrSignInClosed)
 			}
 		})
-		widget.BareSheet(open, l10n.WebSignInTitle(r.PluginName), func() float32 { return 480 }, func() {
+		winSize := ui.Current().Size()
+		sheetWidth := func() float32 {
+			return min(max(winSize.Get().Width-64, 520), 1080)
+		}
+		webHeight := func() float32 {
+			return min(max(winSize.Get().Height-140, 420), 760)
+		}
+		widget.BareSheet(open, l10n.WebSignInTitle(r.PluginName), sheetWidth, func() {
 			ui.Row().Style(s.Width(s.Fill), s.Height(56), s.PaddingX(20), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 				ui.Text(l10n.WebSignInTitle(r.PluginName)).Style(theme.Text(15, 700, theme.Body), s.TextColor(theme.Ink), s.Grow(1), s.MinWidth(0))
 				widget.IconButton("close", l10n.ActionClose(), 32, func() { open.Set(false) })
 			})
-			ui.WebView(v).Style(s.Width(s.Fill), s.Height(700), s.Shrink(1), s.MinHeight(0))
+			ui.WebView(v).Style(s.Width(s.Fill), s.Height(webHeight), s.Shrink(1), s.MinHeight(0))
 		})
 	})
 }

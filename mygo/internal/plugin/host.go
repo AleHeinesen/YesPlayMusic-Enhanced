@@ -2,12 +2,18 @@ package plugin
 
 import (
 	"crypto/aes"
+	"crypto/cipher"
 	"crypto/md5"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
+	"math/big"
 	"net/url"
 	"os"
 	"os/exec"
@@ -159,6 +165,12 @@ func (r *Runtime) host(op, raw string) (any, error) {
 		return hex.EncodeToString(sum[:]), nil
 	case "aesEcbEncrypt":
 		return aesECBEncrypt(a.str("key"), a.str("text"))
+	case "aesCbcEncrypt":
+		return aesCBCEncrypt(a.str("key"), a.str("iv"), a.str("text"))
+	case "aesCbcDecrypt":
+		return aesCBCDecrypt(a.str("key"), a.str("iv"), a.str("hex"))
+	case "rsaEncrypt":
+		return rsaPublicEncrypt(a.str("key"), a.str("text"), a.str("padding"))
 	case "player.current":
 		return nil, r.playerAsk(a, "player.current", "state")
 	case "player.lyrics":
@@ -171,8 +183,32 @@ func (r *Runtime) host(op, raw string) (any, error) {
 		return nil, r.uiDialog(a)
 	case "signInPrompt":
 		if ask := r.opts.Ask; ask != nil {
-			r.tell("signInPrompt", map[string]any{"qr": str(a["qr"]), "text": str(a["text"])})
+			fields := map[string]any{"qr": str(a["qr"]), "text": str(a["text"])}
+			for _, k := range []string{"error", "submitText", "activeTab", "activeGroup"} {
+				if v := str(a[k]); v != "" {
+					fields[k] = v
+				}
+			}
+			if a["busy"] == true {
+				fields["busy"] = true
+			}
+			for _, k := range []string{"groups", "tabs", "fields", "actions"} {
+				if v, ok := a[k].([]any); ok && len(v) > 0 {
+					fields[k] = v
+				}
+			}
+			r.tell("signInPrompt", fields)
 		}
+		return nil, nil
+	case "signInWait":
+		ask := r.opts.Ask
+		if ask == nil {
+			return nil, hostError("signInWait is not available here")
+		}
+		timeoutMs := intOf(a["timeoutMs"])
+		r.later(a, func() (any, error) {
+			return ask("signInWait", map[string]any{"timeoutMs": timeoutMs})
+		})
 		return nil, nil
 	case "webSignIn":
 		return nil, r.webSignIn(a)
@@ -573,6 +609,106 @@ func aesECBEncrypt(key, text string) (string, error) {
 	return hex.EncodeToString(out), nil
 }
 
+// aesCBCEncrypt is AES-CBC with PKCS#7 padding over UTF-8, in lowercase hex.
+func aesCBCEncrypt(key, iv, text string) (string, error) {
+	k, v := []byte(key), []byte(iv)
+	if len(k) != 16 && len(k) != 24 && len(k) != 32 {
+		return "", hostError("aesCbcEncrypt: key must be 16, 24 or 32 bytes")
+	}
+	if len(v) != aes.BlockSize {
+		return "", hostError("aesCbcEncrypt: iv must be 16 bytes")
+	}
+	block, err := aes.NewCipher(k)
+	if err != nil {
+		return "", err
+	}
+	pad := aes.BlockSize - len(text)%aes.BlockSize
+	src := append([]byte(text), slices.Repeat([]byte{byte(pad)}, pad)...)
+	out := make([]byte, len(src))
+	cipher.NewCBCEncrypter(block, v).CryptBlocks(out, src)
+	return hex.EncodeToString(out), nil
+}
+
+// aesCBCDecrypt decrypts lowercase/uppercase hex AES-CBC + PKCS#7 data to UTF-8.
+func aesCBCDecrypt(key, iv, hexData string) (string, error) {
+	k, v := []byte(key), []byte(iv)
+	if len(k) != 16 && len(k) != 24 && len(k) != 32 {
+		return "", hostError("aesCbcDecrypt: key must be 16, 24 or 32 bytes")
+	}
+	if len(v) != aes.BlockSize {
+		return "", hostError("aesCbcDecrypt: iv must be 16 bytes")
+	}
+	src, err := hex.DecodeString(strings.TrimSpace(hexData))
+	if err != nil || len(src) == 0 || len(src)%aes.BlockSize != 0 {
+		return "", hostError("aesCbcDecrypt: invalid ciphertext")
+	}
+	block, err := aes.NewCipher(k)
+	if err != nil {
+		return "", err
+	}
+	out := make([]byte, len(src))
+	cipher.NewCBCDecrypter(block, v).CryptBlocks(out, src)
+	pad := int(out[len(out)-1])
+	if pad <= 0 || pad > aes.BlockSize || pad > len(out) {
+		return "", hostError("aesCbcDecrypt: invalid padding")
+	}
+	for _, b := range out[len(out)-pad:] {
+		if int(b) != pad {
+			return "", hostError("aesCbcDecrypt: invalid padding")
+		}
+	}
+	return string(out[:len(out)-pad]), nil
+}
+
+// rsaPublicEncrypt encrypts UTF-8 text using an RSA public key (PEM PKIX or
+// PKCS#1), returning lowercase hex. padding is "pkcs1" (default) or "none"
+// (raw zero-padded textbook RSA used by Kugou's mobile login envelope).
+func rsaPublicEncrypt(pemKey, text, padding string) (string, error) {
+	block, _ := pem.Decode([]byte(pemKey))
+	if block == nil {
+		return "", hostError("rsaEncrypt: invalid PEM public key")
+	}
+	var pub *rsa.PublicKey
+	if k, err := x509.ParsePKIXPublicKey(block.Bytes); err == nil {
+		if rk, ok := k.(*rsa.PublicKey); ok {
+			pub = rk
+		}
+	}
+	if pub == nil {
+		if rk, err := x509.ParsePKCS1PublicKey(block.Bytes); err == nil {
+			pub = rk
+		}
+	}
+	if pub == nil {
+		return "", hostError("rsaEncrypt: unsupported RSA public key")
+	}
+	msg := []byte(text)
+	switch strings.ToLower(strings.TrimSpace(padding)) {
+	case "", "pkcs1":
+		out, err := rsa.EncryptPKCS1v15(rand.Reader, pub, msg)
+		if err != nil {
+			return "", hostErrorf("rsaEncrypt: %v", err)
+		}
+		return hex.EncodeToString(out), nil
+	case "none", "nopadding", "raw":
+		k := pub.Size()
+		if len(msg) > k {
+			return "", hostError("rsaEncrypt: message longer than key size")
+		}
+		padded := make([]byte, k)
+		copy(padded, msg)
+		m := new(big.Int).SetBytes(padded)
+		if m.Cmp(pub.N) >= 0 {
+			return "", hostError("rsaEncrypt: message representative out of range")
+		}
+		c := new(big.Int).Exp(m, big.NewInt(int64(pub.E)), pub.N)
+		out := c.FillBytes(make([]byte, k))
+		return hex.EncodeToString(out), nil
+	default:
+		return "", hostErrorf("rsaEncrypt: unknown padding %q", padding)
+	}
+}
+
 // ── Player (host.player): the app assembles the snapshot ──
 
 func (r *Runtime) playerAsk(a args, op, permission string) error {
@@ -698,6 +834,9 @@ func (r *Runtime) webSignIn(a args) error {
 	}
 	fields := map[string]any{"url": u.String(), "cookiesOf": of.String(), "until": names,
 		"userAgent": ua, "title": r.man.Info.Name}
+	if a["keepSignIn"] == true {
+		fields["keepSignIn"] = true
+	}
 	r.later(a, func() (any, error) { return ask("webSignIn", fields) })
 	return nil
 }

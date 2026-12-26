@@ -259,3 +259,78 @@ func TestClosingAPluginClosesItsWebSignIn(t *testing.T) {
 		t.Fatal("the plugin's sign-in still waits")
 	}
 }
+
+const interactiveSignInJS = `
+export async function search() { return { tracks: [] }; }
+export async function signIn() {
+  host.signInPrompt({
+    tabs: [{ id: "qr", label: "QR" }, { id: "pwd", label: "Password" }],
+    activeTab: "qr",
+    qr: "https://example.test/qr",
+    text: "Scan",
+  });
+  const ev1 = await host.signInWait(50);
+  if (ev1 !== null) throw new Error("expected timeout null");
+  const ev2 = await host.signInWait();
+  if (!ev2 || ev2.type !== "tab" || ev2.id !== "pwd") throw new Error("expected tab switch");
+  host.signInPrompt({
+    tabs: [{ id: "qr", label: "QR" }, { id: "pwd", label: "Password" }],
+    activeTab: "pwd",
+    fields: [{ key: "phone", label: "Phone" }, { key: "pass", label: "Pass", type: "password" }],
+    submitText: "Log in",
+  });
+  const ev3 = await host.signInWait();
+  if (!ev3 || ev3.type !== "submit") throw new Error("expected submit");
+  host.signInPrompt();
+  return { id: ev3.values.phone, name: "User-" + ev3.values.phone };
+}
+`
+
+func TestInteractiveSignInFlow(t *testing.T) {
+	posts := make(chan func(), 64)
+	e := newEnv(t, func(o *Options) { o.Post = func(fn func()) { posts <- fn } })
+	writePlugin(t, filepath.Join(e.tmp, "support", "plugins", "multi"), pluginSpec{id: "multi", body: interactiveSignInJS})
+	e.m.Load()
+
+	done := make(chan *model.Account, 1)
+	e.m.SignIn("multi", func(a *model.Account, err error) {
+		if err != nil {
+			t.Errorf("SignIn error: %v", err)
+		}
+		done <- a
+	})
+	waitFor(t, func() bool {
+		p := e.m.ActiveSignInPrompt()
+		return p != nil && p.ActiveTab == "qr" && len(p.Tabs) == 2
+	})
+	// Let the initial 50ms timeout elapse before sending tab switch.
+	time.Sleep(80 * time.Millisecond)
+	e.m.SendSignInEvent("multi", SignInEvent{Type: "tab", ID: "pwd"})
+	waitFor(t, func() bool {
+		p := e.m.ActiveSignInPrompt()
+		return p != nil && p.ActiveTab == "pwd" && len(p.Fields) == 2
+	})
+	e.m.SendSignInEvent("multi", SignInEvent{
+		Type:   "submit",
+		Values: map[string]string{"phone": "13800138000", "pass": "secret"},
+	})
+	timeout := time.After(3 * time.Second)
+	var a *model.Account
+wait:
+	for {
+		select {
+		case fn := <-posts:
+			fn()
+		case a = <-done:
+			break wait
+		case <-timeout:
+			t.Fatal("interactive sign-in timed out")
+		}
+	}
+	if a == nil || a.ID != "13800138000" || a.Name != "User-13800138000" {
+		t.Fatalf("account = %+v", a)
+	}
+	if e.m.ActiveSignInPrompt() != nil {
+		t.Error("prompt remained active after sign-in finished")
+	}
+}

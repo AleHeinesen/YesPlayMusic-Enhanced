@@ -438,20 +438,43 @@ g.host = Object.freeze({
   crypto: Object.freeze({
     md5: (text) => sync("md5", { text: String(text) }),
     aesEcbEncrypt: (key, text) => sync("aesEcbEncrypt", { key: String(key), text: String(text) }),
+    aesCbcEncrypt: (key, iv, text) => sync("aesCbcEncrypt", { key: String(key), iv: String(iv), text: String(text) }),
+    aesCbcDecrypt: (key, iv, hex) => sync("aesCbcDecrypt", { key: String(key), iv: String(iv), hex: String(hex) }),
+    rsaEncrypt: (key, text, padding = "pkcs1") => sync("rsaEncrypt", { key: String(key), text: String(text), padding: String(padding || "pkcs1") }),
   }),
   signInPrompt: (o = {}) => {
     o = o || {};
-    sync("signInPrompt", { qr: o.qr ? String(o.qr) : "", text: o.text ? String(o.text) : "" });
+    const payload = { qr: o.qr ? String(o.qr) : "", text: o.text ? String(o.text) : "" };
+    if (o.error) payload.error = String(o.error);
+    if (o.submitText) payload.submitText = String(o.submitText);
+    if (o.activeTab) payload.activeTab = String(o.activeTab);
+    if (o.activeGroup) payload.activeGroup = String(o.activeGroup);
+    if (o.busy) payload.busy = true;
+    if (Array.isArray(o.groups) && o.groups.length) payload.groups = o.groups;
+    if (Array.isArray(o.tabs) && o.tabs.length) payload.tabs = o.tabs;
+    if (Array.isArray(o.fields) && o.fields.length) payload.fields = o.fields;
+    if (Array.isArray(o.actions) && o.actions.length) payload.actions = o.actions;
+    sync("signInPrompt", payload);
+  },
+  signInWait: (timeoutMs = 0) => {
+    try {
+      const ms = Number(timeoutMs) || 0;
+      return later("signInWait", { timeoutMs: ms > 0 ? Math.floor(ms) : 0 }).promise;
+    } catch (e) {
+      return Promise.reject(e);
+    }
   },
   waitForRedirect: unsupported("waitForRedirect"),
   webSignIn: (o = {}) => {
     try {
-      return later("webSignIn", {
+      const payload = {
         url: String(o.url || ""),
         cookiesOf: String(o.cookiesOf || ""),
         until: Array.isArray(o.until) ? o.until.map(String) : [],
         userAgent: o.userAgent === undefined ? undefined : String(o.userAgent),
-      }).promise;
+      };
+      if (o.keepSignIn) payload.keepSignIn = true;
+      return later("webSignIn", payload).promise;
     } catch (e) {
       return Promise.reject(e);
     }
