@@ -727,5 +727,7 @@
   "downloadProgressUnknown": "Descargando {done} · {speed}",
   "chorusStart": "Inicio del estribillo",
   "chorusEnd": "Fin del estribillo",
-  "listSearchPlaceholder": "Buscar canciones"
+  "listSearchPlaceholder": "Buscar canciones",
+  "actionEnterImmersive": "Pantalla completa inmersiva",
+  "actionExitImmersive": "Salir de pantalla completa"
 }

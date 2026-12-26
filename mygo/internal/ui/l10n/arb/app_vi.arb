@@ -727,5 +727,7 @@
   "downloadProgressUnknown": "Đang tải xuống {done} · {speed}",
   "chorusStart": "Đầu điệp khúc",
   "chorusEnd": "Cuối điệp khúc",
-  "listSearchPlaceholder": "Tìm bài hát"
+  "listSearchPlaceholder": "Tìm bài hát",
+  "actionEnterImmersive": "Toàn màn hình đắm chìm",
+  "actionExitImmersive": "Thoát toàn màn hình"
 }

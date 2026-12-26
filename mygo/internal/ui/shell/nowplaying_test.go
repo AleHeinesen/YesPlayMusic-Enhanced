@@ -547,86 +547,139 @@ func TestHeartLikesTheSong(t *testing.T) {
 
 // fullScreenPlaying is a window playing Song 1, whose full screen state the
 // test controls.
-func fullScreenPlaying(t *testing.T, on bool) (*window, *ui.Signal[bool]) {
+func fullScreenPlaying(t *testing.T, on bool) (*window, *ui.Signal[bool], *navigation.Navigation) {
 	t.Helper()
 	screen := ui.NewSignal(on)
+	var nav *navigation.Navigation
 	w := playing(t, func(a *shell.App) {
+		nav = a.Navigation
 		a.FullScreen = screen
 		a.ToggleFullScreen = func() { screen.Set(!screen.Peek()) }
 	})
-	return w, screen
+	return w, screen, nav
 }
 
-// In full screen, the tabs and the bar hide once the pointer rests, and a
-// movement shows them again at once.
+// In full screen, the tabs and the bar stay hidden when moving in the middle
+// of the screen, reveal together when touching the top or bottom edge, and
+// hide again shortly after leaving the edge.
 func TestFullScreenHidesTheControlsWhenThePointerRests(t *testing.T) {
-	w, _ := fullScreenPlaying(t, true)
+	w, _, _ := fullScreenPlaying(t, true)
 	w.ClickAt(w.middle("打开正在播放"))
 	w.step(time.Second)
+	// Hidden immediately on entering full screen.
+	w.wants("收起", false)
+	w.wants("播放队列", false)
+
+	// Moving in the middle of the screen does not accidentally wake the UI.
 	w.MoveTo(ui.Point{X: width / 2, Y: height / 2})
-	w.step(2 * time.Second)
+	w.Frame()
+	w.wants("收起", false)
+	w.wants("播放队列", false)
+	w.MoveTo(ui.Point{X: width/2 + 20, Y: height / 2})
+	w.Frame()
+	w.wants("收起", false)
+	w.wants("播放队列", false)
+
+	// Touching the top edge reveals both top tabs and bottom controls.
+	w.MoveTo(ui.Point{X: width / 2, Y: 20})
+	w.Frame()
 	w.wants("收起", true)
 	w.wants("播放队列", true)
+	// Staying in the top edge keeps them shown indefinitely.
+	w.step(3 * time.Second)
+	w.wants("收起", true)
+	w.wants("播放队列", true)
+
+	// Leaving the edge back to the middle hides them after the grace delay.
+	w.MoveTo(ui.Point{X: width / 2, Y: height / 2})
 	w.step(2 * time.Second)
 	w.wants("收起", false)
 	w.wants("播放队列", false)
 
-	w.MoveTo(ui.Point{X: width/2 + 1, Y: height / 2})
+	// Touching the bottom edge also reveals both top tabs and bottom controls.
+	w.MoveTo(ui.Point{X: width / 2, Y: height - 20})
 	w.Frame()
 	w.wants("收起", true)
 	w.wants("播放队列", true)
-
-	w.MoveTo(ui.Point{X: width/2 + 2, Y: height / 2})
-	w.step(2 * time.Second)
-	w.wants("收起", true)
-	w.step(2 * time.Second)
-	w.wants("收起", false)
 }
 
-// Entering full screen starts the rest, and leaving it shows the controls for
-// good; in a windowed window they never hide.
+// Entering full screen hides controls and switches to Lyrics when triggered
+// from the immersive button; ESC exits full screen first without closing Now
+// Playing, and a second ESC closes Now Playing.
 func TestFullScreenTogglesAutoHide(t *testing.T) {
-	w, screen := fullScreenPlaying(t, false)
+	w, screen, nav := fullScreenPlaying(t, false)
 	w.ClickAt(w.middle("打开正在播放"))
 	w.step(time.Second)
 	w.MoveTo(ui.Point{X: width / 2, Y: height / 2})
-	w.step(5 * time.Second)
+	w.step(3 * time.Second)
 	w.wants("收起", true)
+	w.wants("全屏沉浸模式", true)
 
-	screen.Set(true)
-	w.step(time.Second)
-	w.MoveTo(ui.Point{X: width/2 + 1, Y: height / 2})
-	w.step(4 * time.Second)
+	// Switch to Queue first, then click the immersive fullscreen button to the
+	// left of Collapse: should switch back to Lyrics, enter full screen, and
+	// immediately hide the controls.
+	w.ClickAt(w.middle("播放队列"))
+	w.step(300 * time.Millisecond)
+	immersivePos := w.middle("全屏沉浸模式")
+	collapsePos := w.middle("收起")
+	if immersivePos.X >= collapsePos.X {
+		t.Fatalf("expected immersive button to be left of collapse: immersive=%.1f collapse=%.1f", immersivePos.X, collapsePos.X)
+	}
+	w.ClickAt(immersivePos)
+	w.step(400 * time.Millisecond)
+	if !screen.Peek() {
+		t.Fatal("clicking immersive button did not enter full screen")
+	}
+	if nav.Tab().Peek() != navigation.Lyrics {
+		t.Fatalf("entering immersive mode stayed on tab %v, want Lyrics", nav.Tab().Peek())
+	}
 	w.wants("收起", false)
 
-	screen.Set(false)
+	// Pressing ESC exits full screen while keeping Now Playing open.
+	w.Key(0, ui.KeyEscape)
 	w.step(300 * time.Millisecond)
+	if screen.Peek() {
+		t.Fatal("ESC did not exit full screen")
+	}
+	if !nav.NowPlaying().Peek() {
+		t.Fatal("ESC closed Now Playing instead of only exiting full screen")
+	}
 	w.wants("收起", true)
 	w.wants("播放队列", true)
-	w.step(10 * time.Second)
-	w.wants("收起", true)
+
+	// A second ESC closes Now Playing as usual.
+	w.Key(0, ui.KeyEscape)
+	w.step(300 * time.Millisecond)
+	if nav.NowPlaying().Peek() {
+		t.Fatal("second ESC did not close Now Playing")
+	}
 }
 
-// Moving the pointer over the progress bar keeps the controls from hiding.
+// Moving the pointer over the progress bar (in the bottom reveal zone) keeps
+// the controls visible until the pointer moves back into the center.
 func TestFullScreenKeepsControlsAwakeOverTheProgress(t *testing.T) {
-	w, _ := fullScreenPlaying(t, true)
+	w, _, _ := fullScreenPlaying(t, true)
 	w.ClickAt(w.middle("打开正在播放"))
 	w.step(time.Second)
+	// Move to middle first to clear post-enter edge suppression, then bottom edge.
+	w.MoveTo(ui.Point{X: width / 2, Y: height / 2})
+	w.MoveTo(ui.Point{X: width / 2, Y: height - 40})
+	w.Frame()
+	w.wants("收起", true)
 	w.MoveTo(w.along("播放进度", 0.2, 0.5))
 	for _, x := range []float32{0.3, 0.4, 0.5} {
 		w.step(2 * time.Second)
 		w.wants("收起", true)
 		w.MoveTo(w.along("播放进度", x, 0.5))
 	}
-	w.step(2 * time.Second)
-	w.wants("收起", true)
+	w.MoveTo(ui.Point{X: width / 2, Y: height / 2})
 	w.step(2 * time.Second)
 	w.wants("收起", false)
 }
 
 // F11 toggles full screen with no button of the player.
 func TestF11TogglesFullScreen(t *testing.T) {
-	w, screen := fullScreenPlaying(t, false)
+	w, screen, _ := fullScreenPlaying(t, false)
 	w.Key(0, ui.KeyF11)
 	w.Frame()
 	if !screen.Peek() {

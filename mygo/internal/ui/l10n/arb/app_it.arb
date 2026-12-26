@@ -727,5 +727,7 @@
   "downloadProgressUnknown": "Download {done} · {speed}",
   "chorusStart": "Inizio ritornello",
   "chorusEnd": "Fine ritornello",
-  "listSearchPlaceholder": "Cerca brani"
+  "listSearchPlaceholder": "Cerca brani",
+  "actionEnterImmersive": "Schermo intero immersivo",
+  "actionExitImmersive": "Esci da schermo intero"
 }

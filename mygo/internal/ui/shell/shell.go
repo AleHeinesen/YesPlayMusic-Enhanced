@@ -201,12 +201,13 @@ func View(app App) func() {
 						Settings: app.Settings,
 						Notify:   toast.Show,
 						Content:  app.Content, SongMenu: views.SongMenu, SongMenuItems: views.SongMenuItems,
-						FullScreen:    app.FullScreen,
-						QualityState:  quality.State,
-						QualityOpen:   quality.Open,
-						QualitySelect: quality.SelectCurrent,
-						Chorus:        chorus,
-						PreviewCover:  coverPreview.Open,
+						FullScreen:       app.FullScreen,
+						ToggleFullScreen: app.ToggleFullScreen,
+						QualityState:     quality.State,
+						QualityOpen:      quality.Open,
+						QualitySelect:    quality.SelectCurrent,
+						Chorus:           chorus,
+						PreviewCover:     coverPreview.Open,
 					}
 					// What Now Playing covers costs nothing: it takes no frames.
 					covered := now.View().Get

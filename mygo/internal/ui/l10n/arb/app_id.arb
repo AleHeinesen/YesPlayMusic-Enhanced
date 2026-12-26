@@ -727,5 +727,7 @@
   "downloadProgressUnknown": "Mengunduh {done} · {speed}",
   "chorusStart": "Awal reff",
   "chorusEnd": "Akhir reff",
-  "listSearchPlaceholder": "Cari lagu"
+  "listSearchPlaceholder": "Cari lagu",
+  "actionEnterImmersive": "Layar penuh imersif",
+  "actionExitImmersive": "Keluar dari layar penuh"
 }

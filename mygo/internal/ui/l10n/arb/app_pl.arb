@@ -727,5 +727,7 @@
   "downloadProgressUnknown": "Pobieranie {done} · {speed}",
   "chorusStart": "Początek refrenu",
   "chorusEnd": "Koniec refrenu",
-  "listSearchPlaceholder": "Szukaj utworów"
+  "listSearchPlaceholder": "Szukaj utworów",
+  "actionEnterImmersive": "Tryb pełnoekranowy",
+  "actionExitImmersive": "Zakończ pełny ekran"
 }

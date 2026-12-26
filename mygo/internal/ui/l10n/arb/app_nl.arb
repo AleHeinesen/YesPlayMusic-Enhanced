@@ -727,5 +727,7 @@
   "downloadProgressUnknown": "Downloaden {done} · {speed}",
   "chorusStart": "Begin refrein",
   "chorusEnd": "Einde refrein",
-  "listSearchPlaceholder": "Nummers zoeken"
+  "listSearchPlaceholder": "Nummers zoeken",
+  "actionEnterImmersive": "Volledig scherm",
+  "actionExitImmersive": "Volledig scherm afsluiten"
 }
