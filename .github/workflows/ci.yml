@@ -1,8 +1,6 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -87,37 +85,6 @@ jobs:
       - name: go test -race
         run: go test -race -skip 'TestTurningAnOrderRoundMovesNothing/ru' ./...
 
-  scope:
-    name: Determine CI scope
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: .
-    outputs:
-      run_macos_package: ${{ steps.check.outputs.run_macos_package }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 2
-      - id: check
-        run: |
-          run=false
-          case "${{ github.event_name }}" in
-            pull_request | workflow_dispatch)
-              run=true
-              ;;
-            push)
-              if [ -z "$(git tag --points-at HEAD 'v*')" ] && ! git log -1 --pretty=%s | grep -qE '^chore\(release\):'; then
-                changed=$(git diff --name-only HEAD^1 HEAD 2>/dev/null || true)
-                if printf '%s\n' "$changed" | grep -qE '^(mygo/packaging/macos/|mygo/native/|mygo/scripts/(package|island|tap)\.sh$)'; then
-                  run=true
-                fi
-              fi
-              ;;
-          esac
-          echo "run_macos_package=$run" >> "$GITHUB_OUTPUT"
-          echo "run_macos_package=$run"
-
   # The release packages, unsigned and without the updater: what
   # release.yml builds, minus the keys.
   package:
@@ -150,13 +117,8 @@ jobs:
           path: ${{ runner.temp }}/dist/YesPlayMusic-*-windows-x64/
           retention-days: 1
 
-  # macOS dry-run packages run only on PRs, manual runs, or pushes touching
-  # macOS packaging/native code (release.yml builds both architectures on v*
-  # tags) so routine pushes to main only need one macOS runner for tests.
   package-macos:
     name: Package (${{ matrix.target }})
-    needs: scope
-    if: needs.scope.outputs.run_macos_package == 'true'
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
