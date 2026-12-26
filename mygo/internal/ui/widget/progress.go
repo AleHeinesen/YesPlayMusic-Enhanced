@@ -25,9 +25,9 @@ type ProgressLook struct {
 	// Chorus optionally supplies the current song's chorus/highlight ranges to
 	// mark along the timeline.
 	Chorus func() []model.ChorusSegment
-	// ChorusUnplayed and ChorusPlayed tint the chorus highlight band and
-	// start/end ticks over unplayed and played portions of the bar (plus their
-	// hover intensities).
+	// ChorusUnplayed and ChorusPlayed tint the flush-bottom chorus line and
+	// start/end anchor dots over unplayed and played portions of the bar (plus
+	// their hover intensities).
 	ChorusUnplayed      s.Color
 	ChorusUnplayedHover s.Color
 	ChorusPlayed        s.Color
@@ -239,9 +239,6 @@ func (b *Progress) draw(p *ui.Painter, r ui.Rect) {
 	}
 	p.Clip(r, b.look.Radius, func() {
 		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: played, H: r.H}, b.look.Played, 0)
-		if dur > 0 && len(segs) > 0 {
-			b.drawChorusBands(p, r, segs, dur, played, pointer)
-		}
 		switch {
 		case dragging:
 			p.Fill(ui.Rect{X: r.X + played - 1, Y: r.Y + b.look.LineInset, W: 2, H: r.H - 2*b.look.LineInset}, theme.Accent, 1)
@@ -249,14 +246,10 @@ func (b *Progress) draw(p *ui.Painter, r ui.Rect) {
 			if hoverX > played {
 				p.Fill(ui.Rect{X: r.X + played, Y: r.Y, W: hoverX - played, H: r.H}, b.look.Ahead, 0)
 			}
-			lineCol := b.look.Pointer
-			if snap.kind != chorusSnapNone {
-				lineCol = theme.Accent
-			}
-			p.Fill(ui.Rect{X: r.X + hoverX - 1, Y: r.Y, W: 2, H: r.H}, lineCol, 0)
+			p.Fill(ui.Rect{X: r.X + hoverX - 1, Y: r.Y, W: 2, H: r.H}, b.look.Pointer, 0)
 		}
 		if dur > 0 && len(segs) > 0 {
-			b.drawChorusTicks(p, r, segs, dur, played, pointer, snap)
+			b.drawChorusMarkers(p, r, segs, dur, played, pointer, snap)
 		}
 		if b.look.Over != nil {
 			b.look.Over(p, r, r.X+played)
@@ -298,79 +291,46 @@ func chorusSegHovered(pointer, sx, ex float32) bool {
 	return float32(math.Abs(float64(pointer-sx))) <= chorusSnapPixels
 }
 
-// drawChorusBands paints a soft translucent highlight band across each chorus
-// interval together with a crisp bottom connector rail linking start and end.
-func (b *Progress) drawChorusBands(p *ui.Painter, r ui.Rect, segs []model.ChorusSegment, dur time.Duration, played, pointer float32) {
-	const railH = float32(2)
+// drawChorusMarkers paints a slim flush-bottom connector line across each
+// chorus interval with start/end anchor dots anchored right against the bottom
+// edge. Hovering brightens the segment; snapping enlarges and highlights that
+// specific boundary dot with a subtle adaptive glow.
+func (b *Progress) drawChorusMarkers(p *ui.Painter, r ui.Rect, segs []model.ChorusSegment, dur time.Duration, played, pointer float32, snap chorusSnap) {
 	splitX := r.X + played
-	for _, seg := range segs {
-		if seg.Start <= 0 || seg.Start >= dur || seg.End <= seg.Start {
-			continue
-		}
-		sx := r.W * float32(fractionOf(seg.Start, dur))
-		ex := r.W * float32(fractionOf(min(seg.End, dur), dur))
-		if ex <= sx {
-			continue
-		}
-		hovered := chorusSegHovered(pointer, sx, ex)
-		unplayedCol, playedCol := b.chorusColors(hovered)
-
-		bandAlpha := float32(0.09)
-		railAlpha := float32(0.32)
-		if hovered {
-			bandAlpha = 0.15
-			railAlpha = 0.55
-		}
-		bandRect := ui.Rect{X: r.X + sx, Y: r.Y, W: ex - sx, H: r.H}
-		railRect := ui.Rect{X: r.X + sx, Y: r.Y + r.H - railH, W: ex - sx, H: railH}
-
+	paintSplit := func(rect ui.Rect, radius float32, unplayedCol, playedCol s.Color) {
 		if splitX > r.X {
 			p.Clip(ui.Rect{X: r.X, Y: r.Y, W: splitX - r.X, H: r.H}, 0, func() {
-				p.Fill(bandRect, playedCol.Alpha(bandAlpha), 0)
-				p.Fill(railRect, playedCol.Alpha(railAlpha), 0)
+				p.Fill(rect, playedCol, radius)
 			})
 		}
 		if splitX < r.X+r.W {
 			p.Clip(ui.Rect{X: splitX, Y: r.Y, W: r.X + r.W - splitX, H: r.H}, 0, func() {
-				p.Fill(bandRect, unplayedCol.Alpha(bandAlpha), 0)
-				p.Fill(railRect, unplayedCol.Alpha(railAlpha), 0)
+				p.Fill(rect, unplayedCol, radius)
 			})
 		}
 	}
-}
 
-// drawChorusTicks paints minimal vertical chapter-style ticks at each chorus
-// start and end boundary. Hovering a chorus raises its ticks; snapping to a
-// boundary highlights and extends that exact tick in the accent color.
-func (b *Progress) drawChorusTicks(p *ui.Painter, r ui.Rect, segs []model.ChorusSegment, dur time.Duration, played, pointer float32, snap chorusSnap) {
-	splitX := r.X + played
-	baseY := r.Y + r.H - 2
-	restH := min(float32(11), r.H*0.19)
-	hoverH := min(float32(15), r.H*0.26)
-	snapH := min(float32(22), r.H*0.36)
-
-	paintTick := func(tx float32, hovered, snapped bool, unplayedCol, playedCol s.Color) {
-		tickW, tickH := float32(2), restH
+	paintDot := func(tx float32, hovered, snapped bool, unplayedCol, playedCol s.Color) {
+		d := float32(5)
 		if snapped {
-			tickW, tickH = 3, snapH
+			d = 8
 		} else if hovered {
-			tickH = hoverH
+			d = 6
 		}
-		rect := ui.Rect{X: r.X + tx - tickW/2, Y: baseY - tickH, W: tickW, H: tickH}
+		cx := r.X + tx
+		cy := r.Y + r.H - d/2
 		if snapped {
-			p.Fill(rect, theme.Accent, tickW/2)
+			unplayedHi, playedHi := b.chorusColors(true)
+			unplayedHi, playedHi = unplayedHi.Alpha(1), playedHi.Alpha(1)
+			haloD := d + 4
+			haloRect := ui.Rect{X: cx - haloD/2, Y: cy - haloD/2, W: haloD, H: haloD}
+			paintSplit(haloRect, haloD/2, unplayedHi.Alpha(0.30), playedHi.Alpha(0.24))
+			dotRect := ui.Rect{X: cx - d/2, Y: cy - d/2, W: d, H: d}
+			paintSplit(dotRect, d/2, unplayedHi, playedHi)
 			return
 		}
-		if splitX > r.X {
-			p.Clip(ui.Rect{X: r.X, Y: r.Y, W: splitX - r.X, H: r.H}, 0, func() {
-				p.Fill(rect, playedCol, tickW/2)
-			})
-		}
-		if splitX < r.X+r.W {
-			p.Clip(ui.Rect{X: splitX, Y: r.Y, W: r.X + r.W - splitX, H: r.H}, 0, func() {
-				p.Fill(rect, unplayedCol, tickW/2)
-			})
-		}
+		dotRect := ui.Rect{X: cx - d/2, Y: cy - d/2, W: d, H: d}
+		paintSplit(dotRect, d/2, unplayedCol, playedCol)
 	}
 
 	for i, seg := range segs {
@@ -385,9 +345,23 @@ func (b *Progress) drawChorusTicks(p *ui.Painter, r ui.Rect, segs []model.Chorus
 		}
 		hovered := chorusSegHovered(pointer, sx, ex)
 		unplayedCol, playedCol := b.chorusColors(hovered)
-		paintTick(sx, hovered, snap.kind == chorusSnapStart && snap.segIdx == i, unplayedCol, playedCol)
+
+		if hasEnd && ex > sx {
+			railH := float32(2)
+			railUnplayed := unplayedCol.Alpha(0.38)
+			railPlayed := playedCol.Alpha(0.30)
+			if hovered {
+				railH = 2.5
+				railUnplayed = unplayedCol.Alpha(0.76)
+				railPlayed = playedCol.Alpha(0.62)
+			}
+			railRect := ui.Rect{X: r.X + sx, Y: r.Y + r.H - railH, W: ex - sx, H: railH}
+			paintSplit(railRect, railH/2, railUnplayed, railPlayed)
+		}
+
+		paintDot(sx, hovered, snap.kind == chorusSnapStart && snap.segIdx == i, unplayedCol, playedCol)
 		if hasEnd {
-			paintTick(ex, hovered, snap.kind == chorusSnapEnd && snap.segIdx == i, unplayedCol, playedCol)
+			paintDot(ex, hovered, snap.kind == chorusSnapEnd && snap.segIdx == i, unplayedCol, playedCol)
 		}
 	}
 }
