@@ -34,14 +34,6 @@ func (n *Page) bar(c *controls) {
 		s.Position(s.Absolute), s.Left(margin), s.Right(margin), s.Bottom(barBottom), s.Gap(8), s.Align(s.End),
 		ui.LiveOpacity(func() float32 { return 1 - c.hidden.Get() }),
 	).Children(func() {
-		if n.ToggleFullScreen != nil {
-			widget.Segment(button, 24, n.toggleImmersive, func() widget.SegmentState {
-				if n.FullScreen != nil && n.FullScreen.Get() {
-					return widget.SegmentState{Icon: "minimize", Label: l10n.ActionExitImmersive(), Color: theme.White}
-				}
-				return widget.SegmentState{Icon: "maximize", Label: l10n.ActionEnterImmersive(), Color: theme.White}
-			})
-		}
 		widget.Segment(button, 24, n.Navigation.CloseNowPlaying, fixed("chevron-down", l10n.ActionCollapse(), theme.White))
 		n.progress(c)
 		look := button
