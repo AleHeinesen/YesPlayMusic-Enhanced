@@ -127,7 +127,7 @@ func (n *Page) page(up *ui.Animated, closing func() bool) {
 	n.cmtTotal = ui.NewSignal(0)
 	loadStats := func(t *model.Track) {
 		n.cmtTotal.Set(0)
-		if n.Content == nil || t == nil || !t.FromPlugin() {
+		if n.Content == nil || t == nil {
 			n.stats.Set(nil)
 			return
 		}
