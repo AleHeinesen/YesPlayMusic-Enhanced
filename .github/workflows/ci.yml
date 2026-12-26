@@ -96,12 +96,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: macos-arm64, runner: macos-latest }
-          - { target: macos-x64, runner: macos-15-intel }
-          - { target: windows-x64, runner: ubuntu-24.04 }
-          - { target: windows-arm64, runner: ubuntu-24.04 }
-          - { target: linux-x64, runner: ubuntu-24.04 }
-          - { target: linux-arm64, runner: ubuntu-24.04 }
+          - { target: macos-arm64, arch: arm64, runner: macos-15 }
+          - { target: macos-x64, arch: x64, runner: macos-15-intel }
+          - { target: windows-x64, arch: x64, runner: ubuntu-24.04 }
+          - { target: windows-arm64, arch: arm64, runner: ubuntu-24.04 }
+          - { target: linux-x64, arch: x64, runner: ubuntu-24.04 }
+          - { target: linux-arm64, arch: arm64, runner: ubuntu-24.04 }
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -113,9 +113,18 @@ jobs:
           cache-dependency-path: mygo/go.sum
       - if: startsWith(matrix.target, 'windows-')
         run: sudo apt-get update && sudo apt-get install -y libarchive-tools
-      - if: startsWith(matrix.target, 'macos-')
+      - id: mpv-cache
+        name: Cache macOS libmpv
+        if: startsWith(matrix.target, 'macos-')
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/mpv-cache
+          key: macos-libmpv-v1-${{ matrix.arch }}-${{ hashFiles('mygo/packaging/macos/mpv/**') }}
+      - if: startsWith(matrix.target, 'macos-') && steps.mpv-cache.outputs.cache-hit != 'true'
         run: packaging/macos/mpv/ci-tools.sh
-      - run: scripts/package.sh ${{ matrix.target }} "$RUNNER_TEMP/dist"
+      - env:
+          MPV_CACHE_DIR: ${{ startsWith(matrix.target, 'macos-') && format('{0}/mpv-cache', runner.temp) || '' }}
+        run: scripts/package.sh ${{ matrix.target }} "$RUNNER_TEMP/dist"
       - name: Verify the packaged libmpv at the app's actual load path
         if: startsWith(matrix.target, 'macos-')
         run: |

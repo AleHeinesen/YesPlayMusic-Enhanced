@@ -6,6 +6,22 @@ arch=${1:?arm64 or x86_64}; work=${2:?empty working directory}; app=${3:?app bun
 case "$arch" in arm64) cpu=aarch64 ;; x86_64) cpu=x86_64 ;; *) exit 2 ;; esac
 [ "$(uname -s)" = Darwin ] || { echo 'Xcode and the macOS SDK are required' >&2; exit 1; }
 here=$(cd "$(dirname "$0")" && pwd)
+# Fast path: reuse a verified cached libmpv build when MPV_CACHE_DIR already
+# holds the matching dylib, license notices, and LGPL source tarball.
+cache_dir=
+if [ -n "${MPV_CACHE_DIR:-}" ]; then
+    mkdir -p "$MPV_CACHE_DIR"
+    cache_dir=$(cd "$MPV_CACHE_DIR" && pwd)
+    if [ -f "$cache_dir/libmpv.2.dylib" ] && [ -d "$cache_dir/notices" ] && [ -f "$cache_dir/libmpv-source.tar" ]; then
+        lipo "$cache_dir/libmpv.2.dylib" -verify_arch "$arch"
+        mkdir -p "$app/Contents/Frameworks" "$app/Contents/Resources/libmpv" "$(dirname "$sources")"
+        cp "$cache_dir/libmpv.2.dylib" "$app/Contents/Frameworks/libmpv.2.dylib"
+        cp -R "$cache_dir/notices/." "$app/Contents/Resources/libmpv/"
+        cp "$cache_dir/libmpv-source.tar" "$sources"
+        echo "mpv/build.sh: restored cached libmpv for $arch"
+        exit 0
+    fi
+fi
 mkdir -p "$work"
 cd "$work"
 work=$(pwd)
@@ -128,3 +144,12 @@ for f in mpv/Copyright mpv/LICENSE.LGPL ffmpeg/LICENSE.md ffmpeg/COPYING.LGPLv2.
     Vulkan-Headers/LICENSES/MIT.txt; do
     cp "$f" "$notices/$(echo "$f" | tr / -)"
 done
+
+if [ -n "$cache_dir" ]; then
+    rm -rf "$cache_dir/notices"
+    mkdir -p "$cache_dir/notices"
+    cp "$lib" "$cache_dir/libmpv.2.dylib"
+    cp -R "$notices/." "$cache_dir/notices/"
+    cp "$sources" "$cache_dir/libmpv-source.tar"
+    echo "mpv/build.sh: populated libmpv cache for $arch"
+fi
