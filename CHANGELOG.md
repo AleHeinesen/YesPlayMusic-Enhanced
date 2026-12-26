@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [3.2.8] - 2026-12-26
+
+- 正在播放页顶部栏布局优化：将「喜欢（爱心 + 数量）」从底栏移至顶部评论左侧，「评论」按钮精简为气泡图标 + 数量（去掉文字标签），整体更清爽紧凑。 / Refined the Now Playing top pill bar: moved the Like heart button (+ count) from the bottom bar to the left of Comments, and simplified the Comments tab pill to a speech-bubble icon + count without a text label.
+- 移除正在播放队列顶部的搜索框，保持队列界面简洁。 / Removed the inline search input from the Now Playing playback queue to keep the queue header clean.
+- 优化 GitHub Actions macOS 打包速度：为 `libmpv` / `ffmpeg` 编译产物增加 `actions/cache@v6` 缓存（按 `mygo/packaging/macos/mpv/**` 哈希自动失效），并将 `macos-arm64` 发版切换至苹果芯片 `macos-15` runner。 / Accelerated GitHub Actions macOS packaging by caching compiled `libmpv` artifacts with `actions/cache@v6` (keyed on `mygo/packaging/macos/mpv/**`) and running `macos-arm64` releases on the Apple Silicon `macos-15` runner.
+
 ## [3.2.7] - 2026-12-26
 
 - 正在播放页新增「全屏沉浸模式」：顶部标签栏「播放队列」右侧新增全屏沉浸按钮，点击后自动切回歌词视图、进入系统全屏并立即隐藏上下控制栏，仅保留封面与歌曲/歌词信息；仅当鼠标触碰顶部或底部边缘时同步平滑唤出上下控制栏（屏幕中间移动零误触），离开边缘约 1.2 秒后自动隐藏；按 `ESC` 优先退出全屏（停留在正在播放页），亦可点击顶部退出全屏按钮或按 `F11` 退出。 / Added Immersive Full-Screen mode to Now Playing: a dedicated toggle button to the right of the Queue tab switches to Lyrics, enters OS full screen, and immediately hides top tabs and bottom controls so only the cover and song/lyrics remain; moving in the center never wakes the UI, while touching the top or bottom edge smoothly reveals both bars together (auto-hiding 1.2s after leaving); pressing `ESC` exits full screen first without closing Now Playing.
