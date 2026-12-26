@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 )
 
 const scutilSays = `
@@ -84,5 +85,89 @@ func TestRequestsHeedTheProxy(t *testing.T) {
 	}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Errorf("%v\n%s", err, out)
+	}
+}
+
+func TestParseWindowsProxy(t *testing.T) {
+	cases := []struct {
+		name           string
+		enable         uint64
+		server         string
+		override       string
+		wantProxy      string
+		wantBypassPart string
+	}{
+		{
+			name:           "clash simple host:port",
+			enable:         1,
+			server:         "127.0.0.1:7897",
+			override:       "localhost;127.*;10.*;192.168.*;*.local;<local>",
+			wantProxy:      "http://127.0.0.1:7897",
+			wantBypassPart: "localhost,.local",
+		},
+		{
+			name:           "scheme-mapped prefers https",
+			enable:         1,
+			server:         "http=127.0.0.1:10809;https=127.0.0.1:10810;socks=127.0.0.1:10808",
+			override:       "<local>;*.corp.example",
+			wantProxy:      "http://127.0.0.1:10810",
+			wantBypassPart: ".corp.example",
+		},
+		{
+			name:      "socks-only fallback",
+			enable:    1,
+			server:    "socks=127.0.0.1:10808",
+			wantProxy: "socks5://127.0.0.1:10808",
+		},
+		{
+			name:      "disabled proxy",
+			enable:    0,
+			server:    "127.0.0.1:7897",
+			wantProxy: "",
+		},
+	}
+	for _, tc := range cases {
+		p, d := parseWindowsProxy(tc.enable, tc.server, tc.override)
+		if p != tc.wantProxy || d != tc.wantBypassPart {
+			t.Errorf("%s: got (%q, %q), want (%q, %q)", tc.name, p, d, tc.wantProxy, tc.wantBypassPart)
+		}
+	}
+}
+
+func TestDynamicSystemProxyReflectsLiveToggle(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	curProxy := ""
+	pf := newDynamicProxyFunc(
+		func(string) string { return "" },
+		func() (string, string) { return curProxy, "" },
+		func() bool { return false },
+		func() time.Time { return now },
+		5*time.Second,
+	)
+
+	req, _ := http.NewRequest(http.MethodGet, "https://github.com/AleHeinesen/YesPlayMusic-Enhanced", nil)
+	if u, err := pf(req); err != nil || u != nil {
+		t.Fatalf("proxy off: got (%v, %v), want (nil, nil)", u, err)
+	}
+
+	// User turns on Clash/v2rayN after launching the app.
+	curProxy = "http://127.0.0.1:7897"
+	now = now.Add(6 * time.Second)
+	u, err := pf(req)
+	if err != nil || u == nil || u.String() != "http://127.0.0.1:7897" {
+		t.Fatalf("proxy turned on: got (%v, %v), want http://127.0.0.1:7897", u, err)
+	}
+
+	// Localhost still bypasses the system proxy.
+	localReq, _ := http.NewRequest(http.MethodGet, "http://127.0.0.1:47800/", nil)
+	if lu, err := pf(localReq); err != nil || lu != nil {
+		t.Fatalf("localhost must bypass proxy: got (%v, %v)", lu, err)
+	}
+
+	// User turns off proxy later.
+	curProxy = ""
+	now = now.Add(6 * time.Second)
+	if u, err := pf(req); err != nil || u != nil {
+		t.Fatalf("proxy turned off: got (%v, %v), want (nil, nil)", u, err)
 	}
 }
