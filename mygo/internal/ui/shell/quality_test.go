@@ -1145,7 +1145,8 @@ export function trackStats({ id }) {
 
 	w.app.Navigation.OpenNowPlaying(navigation.Lyrics)
 	w.until(func() bool {
-		return w.HasText("叶惠美") && w.HasText("评论") && w.HasText("71 万") && w.HasText("684 万")
+		_, hasCommentsBtn := w.shown("评论")
+		return w.HasText("叶惠美") && hasCommentsBtn && w.HasText("71 万") && w.HasText("684 万")
 	})
 
 	// Open Comments tab -> NetEase hot comment, 推荐 sort tab, and 展开 352 条回复 appear.

@@ -270,19 +270,94 @@ func (n *Page) column() {
 	})
 }
 
-// tabs choose what the column shows.
+// tabs choose what the column shows, along with the song's like & immersive
+// full-screen actions.
 func (n *Page) tabs(c *controls) {
 	ui.Row().PassThrough(true).IgnoreInput(c.gone).AccessHidden(c.gone).Style(
 		s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(tabsTop), s.Justify(s.Center), s.Gap(8),
 		ui.LiveOpacity(func() float32 { return 1 - c.hidden.Get() }),
 	).Children(func() {
 		n.tab(l10n.NowPlaying(), navigation.Lyrics)
-		ui.Show(func() bool { return n.can("comments") }, func() { n.tabWithCount(l10n.NpComments(), navigation.Comments, n.commentCount) })
+		ui.Show(func() bool { return n.Playback.Current().Get().FromPlugin() }, n.heartTabButton)
+		ui.Show(func() bool { return n.can("comments") }, func() { n.commentTabButton(n.commentCount) })
 		n.tab(l10n.Queue(), navigation.Queue)
 		ui.Show(func() bool { return n.can("similar") }, func() { n.tab(l10n.NpSimilar(), navigation.Similar) })
 		if n.ToggleFullScreen != nil {
 			n.immersiveTabButton()
 		}
+	})
+}
+
+func (n *Page) heartTabButton() {
+	liked := func() bool {
+		t := n.Playback.Current().Get()
+		return t != nil && n.Likes.Has(t.Key())
+	}
+	toggle := func() {
+		if t := n.Playback.Current().Peek(); t != nil {
+			n.Likes.Toggle(t.Key())
+		}
+	}
+	label := func() string { return widget.HeartLabel(liked()) }
+	hasCount := func() bool { return n.trackStats().Likes > 0 }
+	fade := ui.Animate(&ui.Transition{Colors: true, Animation: theme.Curve(160*time.Millisecond, ui.Linear)})
+	ui.ButtonBase().Label(label).Tooltip(label).OnClick(toggle).Group().
+		Style(widget.Press(0.95)).Children(func() {
+		ui.Row().Style(
+			s.Height(40), s.MinWidth(40), s.PaddingX(11), s.Radius(20),
+			s.Align(s.Center), s.Justify(s.Center), s.Gap(6), s.Background(white(0.08)),
+			s.When(hasCount, s.PaddingX(14)),
+			s.GroupHover(s.Background(white(0.12))), s.GroupPressed(s.Background(white(0.04))), fade,
+		).Children(func() {
+			ui.Icon(func() *ui.SVG {
+				if liked() {
+					return assets.Icon("heart-filled", 24)
+				}
+				return assets.Icon("heart", 24)
+			}).Style(
+				s.Size(18), s.TextColor(theme.Ink),
+				s.When(liked, s.TextColor(widget.Heart)), fade,
+			)
+			ui.Show(hasCount, func() {
+				ui.Text(func() string { return l10n.ShortCount(n.trackStats().Likes) }).Style(
+					theme.Text(13, 700, theme.Body), theme.Digits,
+					s.TextColor(white(0.8)), s.When(liked, s.TextColor(theme.Ink)), fade,
+				)
+			})
+		})
+	})
+}
+
+func (n *Page) commentTabButton(count func() int) {
+	chosen := func() bool {
+		at := n.Navigation.Tab().Get()
+		if at == navigation.Comments && !n.can("comments") || at == navigation.Similar && !n.can("similar") {
+			at = navigation.Queue
+		}
+		return at == navigation.Comments
+	}
+	hasCount := func() bool { return count != nil && count() > 0 }
+	fade := ui.Animate(&ui.Transition{Colors: true, Animation: theme.Curve(160*time.Millisecond, ui.Linear)})
+	ui.ButtonBase().Label(l10n.NpComments()).Tooltip(l10n.NpComments()).OnClick(func() {
+		n.Navigation.OpenNowPlaying(navigation.Comments)
+	}).Group().Style(widget.Press(0.95)).Children(func() {
+		ui.Row().Style(
+			s.Height(40), s.MinWidth(40), s.PaddingX(11), s.Radius(20),
+			s.Align(s.Center), s.Justify(s.Center), s.Gap(6), s.Background(white(0.08)),
+			s.When(hasCount, s.PaddingX(14)),
+			s.GroupHover(s.Background(white(0.12))), s.GroupPressed(s.Background(white(0.04))),
+			s.When(chosen, s.Background(theme.Ink), s.GroupHover(s.Background(theme.Ink)), s.GroupPressed(s.Background(theme.Ink))), fade,
+		).Children(func() {
+			ui.Icon(assets.Icon("comment", 24)).Style(
+				s.Size(18), s.TextColor(theme.Ink), s.When(chosen, s.TextColor(theme.Ground)), fade,
+			)
+			ui.Show(hasCount, func() {
+				ui.Text(func() string { return l10n.ShortCount(count()) }).Style(
+					theme.Text(13, 700, theme.Body), theme.Digits,
+					s.TextColor(white(0.8)), s.When(chosen, s.TextColor(black(0.75))), fade,
+				)
+			})
+		})
 	})
 }
 

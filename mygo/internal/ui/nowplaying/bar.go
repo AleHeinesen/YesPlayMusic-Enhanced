@@ -46,7 +46,6 @@ func (n *Page) bar(c *controls) {
 			widget.Segment(look, 28, pb.Next, fixed("next", l10n.ActionNext(), theme.Ground))
 		})
 		widget.PlayModeButton(pb, button, theme.Accent, theme.White)
-		ui.Show(func() bool { return pb.Current().Get().FromPlugin() }, n.heart)
 		widget.Volume(pb, widget.VolumeLook{
 			Width: button.Width, Height: barHeight, Radius: barRadius, Box: s.Background(black(0.22)),
 			Fill: theme.White, Icon: theme.White, IconFilled: theme.Ground,
@@ -120,29 +119,4 @@ func (n *Page) progress(c *controls) {
 	b.View(func() {})
 	ui.Watch(b.Elapsed, func(string, string) { b.Repaint() })
 	ui.Watch(b.Total, func(string, string) { b.Repaint() })
-}
-
-// heart likes the current song and shows its favorite/like count when known.
-func (n *Page) heart() {
-	liked := func() bool {
-		t := n.Playback.Current().Get()
-		return t != nil && n.Likes.Has(t.Key())
-	}
-	toggle := func() {
-		if t := n.Playback.Current().Peek(); t != nil {
-			n.Likes.Toggle(t.Key())
-		}
-	}
-	look := button
-	look.PopOn = liked
-	widget.Segment(look, 24, toggle, func() widget.SegmentState {
-		sub := ""
-		if likes := n.trackStats().Likes; likes > 0 {
-			sub = l10n.ShortCount(likes)
-		}
-		if liked() {
-			return widget.SegmentState{Icon: "heart-filled", Label: widget.HeartLabel(true), Color: widget.Heart, Sub: sub}
-		}
-		return widget.SegmentState{Icon: "heart", Label: widget.HeartLabel(false), Color: theme.White, Sub: sub}
-	})
 }
