@@ -5,14 +5,14 @@ body:
   - type: markdown
     attributes:
       value: |
-        提交前请先搜索一下有没有相同的 Issue。插件（音乐源）本身的问题请找插件作者。
-        安全问题请不要公开提交，见 [SECURITY.zh-CN.md](https://github.com/qier222/YesPlayMusic/blob/main/SECURITY.zh-CN.md)。
+        提交前请先搜索一下有没有相同的 Issue。如果是某个音乐源插件自身接口问题，也欢迎直接去对应增强插件仓库反馈。
+        安全问题请不要公开提交，见 [SECURITY.zh-CN.md](https://github.com/AleHeinesen/YesPlayMusic-Enhanced/blob/main/SECURITY.zh-CN.md)。
   - type: input
     id: version
     attributes:
       label: 应用版本 / App version
       description: 设置 → 关于 里可以看到
-      placeholder: "3.0.0"
+      placeholder: "3.2.0"
     validations:
       required: true
   - type: dropdown
@@ -38,7 +38,7 @@ body:
     attributes:
       label: 音乐源 / Music source
       description: 出问题时用的是本地音乐还是哪个插件（插件名和版本）
-      placeholder: "本地音乐 / Subsonic 0.1.0"
+      placeholder: "本地音乐 / 酷狗音乐 Lite 1.4.0 / 网易云音乐 1.5.0 / 小林的音源扩展 1.0.7"
   - type: textarea
     id: what
     attributes:

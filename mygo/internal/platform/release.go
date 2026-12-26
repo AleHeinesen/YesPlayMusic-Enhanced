@@ -12,7 +12,7 @@ import (
 )
 
 // Repo is where this customized build is developed and released.
-const Repo = "AleHeinesen/YesPlayMusic"
+const Repo = "AleHeinesen/YesPlayMusic-Enhanced"
 
 // ReleaseInfo describes the latest published GitHub release and the matching
 // package asset for the current OS and CPU architecture.
