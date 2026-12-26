@@ -41,12 +41,12 @@ English | [简体中文](README.zh-CN.md)
 - **Enhanced artist page**: Expandable album grid plus a dedicated "All Songs" paginated view with Hot / Latest sorting.
 
 ### 4. Now Playing & UI Polish
-- **Adaptive chorus waveform timeline**: Highlights chorus ranges directly on the progress bar with an adaptive mini-waveform that splits seamlessly across played/unplayed progress and jumps straight to the chorus on click.
+- **Adaptive chorus waveform timeline & hover lyric preview**: Displays a flush-bottom chorus micro-waveform framed by start/end anchor dots with dual-end magnetic snapping; hovering previews the lyric line at that timestamp (switching to the scrubbed time while pressed/dragging) with symmetric inverse-contrast forward/backward hover zones and an adaptive highlight drag handle.
 - **Cover layout switcher & lightbox save**: Toggle between **Classic Tilt** and **Full Cover** in Now Playing; long-press any cover to open a full-resolution lightbox and save the original image.
 - **Unified play-mode popover**: Combines Shuffle and Repeat into a single popover menu (Repeat All / Repeat One / Shuffle).
 - **Full numbered playback queue**: Displays the entire queue including already-played tracks with index numbers; clicking Previous jumps directly to the previous track.
 - **Per-section sidebar memory & auto-locate**: Remembers the last route per sidebar tab (without polluting tabs with standalone artist/album pages), auto-scrolls playing lists to the active track, and provides a floating locate button.
-- **Playlist search, sorting, scrollbar & full editing**: Search inside playlists by title, artist, album, full Pinyin, or Pinyin initials with live match counts; sort by Default, Title, Artist, Album, or Added Time; scroll smoothly with a web-style vertical scrollbar (draggable thumb + clickable/holdable up/down arrows); create empty playlists and edit playlist name, description, tags, and cloud cover image across supported platforms.
+- **Universal in-list song search, sorting, scrollbar & full playlist editing**: Search inside playlists, folders, Library Songs, Album Tracks, Artist All Songs, Profile Top Songs, and the Now Playing Queue by title, artist, album, full Pinyin, or Pinyin initials with live match counts; sort playlists by Default, Title, Artist, Album, or Added Time; scroll smoothly with a web-style vertical scrollbar (draggable thumb + clickable/holdable up/down arrows); create empty playlists and edit playlist name, description, tags, and cloud cover image across supported platforms.
 - **4-channel song sharing**: Share any track via copy link, copy share text, scannable QR code dialog, or high-resolution PNG share card export.
 - **HD artwork & progressive cross-source cover backfill**: Auto-upgrades CDN cover resolution, backfills coverless playlists (e.g. Liked Songs) and cross-source tracks with synchronous disk-cache hydration, playlist prefetching, and 250ms progressive high-res upgrades.
 

@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [3.2.6] - 2026-12-26
+
+- 进度条交互全面升级：鼠标悬停时间轴预览对应位置的歌词（前奏、间奏或纯音乐自动回退显示时间），鼠标按下/拖动时切换为当前时间戳；往前与往后悬停均提供自适应反色预览区与光标线，点击/拖动改为自然自适应高亮手柄。 / Upgraded timeline interaction: hovering previews the lyric line at that position (falling back to timestamps during intros, interludes, or untimed tracks) while pressing/dragging switches to the scrubbed timestamp; both forward and backward hovers render inverse-contrast preview zones and pointer hairlines, with an adaptive highlight drag handle.
+- 副歌时间轴升级为贴底零缝隙微波形 + 起止双端圆点标记，支持副歌起点与终点双端磁吸（悬停高亮放大、点击/拖动精准吸附）。 / Upgraded chorus timeline markers to a flush-bottom micro-waveform framed by start/end anchor dots with dual-end magnetic snapping and adaptive hover/snap highlights.
+- 为全应用全部音乐列表页补齐统一列表内搜索（支持歌名/歌手/专辑及中文全拼/拼音首字母、实时命中数与一键清空）：音乐库歌曲、专辑曲目、歌手全部歌曲、个人主页听歌排行与正在播放队列（保留真实队列序号并在筛选时自动禁用误拖拽）。 / Added unified in-list song search (title/artist/album + full Pinyin and initials, live match count, and clear button) across Library Songs, Album Tracks, Artist All Songs, Profile Top Songs, and Now Playing Queue (preserving true queue indices and disabling drag-reorder while filtered).
+- 恢复 libmpv 默认 `audio-buffer`（0.2s），修复 Linux 音频电平频谱同步偏移与 `TestLevelsFollowTheSound` 失败，同时保留 64MiB / 30s 流式缓存配置。 / Restored libmpv's default 0.2s `audio-buffer` to keep the audio level meter synchronized on Linux (fixing `TestLevelsFollowTheSound`) while retaining the 64MiB / 30s streaming demuxer cache.
+
 ## [3.2.5] - 2026-12-26
 
 - 修复开启系统代理时 GitHub 下载域名（`github.com`、`*.github.com`、`*.githubusercontent.com`）误走直连导致 Windows / macOS 更新与插件下载极慢的问题：有系统代理时优先走代理并在代理不可用时自动回落直连，国内音乐接口继续保持直连优先。 / Fixed slow app updates and plugin downloads when a system proxy is active by preferring the proxy for GitHub hosts (`github.com`, `*.github.com`, `*.githubusercontent.com`) with automatic direct fallback, while keeping domestic music APIs direct-first.
