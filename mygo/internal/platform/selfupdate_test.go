@@ -128,4 +128,14 @@ func TestFetchLatestReleaseFromAndExtractZip(t *testing.T) {
 	if string(got) != "new-exe-bytes" {
 		t.Fatalf("installed exe = %q, want new-exe-bytes", got)
 	}
+
+	// Verify Windows portable.zip -> setup.exe derivation for Program Files UAC upgrades.
+	sName, sURL, ok := windowsSetupAssetFor(
+		"YesPlayMusic-3.2.2-windows-x64-portable.zip",
+		"https://github.com/AleHeinesen/YesPlayMusic-Enhanced/releases/download/v3.2.2/YesPlayMusic-3.2.2-windows-x64-portable.zip",
+	)
+	if !ok || sName != "YesPlayMusic-3.2.2-windows-x64-setup.exe" ||
+		sURL != "https://github.com/AleHeinesen/YesPlayMusic-Enhanced/releases/download/v3.2.2/YesPlayMusic-3.2.2-windows-x64-setup.exe" {
+		t.Fatalf("windowsSetupAssetFor = (%q, %q, %v)", sName, sURL, ok)
+	}
 }
