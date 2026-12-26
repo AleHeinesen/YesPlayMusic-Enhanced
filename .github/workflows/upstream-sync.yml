@@ -71,6 +71,7 @@ jobs:
 
           if [ "$BEHIND" -eq 0 ] && [ "$FORCE_RELEASE" != "true" ]; then
             echo "Already up to date with upstream."
+            echo "### ✅ Already up to date with \`qier222/YesPlayMusic\` (\`$UPSTREAM_SHA\`)" >> "$GITHUB_STEP_SUMMARY"
             echo "synced=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -100,6 +101,8 @@ jobs:
           EOF
           )
               report_issue "$ISSUE_TITLE" "$ISSUE_BODY"
+              echo "### ⚠️ Rebase conflict with \`qier222/YesPlayMusic\` (\`$UPSTREAM_SHA\`) — release aborted" >> "$GITHUB_STEP_SUMMARY"
+              echo "An issue has been opened in this repository with the conflicting file list." >> "$GITHUB_STEP_SUMMARY"
               echo "synced=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
@@ -115,6 +118,7 @@ jobs:
           EOF
           )
               report_issue "$ISSUE_TITLE" "$ISSUE_BODY"
+              echo "### ⚠️ Verification failed after rebasing onto \`$UPSTREAM_SHA\` — release aborted" >> "$GITHUB_STEP_SUMMARY"
               echo "synced=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
@@ -153,6 +157,7 @@ jobs:
 
           echo "synced=true" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "### 🚀 Synced & tagged \`$TAG\` (building release packages)" >> "$GITHUB_STEP_SUMMARY"
 
   release:
     needs: sync
@@ -161,4 +166,5 @@ jobs:
     with:
       tag: ${{ needs.sync.outputs.tag }}
       draft: false
+      publish: true
     secrets: inherit

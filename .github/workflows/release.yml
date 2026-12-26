@@ -23,6 +23,11 @@ on:
         required: false
         type: boolean
         default: false
+      publish:
+        description: "Create and publish the GitHub Release"
+        required: false
+        type: boolean
+        default: true
   workflow_dispatch:
     inputs:
       tag:
@@ -287,7 +292,7 @@ jobs:
 
   release:
     needs: [version, macos, windows, linux]
-    if: github.event_name == 'push' || github.event_name == 'workflow_call' || inputs.draft
+    if: github.event_name == 'push' || inputs.publish == true || inputs.draft == true
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -311,7 +316,7 @@ jobs:
             on { print }
           ' CHANGELOG.md > notes.md
           if [ ! -s notes.md ]; then
-            echo "Automated build synced with upstream and custom enhancements for YesPlayMusic $VERSION." > notes.md
+            echo "Automated build of YesPlayMusic Enhanced $VERSION synced with upstream qier222/YesPlayMusic." > notes.md
           fi
           cat >> notes.md <<'EOF'
 
@@ -346,10 +351,8 @@ jobs:
         run: |
           ls -l dist
           DRAFT_FLAG=""
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.draft }}" = "true" ]; then
-            DRAFT_FLAG="--draft"
-          elif [ "${{ github.event_name }}" = "workflow_call" ] && [ "${{ inputs.draft }}" = "true" ]; then
+          if [ "${{ inputs.draft }}" = "true" ]; then
             DRAFT_FLAG="--draft"
           fi
           gh release create "$TAG" dist/* $DRAFT_FLAG --verify-tag \
-            --title "YesPlayMusic $VERSION" --notes-file notes.md
+            --title "YesPlayMusic Enhanced $VERSION" --notes-file notes.md
