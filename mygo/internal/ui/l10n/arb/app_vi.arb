@@ -731,5 +731,6 @@
   "downloadProgress": "Đang tải xuống {done} / {total} · {speed}",
   "downloadProgressUnknown": "Đang tải xuống {done} · {speed}",
   "chorusStart": "Đầu điệp khúc",
-  "chorusEnd": "Cuối điệp khúc"
+  "chorusEnd": "Cuối điệp khúc",
+  "listSearchPlaceholder": "Tìm bài hát"
 }

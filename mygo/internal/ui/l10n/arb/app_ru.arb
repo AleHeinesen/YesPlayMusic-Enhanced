@@ -730,5 +730,6 @@
   "downloadProgress": "Загрузка {done} / {total} · {speed}",
   "downloadProgressUnknown": "Загрузка {done} · {speed}",
   "chorusStart": "Начало припева",
-  "chorusEnd": "Конец припева"
+  "chorusEnd": "Конец припева",
+  "listSearchPlaceholder": "Поиск треков"
 }

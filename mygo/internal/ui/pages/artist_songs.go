@@ -162,8 +162,25 @@ func (p *Pages) artistSongsView(id string, a *model.Artist, fallback []*model.Tr
 		}
 	}
 
+	query := ui.NewSignal("")
+	matchedRows := ui.NewMemoFunc(func() []artistSongRow {
+		list := tracks.Get()
+		q := strings.TrimSpace(query.Get())
+		out := make([]artistSongRow, 0, len(list))
+		for i, t := range list {
+			if model.TrackMatchesQuery(t, q) {
+				out = append(out, artistSongRow{
+					key:   t.Key() + "#" + strconv.Itoa(i),
+					track: t,
+					index: i,
+				})
+			}
+		}
+		return out
+	}, nil)
+
 	ui.Column().Style(s.Size(s.Fill), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
-		// Fixed top header keeps Back button, artist info, play actions, and Hot/Latest sort tabs always accessible.
+		// Fixed top header keeps Back button, artist info, play actions, search, and Hot/Latest sort tabs always accessible.
 		ui.Column().Style(s.Padding(20, 40, 16), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
 			widget.BackButton(p.Navigation.Back).Style(s.AlignSelf(s.Start))
 			ui.Row().Style(s.MarginTop(20), s.Align(s.Center), s.Gap(20)).Children(func() {
@@ -189,8 +206,15 @@ func (p *Pages) artistSongsView(id string, a *model.Artist, fallback []*model.Tr
 					widget.SoftPill("shuffle", l10n.ActionShuffle(), shuffleAll)
 				})
 			})
-			if canPaginate {
-				ui.Row().Style(s.MarginTop(18), s.Align(s.Center), s.Justify(s.End)).Children(func() {
+			ui.Row().Style(s.MarginTop(18), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12)).Children(func() {
+				widget.ListSearchInput(
+					query,
+					l10n.ListSearchHint(),
+					func() int { return len(matchedRows.Get()) },
+					func() int { return len(tracks.Get()) },
+					s.Width(260), s.Height(36), s.Radius(18),
+				)
+				if canPaginate {
 					widget.TextTabs(func() []widget.TextTab {
 						return []widget.TextTab{
 							{Label: l10n.CommentSortHot()},
@@ -203,8 +227,8 @@ func (p *Pages) artistSongsView(id string, a *model.Artist, fallback []*model.Tr
 						sortTab.Set(i)
 						fetchNext(true)
 					})
-				})
-			}
+				}
+			})
 		})
 
 		ui.DynamicOn(sortTab.Get, func(curSort int) {
@@ -218,15 +242,9 @@ func (p *Pages) artistSongsView(id string, a *model.Artist, fallback []*model.Tr
 			})))
 
 			rows := ui.NewMemoFunc(func() []artistSongRow {
-				list := tracks.Get()
-				out := make([]artistSongRow, 0, len(list)+1)
-				for i, t := range list {
-					out = append(out, artistSongRow{
-						key:   t.Key() + "#" + strconv.Itoa(i),
-						track: t,
-						index: i,
-					})
-				}
+				matched := matchedRows.Get()
+				out := make([]artistSongRow, 0, len(matched)+1)
+				out = append(out, matched...)
 				out = append(out, artistSongRow{key: "__footer__", footer: true})
 				return out
 			}, nil)
@@ -258,47 +276,57 @@ func (p *Pages) artistSongsView(id string, a *model.Artist, fallback []*model.Tr
 							notice(l10n.StateLoading())
 						})
 					}, func() {
-						list := ui.List(rows.Get, func(r artistSongRow) string { return r.key }, func(r artistSongRow, _ ui.ListRow) {
-							if r.footer {
-								ui.Column().Style(s.Height(barInset+48), s.PaddingTop(16), s.Align(s.Center)).Children(func() {
-									ui.Dynamic(func() {
-										switch {
-										case loading.Get():
-											ui.Text(l10n.StateLoading()).Style(theme.Text(13, 600, theme.Body), s.TextColor(theme.Faint))
-										case loadErr.Get() != nil:
-											ui.ButtonBase().Label(l10n.ActionRetry()).OnClick(func() { fetchNext(false) }).Group().Children(func() {
-												ui.Text(l10n.ActionRetry()).Style(theme.Text(13, 700, theme.Semi), s.TextColor(theme.Muted), s.GroupHover(s.TextColor(theme.Ink)))
-											})
-										case more.Get():
-											ui.ButtonBase().Label(l10n.ActionLoadMore()).OnClick(func() { fetchNext(false) }).Group().Children(func() {
-												ui.Text(l10n.ActionLoadMore()).Style(theme.Text(13, 700, theme.Semi), s.TextColor(theme.Muted), s.GroupHover(s.TextColor(theme.Ink)))
-											})
-										}
+						ui.Show(func() bool { return strings.TrimSpace(query.Get()) != "" && len(matchedRows.Get()) == 0 }, func() {
+							ui.Text(func() string { return l10n.PlaylistNoMatch(strings.TrimSpace(query.Get())) }).
+								Style(s.Padding(24, 40, 0), theme.Text(14, 600, theme.Body), s.TextColor(theme.Faint))
+						}, func() {
+							list := ui.List(rows.Get, func(r artistSongRow) string { return r.key }, func(r artistSongRow, _ ui.ListRow) {
+								if r.footer {
+									ui.Column().Style(s.Height(barInset+48), s.PaddingTop(16), s.Align(s.Center)).Children(func() {
+										ui.Dynamic(func() {
+											switch {
+											case loading.Get():
+												ui.Text(l10n.StateLoading()).Style(theme.Text(13, 600, theme.Body), s.TextColor(theme.Faint))
+											case loadErr.Get() != nil:
+												ui.ButtonBase().Label(l10n.ActionRetry()).OnClick(func() { fetchNext(false) }).Group().Children(func() {
+													ui.Text(l10n.ActionRetry()).Style(theme.Text(13, 700, theme.Semi), s.TextColor(theme.Muted), s.GroupHover(s.TextColor(theme.Ink)))
+												})
+											case more.Get():
+												ui.ButtonBase().Label(l10n.ActionLoadMore()).OnClick(func() { fetchNext(false) }).Group().Children(func() {
+													ui.Text(l10n.ActionLoadMore()).Style(theme.Text(13, 700, theme.Semi), s.TextColor(theme.Muted), s.GroupHover(s.TextColor(theme.Ink)))
+												})
+											}
+										})
 									})
+									return
+								}
+								p.artistSongListRow(r.track, r.index, scrollKey, func() bool { return current.Is(r.track.Key()) }, func() {
+									all := tracks.Peek()
+									p.markAutoLocated(scrollKey, r.track.Key())
+									p.Playback.Play(playback.Songs{Tracks: all, Origin: originFor()}, r.index)
 								})
-								return
-							}
-							p.artistSongListRow(r.track, r.index, scrollKey, func() bool { return current.Is(r.track.Key()) }, func() {
-								all := tracks.Peek()
-								p.markAutoLocated(scrollKey, r.track.Key())
-								p.Playback.Play(playback.Songs{Tracks: all, Origin: originFor()}, r.index)
-							})
-						}).EstimatedRowHeight(artistSongRowHeight).Label(l10n.ArtistAllSongs())
-						list.TrackScroll(scroll).Scrollbars(false)
-						list.Style(s.Size(s.Fill), s.Padding(4, 32, 0))
-						edgeFade(scroll)
+							}).EstimatedRowHeight(artistSongRowHeight).Label(l10n.ArtistAllSongs())
+							list.TrackScroll(scroll).Scrollbars(false)
+							list.Style(s.Size(s.Fill), s.Padding(4, 32, 0))
+							edgeFade(scroll)
 
-						currentIdx := func() int {
-							cur := p.Playback.Current().Get()
-							if cur == nil {
+							currentIdx := func() int {
+								cur := p.Playback.Current().Get()
+								if cur == nil {
+									return -1
+								}
+								for idx, r := range matchedRows.Get() {
+									if r.track != nil && r.track.Key() == cur.Key() {
+										return idx
+									}
+								}
 								return -1
 							}
-							return findTrackIndex(tracks.Get(), cur.Key())
-						}
-						locateCurrentButton(func() bool { return currentIdx() >= 0 }, 40, barInset+20, func() {
-							if idx := ui.Untrack(currentIdx); idx >= 0 {
-								list.ScrollTo(idx, s.Center, locateScrollAnim)
-							}
+							locateCurrentButton(func() bool { return currentIdx() >= 0 }, 40, barInset+20, func() {
+								if idx := ui.Untrack(currentIdx); idx >= 0 {
+									list.ScrollTo(idx, s.Center, locateScrollAnim)
+								}
+							})
 						})
 					})
 				})

@@ -305,40 +305,67 @@ func dotOpacity(cycle float32, dot int) float32 {
 
 // songs shows all songs, by the month they were added in or by letter.
 func (l *Library) songs(source string) {
-	timeline := ui.NewMemoFunc(func() *songTimeline {
-		return newSongTimeline(l.myTracks(), l.songOrder.Get())
+	query := ui.NewSignal("")
+	filtered := ui.NewMemoFunc(func() []*model.Track {
+		all := l.myTracks()
+		q := strings.TrimSpace(query.Get())
+		if q == "" {
+			return all
+		}
+		out := make([]*model.Track, 0, len(all))
+		for _, t := range all {
+			if model.TrackMatchesQuery(t, q) {
+				out = append(out, t)
+			}
+		}
+		return out
 	}, nil)
-	ui.Row().Style(s.Height(48), s.NoShrink(true), s.Padding(8, 40, 0), s.Align(s.Center), s.Justify(s.SpaceBetween)).
+	timeline := ui.NewMemoFunc(func() *songTimeline {
+		return newSongTimeline(filtered.Get(), l.songOrder.Get())
+	}, nil)
+	ui.Row().Style(s.Height(48), s.NoShrink(true), s.Padding(8, 40, 0), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12)).
 		Children(func() {
-			ui.Row().Style(s.Gap(8)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				widget.PlayPill(func() { l.Playback.PlayInOrder(l.listed(timeline)) })
 				widget.SoftPill("shuffle", l10n.ActionShuffle(), func() { l.Playback.PlayShuffled(l.listed(timeline)) })
+				widget.ListSearchInput(
+					query,
+					l10n.ListSearchHint(),
+					func() int { return len(filtered.Get()) },
+					func() int { return len(l.myTracks()) },
+					s.Width(240), s.Height(36), s.Radius(18),
+				)
 			})
 			ui.Text(func() string { return l10n.LongDuration(timeline.Get().duration) }).
-				Style(theme.Text(13, 600, theme.Body), s.TextColor(theme.Faint))
+				Style(theme.Text(13, 600, theme.Body), s.TextColor(theme.Faint), s.NoShrink(true))
 		})
-	ui.DynamicOn(l.songOrder.Get, func(o songOrder) {
-		sKey := "library/" + source + "/songs/" + o.scrollKey()
-		songList{
-			pages:     l.Pages,
-			scrollKey: sKey,
-			timeline:  timeline,
-			playback:  l.Playback,
-			artwork:   l.Artwork,
-			links:     l.links,
-			scroll:    l.scrolls.at(sKey),
-			play: func(index int) {
-				if tracks := ui.Untrack(timeline.Get).tracks; index >= 0 && index < len(tracks) {
-					l.markAutoLocated(sKey, tracks[index].Key())
-				}
-				l.Playback.Play(l.listed(timeline), index)
-			},
-			liked: func(t *model.Track) bool { return l.Likes.Has(t.Key()) },
-			like:  func(t *model.Track) { l.Likes.Toggle(t.Key()) },
-			menu: func(row ui.Element, t *model.Track) func() bool {
-				return l.contextMenu(row, func() menu { return l.trackMenu(t) })
-			},
-		}.view()
+	ui.Show(func() bool { return strings.TrimSpace(query.Get()) != "" && len(filtered.Get()) == 0 }, func() {
+		ui.Text(func() string { return l10n.PlaylistNoMatch(strings.TrimSpace(query.Get())) }).
+			Style(s.Padding(40, 40, 0), theme.Text(14, 600, theme.Body), s.TextColor(theme.Faint))
+	}, func() {
+		ui.DynamicOn(l.songOrder.Get, func(o songOrder) {
+			sKey := "library/" + source + "/songs/" + o.scrollKey()
+			songList{
+				pages:     l.Pages,
+				scrollKey: sKey,
+				timeline:  timeline,
+				playback:  l.Playback,
+				artwork:   l.Artwork,
+				links:     l.links,
+				scroll:    l.scrolls.at(sKey),
+				play: func(index int) {
+					if tracks := ui.Untrack(timeline.Get).tracks; index >= 0 && index < len(tracks) {
+						l.markAutoLocated(sKey, tracks[index].Key())
+					}
+					l.Playback.Play(l.listed(timeline), index)
+				},
+				liked: func(t *model.Track) bool { return l.Likes.Has(t.Key()) },
+				like:  func(t *model.Track) { l.Likes.Toggle(t.Key()) },
+				menu: func(row ui.Element, t *model.Track) func() bool {
+					return l.contextMenu(row, func() menu { return l.trackMenu(t) })
+				},
+			}.view()
+		})
 	})
 }
 

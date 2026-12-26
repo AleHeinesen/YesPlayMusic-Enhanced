@@ -2412,5 +2412,9 @@
   "chorusEnd": "副歌终点",
   "@chorusEnd": {
     "description": "Label shown on the playback timeline when snapped to a chorus end marker"
+  },
+  "listSearchPlaceholder": "搜索歌曲",
+  "@listSearchPlaceholder": {
+    "description": "Placeholder text for in-list song search inputs across library, album, artist, profile, and queue views"
   }
 }

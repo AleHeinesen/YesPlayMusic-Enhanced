@@ -731,5 +731,6 @@
   "downloadProgress": "Baixando {done} / {total} · {speed}",
   "downloadProgressUnknown": "Baixando {done} · {speed}",
   "chorusStart": "Início do refrão",
-  "chorusEnd": "Fim do refrão"
+  "chorusEnd": "Fim do refrão",
+  "listSearchPlaceholder": "Buscar músicas"
 }

@@ -730,5 +730,6 @@
   "downloadProgress": "Descargando {done} / {total} · {speed}",
   "downloadProgressUnknown": "Descargando {done} · {speed}",
   "chorusStart": "Inicio del estribillo",
-  "chorusEnd": "Fin del estribillo"
+  "chorusEnd": "Fin del estribillo",
+  "listSearchPlaceholder": "Buscar canciones"
 }

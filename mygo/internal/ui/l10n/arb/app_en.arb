@@ -730,5 +730,6 @@
   "downloadProgress": "Downloading {done} / {total} · {speed}",
   "downloadProgressUnknown": "Downloading {done} · {speed}",
   "chorusStart": "Chorus start",
-  "chorusEnd": "Chorus end"
+  "chorusEnd": "Chorus end",
+  "listSearchPlaceholder": "Search songs"
 }

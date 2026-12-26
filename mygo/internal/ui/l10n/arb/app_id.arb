@@ -731,5 +731,6 @@
   "downloadProgress": "Mengunduh {done} / {total} · {speed}",
   "downloadProgressUnknown": "Mengunduh {done} · {speed}",
   "chorusStart": "Awal reff",
-  "chorusEnd": "Akhir reff"
+  "chorusEnd": "Akhir reff",
+  "listSearchPlaceholder": "Cari lagu"
 }

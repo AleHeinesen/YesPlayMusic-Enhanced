@@ -2,6 +2,7 @@ package nowplaying
 
 import (
 	"strconv"
+	"strings"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -21,82 +22,134 @@ const (
 	queueCover = 45
 )
 
+type queueItem struct {
+	entry playback.Entry
+	index int // real 0-based index in the full playback queue
+}
+
 // queue is the complete playback queue (including songs before, at, and after
 // the current one), with 1-based numbering. A double click plays any song of
-// it, and a drag reorders upcoming songs.
+// it, and a drag reorders upcoming songs when unfiltered.
 func (n *Page) queue() {
 	entries := n.Playback.Entries()
+	query := ui.NewSignal("")
+	filtered := ui.NewMemoFunc(func() []queueItem {
+		all := entries.Get()
+		q := strings.TrimSpace(query.Get())
+		out := make([]queueItem, 0, len(all))
+		for i, e := range all {
+			if model.TrackMatchesQuery(e.Track, q) {
+				out = append(out, queueItem{entry: e, index: i})
+			}
+		}
+		return out
+	}, nil)
 	winSize := ui.Current().Size()
 	colW := func() float32 { return n.colWidth(winSize.Get().Width) }
 	ui.Column().PassThrough(true).Style(
-		s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(queueTop), s.Bottom(0),
+		s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(queueTop-10), s.Bottom(0),
 	).Children(func() {
-		ui.Row().Style(s.Width(colW), s.MarginBottom(14), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
-			ui.Text(l10n.Queue()).Style(theme.Text(13, 700, theme.Semi), s.TextColor(white(0.6)))
+		ui.Row().Style(s.Width(colW), s.Height(30), s.MarginBottom(10), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12)).Children(func() {
+			ui.Text(l10n.Queue()).Style(theme.Text(13, 700, theme.Semi), s.TextColor(white(0.6)), s.NoShrink(true))
+			ui.Show(func() bool { return len(entries.Get()) > 0 }, func() {
+				widget.ListSearchInput(
+					query,
+					l10n.ListSearchHint(),
+					func() int { return len(filtered.Get()) },
+					func() int { return len(entries.Get()) },
+					s.Width(220), s.Height(30), s.Radius(15),
+					s.Background(black(0.22)), s.GroupFocusWithin(s.Background(black(0.32))),
+				)
+			})
 			ui.Text(func() string {
 				if total := len(entries.Get()); total > 0 {
 					return l10n.TrackCount(total)
 				}
 				return ""
-			}).Style(theme.Text(12, 600, theme.Body), theme.Digits, s.TextColor(white(0.45)))
+			}).Style(theme.Text(12, 600, theme.Body), theme.Digits, s.TextColor(white(0.45)), s.NoShrink(true))
 		})
 		ui.Show(func() bool { return len(entries.Get()) == 0 }, func() {
 			ui.Text(l10n.QueueEmpty()).Style(s.MarginTop(12), theme.Text(15, 600, theme.Body), s.TextColor(white(0.5)))
-		}, func() { n.queueList(entries) })
+		}, func() {
+			ui.Show(func() bool { return strings.TrimSpace(query.Get()) != "" && len(filtered.Get()) == 0 }, func() {
+				ui.Text(func() string { return l10n.PlaylistNoMatch(strings.TrimSpace(query.Get())) }).
+					Style(s.MarginTop(12), theme.Text(14, 600, theme.Body), s.TextColor(white(0.5)))
+			}, func() {
+				ui.DynamicOn(func() bool { return strings.TrimSpace(query.Get()) == "" }, func(canReorder bool) {
+					n.queueList(entries, filtered, canReorder)
+				})
+			})
+		})
 	})
 }
 
-func (n *Page) queueList(entries ui.Reader[[]playback.Entry]) {
+func (n *Page) queueList(entries ui.Reader[[]playback.Entry], items *ui.Memo[[]queueItem], canReorder bool) {
 	place := ui.NewScrollState()
 	curIdx := n.Playback.CurrentIndex()
-	opening := true
+	opening := canReorder
 	ui.Current().Post(func() {
 		opening = false
-		if idx := curIdx.Peek(); idx > 2 {
-			place.ScrollTo(0, float32(idx-2)*queueRow)
+		if canReorder {
+			if idx := curIdx.Peek(); idx > 2 {
+				place.ScrollTo(0, float32(idx-2)*queueRow)
+			}
 		}
 	})
 	winSize := ui.Current().Size()
 	colW := func() float32 { return n.colWidth(winSize.Get().Width) }
-	list := ui.List(entries.Get, func(e playback.Entry) uint64 { return e.ID }, func(e playback.Entry, at ui.ListRow) {
+	list := ui.List(items.Get, func(it queueItem) uint64 { return it.entry.ID }, func(it queueItem, at ui.ListRow) {
 		if opening {
 			widget.ComeIn(at.Element(), time.Duration(min(ui.Untrack(at.Index), 8))*30*time.Millisecond)
 		}
-		n.queued(e, at, curIdx)
+		n.queued(it, at, entries, curIdx, canReorder)
 	})
-	list.RowHeight(queueRow).OnActivate(func(e playback.Entry) {
+	list.RowHeight(queueRow).OnActivate(func(it queueItem) {
 		if idx := curIdx.Peek(); idx >= 0 {
 			all := entries.Peek()
-			if idx < len(all) && all[idx].ID == e.ID {
+			if idx < len(all) && all[idx].ID == it.entry.ID {
 				n.Playback.Toggle()
 				return
 			}
 		}
-		n.Playback.PlayEntry(e.ID)
+		n.Playback.PlayEntry(it.entry.ID)
 	}).
-		MoveAnimation(theme.Curve(220*time.Millisecond, theme.EaseOutCubic)).
-		Reorder(func(rows []int, to int) {
-			all := entries.Peek()
-			var before uint64 // the end
-			if to < len(all) {
-				before = all[to].ID
-			}
-			for _, i := range rows {
-				n.Playback.Move(all[i].ID, before)
-			}
-		}).
 		Label(l10n.Queue()).
 		Style(s.Grow(1), s.MinHeight(0), s.Width(colW), s.MarginLeft(-queueInset), s.PaddingBottom(margin))
+	if canReorder {
+		list.MoveAnimation(theme.Curve(220*time.Millisecond, theme.EaseOutCubic)).
+			Reorder(func(rows []int, to int) {
+				all := entries.Peek()
+				var before uint64 // the end
+				if to < len(all) {
+					before = all[to].ID
+				}
+				for _, i := range rows {
+					n.Playback.Move(all[i].ID, before)
+				}
+			})
+	}
 	list.TrackScroll(place).Scrollbars(false)
 	widget.FadeEdges(list.Element, place, 24)
 }
 
-func (n *Page) queued(e playback.Entry, at ui.ListRow, curIdx ui.Reader[int]) {
+func (n *Page) queued(it queueItem, at ui.ListRow, entries ui.Reader[[]playback.Entry], curIdx ui.Reader[int], canReorder bool) {
+	e := it.entry
 	t := e.Track
-	isCurrent := func() bool { return at.Index() == curIdx.Get() }
+	realIdx := func() int {
+		if canReorder {
+			return at.Index()
+		}
+		for i, cur := range entries.Get() {
+			if cur.ID == e.ID {
+				return i
+			}
+		}
+		return it.index
+	}
+	isCurrent := func() bool { return realIdx() == curIdx.Get() }
 	isPlayed := func() bool {
 		ci := curIdx.Get()
-		return ci >= 0 && at.Index() < ci
+		return ci >= 0 && realIdx() < ci
 	}
 	playingCurrent := func() bool { return isCurrent() && n.Playback.Playing().Get() }
 	play := func() {
@@ -113,7 +166,7 @@ func (n *Page) queued(e playback.Entry, at ui.ListRow, curIdx ui.Reader[int]) {
 		s.Background(black(0)), s.When(isCurrent, s.Background(white(0.08))),
 		s.Hover(s.Background(black(0.16))), s.When(held, s.Background(black(0.16))), theme.FadeColors,
 	).Children(func() {
-		ui.Text(func() string { return strconv.Itoa(at.Index() + 1) }).Style(
+		ui.Text(func() string { return strconv.Itoa(realIdx() + 1) }).Style(
 			s.Width(28), s.NoShrink(true), s.TextAlign(s.End),
 			theme.Text(13, 600, theme.Body), theme.Digits,
 			s.TextColor(white(0.55)),

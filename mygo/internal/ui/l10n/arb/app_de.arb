@@ -730,5 +730,6 @@
   "downloadProgress": "Lade herunter {done} / {total} · {speed}",
   "downloadProgressUnknown": "Lade herunter {done} · {speed}",
   "chorusStart": "Refrain-Start",
-  "chorusEnd": "Refrain-Ende"
+  "chorusEnd": "Refrain-Ende",
+  "listSearchPlaceholder": "Titel suchen"
 }

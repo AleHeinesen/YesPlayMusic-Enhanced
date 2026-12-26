@@ -731,5 +731,6 @@
   "downloadProgress": "กำลังดาวน์โหลด {done} / {total} · {speed}",
   "downloadProgressUnknown": "กำลังดาวน์โหลด {done} · {speed}",
   "chorusStart": "เริ่มท่อนฮุค",
-  "chorusEnd": "จบท่อนฮุค"
+  "chorusEnd": "จบท่อนฮุค",
+  "listSearchPlaceholder": "ค้นหาเพลง"
 }

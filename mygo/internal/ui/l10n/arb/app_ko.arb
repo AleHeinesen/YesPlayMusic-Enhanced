@@ -730,5 +730,6 @@
   "downloadProgress": "다운로드 중 {done} / {total} · {speed}",
   "downloadProgressUnknown": "다운로드 중 {done} · {speed}",
   "chorusStart": "하이라이트 시작",
-  "chorusEnd": "하이라이트 끝"
+  "chorusEnd": "하이라이트 끝",
+  "listSearchPlaceholder": "곡 검색"
 }
