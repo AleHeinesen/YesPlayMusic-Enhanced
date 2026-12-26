@@ -75,15 +75,17 @@ jobs:
   macos:
     name: macOS (${{ matrix.arch }})
     needs: version
-    runs-on: macos-15-intel
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - arch: arm64
             suffix: ""
+            runner: macos-15
           - arch: x64
             suffix: -x64
+            runner: macos-15-intel
     env:
       VERSION: ${{ needs.version.outputs.version }}
       BUILD_NUMBER: ${{ needs.version.outputs.build }}
@@ -103,7 +105,15 @@ jobs:
           go-version-file: mygo/go.mod
           cache-dependency-path: mygo/go.sum
 
+      - id: mpv-cache
+        name: Cache macOS libmpv
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/mpv-cache
+          key: macos-libmpv-v1-${{ matrix.arch }}-${{ hashFiles('mygo/packaging/macos/mpv/**') }}
+
       - name: Install audio build tools
+        if: steps.mpv-cache.outputs.cache-hit != 'true'
         run: mygo/packaging/macos/mpv/ci-tools.sh
 
       - name: Enable Sparkle
@@ -134,6 +144,8 @@ jobs:
       # Builds, signs (Developer ID, hardened) or signs ad hoc, notarizes and
       # staples the app, then the zip Sparkle installs and the dmg.
       - name: Package
+        env:
+          MPV_CACHE_DIR: ${{ runner.temp }}/mpv-cache
         run: mygo/scripts/package.sh "macos-${{ matrix.arch }}" "$PWD/dist"
 
       - name: Appcast
