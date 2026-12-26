@@ -42,6 +42,7 @@ English | [简体中文](README.zh-CN.md)
 
 ### 4. Now Playing & UI Polish
 - **Adaptive chorus waveform timeline & hover lyric preview**: Displays a flush-bottom chorus micro-waveform framed by start/end anchor dots with dual-end magnetic snapping; hovering previews the lyric line at that timestamp (switching to the scrubbed time while pressed/dragging) with symmetric inverse-contrast forward/backward hover zones and an adaptive highlight drag handle.
+- **Immersive full-screen mode**: Click the full-screen button to the right of the Queue tab in Now Playing to switch to Lyrics, enter OS full screen, and immediately hide all chrome so only the cover and song/lyrics remain; both top and bottom bars reveal smoothly only when touching the top or bottom screen edges, and `ESC` exits full screen first without closing Now Playing.
 - **Cover layout switcher & lightbox save**: Toggle between **Classic Tilt** and **Full Cover** in Now Playing; long-press any cover to open a full-resolution lightbox and save the original image.
 - **Unified play-mode popover**: Combines Shuffle and Repeat into a single popover menu (Repeat All / Repeat One / Shuffle).
 - **Full numbered playback queue**: Displays the entire queue including already-played tracks with index numbers; clicking Previous jumps directly to the previous track.

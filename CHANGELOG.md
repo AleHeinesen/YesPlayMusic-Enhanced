@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [3.2.7] - 2026-12-26
+
+- 正在播放页新增「全屏沉浸模式」：顶部标签栏「播放队列」右侧新增全屏沉浸按钮，点击后自动切回歌词视图、进入系统全屏并立即隐藏上下控制栏，仅保留封面与歌曲/歌词信息；仅当鼠标触碰顶部或底部边缘时同步平滑唤出上下控制栏（屏幕中间移动零误触），离开边缘约 1.2 秒后自动隐藏；按 `ESC` 优先退出全屏（停留在正在播放页），亦可点击顶部退出全屏按钮或按 `F11` 退出。 / Added Immersive Full-Screen mode to Now Playing: a dedicated toggle button to the right of the Queue tab switches to Lyrics, enters OS full screen, and immediately hides top tabs and bottom controls so only the cover and song/lyrics remain; moving in the center never wakes the UI, while touching the top or bottom edge smoothly reveals both bars together (auto-hiding 1.2s after leaving); pressing `ESC` exits full screen first without closing Now Playing.
+- 修复 Windows、macOS 与 Linux 更新后点击「立即重启」关闭但未自动拉起的问题：启动时锁定规范可执行路径，重启时由脱离进程组的后台助手（Windows 隐藏 PowerShell / `cmd.exe`，macOS / Linux `Setsid`）等待旧进程彻底退出后再带 `--relaunch` 启动新版，并在新进程单实例锁加入 10 秒重试兜底。 / Fixed an issue on Windows, macOS, and Linux where clicking "Restart Now" after an in-app update closed the app without relaunching: capture the canonical executable path at startup, wait for the exiting PID in a detached helper before launching with `--relaunch`, and retry `RequestSingleInstanceLock` for up to 10s on relaunch.
+
 ## [3.2.6] - 2026-12-26
 
 - 进度条交互全面升级：鼠标悬停时间轴预览对应位置的歌词（前奏、间奏或纯音乐自动回退显示时间），鼠标按下/拖动时切换为当前时间戳；往前与往后悬停均提供自适应反色预览区与光标线，点击/拖动改为自然自适应高亮手柄。 / Upgraded timeline interaction: hovering previews the lyric line at that position (falling back to timestamps during intros, interludes, or untimed tracks) while pressing/dragging switches to the scrubbed timestamp; both forward and backward hovers render inverse-contrast preview zones and pointer hairlines, with an adaptive highlight drag handle.
