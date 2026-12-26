@@ -183,29 +183,6 @@ func (p *Pages) artistTop(id string, work library.ArtistWork, hot playback.Songs
 		return
 	}
 	a := work.Artist
-	query := ui.NewSignal("")
-	type hotEntry struct {
-		track *model.Track
-		index int
-	}
-	matchedHot := ui.NewMemoFunc(func() []hotEntry {
-		q := strings.TrimSpace(query.Get())
-		if q == "" {
-			n := min(len(hot.Tracks), hotShown)
-			out := make([]hotEntry, n)
-			for i := 0; i < n; i++ {
-				out[i] = hotEntry{track: hot.Tracks[i], index: i}
-			}
-			return out
-		}
-		var out []hotEntry
-		for i, t := range hot.Tracks {
-			if model.TrackMatchesQuery(t, q) {
-				out = append(out, hotEntry{track: t, index: i})
-			}
-		}
-		return out
-	}, nil)
 	ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0)).Children(func() {
 		var openAll func()
 		if len(hot.Tracks) > hotShown || (remoteSource(a.Source) && p.Content.SourceCan(a.Source, plugin.OpArtistSongs)) {
@@ -213,38 +190,12 @@ func (p *Pages) artistTop(id string, work library.ArtistWork, hot playback.Songs
 				p.open(navigation.Route{Page: navigation.ArtistSongs, ID: id, Source: a.Source})
 			}
 		}
-		ui.Row().Style(s.Height(32), s.Align(s.Center), s.Gap(12), s.NoShrink(true)).Children(func() {
-			ui.Text(l10n.ArtistHotTracks()).Style(theme.Text(20, 700, theme.Semi), s.TextColor(theme.Ink))
-			ui.Box().Style(s.Grow(1))
-			widget.ListSearchInput(
-				query,
-				l10n.ListSearchHint(),
-				func() int { return len(matchedHot.Get()) },
-				func() int { return len(hot.Tracks) },
-				s.Width(190), s.Height(32), s.Radius(16),
-			)
-			if openAll != nil {
-				ui.ButtonBase().Label(l10n.ActionAll()).OnClick(openAll).Group().Children(func() {
-					ui.Text(l10n.ActionAll()).Style(
-						theme.Text(14, 700, theme.Semi), s.TextColor(theme.Muted), s.GroupHover(s.TextColor(theme.Ink)), theme.FadeColors,
-					)
-				})
+		sectionTitle(l10n.ArtistHotTracks(), "", openAll)
+		ui.Column().Style(s.MarginTop(14), s.MarginX(-12), s.Translate(-12, 0), s.Gap(4)).Children(func() {
+			n := min(len(hot.Tracks), hotShown)
+			for i := 0; i < n; i++ {
+				hotRows[i] = p.hotRow(hot, hot.Tracks[i], i, scrollKey)
 			}
-		})
-		ui.Dynamic(func() {
-			items := matchedHot.Get()
-			if q := strings.TrimSpace(query.Get()); q != "" && len(items) == 0 {
-				ui.Text(l10n.PlaylistNoMatch(q)).Style(s.MarginTop(18), theme.Text(14, 600, theme.Body), s.TextColor(theme.Faint))
-				return
-			}
-			ui.Column().Style(s.MarginTop(14), s.MarginX(-12), s.Translate(-12, 0), s.Gap(4)).Children(func() {
-				for _, item := range items {
-					el := p.hotRow(hot, item.track, item.index, scrollKey)
-					if item.index < hotShown {
-						hotRows[item.index] = el
-					}
-				}
-			})
 		})
 	})
 }
