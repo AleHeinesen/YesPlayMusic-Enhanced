@@ -46,11 +46,15 @@ English | [简体中文](README.zh-CN.md)
 - **Unified play-mode popover**: Combines Shuffle and Repeat into a single popover menu (Repeat All / Repeat One / Shuffle).
 - **Full numbered playback queue**: Displays the entire queue including already-played tracks with index numbers; clicking Previous jumps directly to the previous track.
 - **Per-section sidebar memory & auto-locate**: Remembers the last route per sidebar tab (without polluting tabs with standalone artist/album pages), auto-scrolls playing lists to the active track, and provides a floating locate button.
-- **HD artwork & faster page loads**: Auto-upgrades CDN cover resolution with safe fallbacks, disk-caches playlists, and uses direct-first proxy fallback.
+- **Playlist search, sorting, scrollbar & full editing**: Search inside playlists by title, artist, album, full Pinyin, or Pinyin initials with live match counts; sort by Default, Title, Artist, Album, or Added Time; scroll smoothly with a web-style vertical scrollbar (draggable thumb + clickable/holdable up/down arrows); create empty playlists and edit playlist name, description, tags, and cloud cover image across supported platforms.
+- **4-channel song sharing**: Share any track via copy link, copy share text, scannable QR code dialog, or high-resolution PNG share card export.
+- **HD artwork & progressive cross-source cover backfill**: Auto-upgrades CDN cover resolution, backfills coverless playlists (e.g. Liked Songs) and cross-source tracks with synchronous disk-cache hydration, playlist prefetching, and 250ms progressive high-res upgrades.
 
-### 5. Privacy & Built-In Updates
+### 5. Lightweight Backups, Unified Data Directory, Privacy & Built-In Updates
+- **Lightweight playlist backup**: Saves minimal UTF-8 `Title - Artist - Album` records on every playlist change (including full track snapshots before deletion) plus configurable periodic full backups under a shared total byte-size cap with automatic oldest-file pruning.
+- **Unified, transparent data directory & strict plugin containment**: Stores settings, plugins, plugin data, backups, caches, and logs under a single visible directory (inspectable and migratable with write-permission verification on both macOS and Windows; Windows installs default to a user-writable folder with clean uninstall; plugin subprocesses are strictly contained inside their own plugin-data directory).
 - **Playback reporting toggle**: Paired with companion plugins to disable play-history reporting when you don't want third-party listening to affect platform recommendation feeds.
-- **Zero-dependency in-app updater**: Checks and installs macOS / Windows / Linux Releases in-app without requiring `git` or `go`, with automatic `github.com` 302 redirect fallback whenever `api.github.com` is rate-limited.
+- **Zero-dependency in-app updater & smart proxy routing**: Checks and installs macOS / Windows / Linux Releases in-app with live download progress & speed (for both app updates and plugin installs/updates), prefers the active system proxy for GitHub downloads (keeping domestic music APIs direct-first) with automatic fallback, falls back to `github.com` 302 redirects on API rate limits, and writes structured diagnostic logs to `logs/app.log`.
 
 ---
 
@@ -80,9 +84,9 @@ YesPlayMusic ships with **no built-in online music services**. To unlock the ful
 
 | Plugin | Install URL (paste directly) | Upstream & Enhancements |
 | :--- | :--- | :--- |
-| **Kugou Music Lite (Enhanced)** | `github.com/AleHeinesen/ypm-plugin-kugoulite-enhanced` | Based on `lanyi233/ypm-plugin-kugoulite`; original 4 quality tiers, `appid=1005` availability recheck, chorus timestamps, floor & album comments, bios, HD covers, cross-source placeholder adds, report toggle (host handles universal cross-source fallback across all enabled plugins) |
-| **NetEase Cloud Music (Enhanced)** | `github.com/AleHeinesen/ypm-plugin-netease-enhanced` | Based on `lymzzyh/ypm-plugin-netease`; original 4 quality tiers, chorus timestamps, v2 comments & floor replies, album comments, track stats, bios, artist all-songs sorting, cross-source adds, report toggle |
-| **LingaiyueLX Multi-Source (Enhanced)** | `github.com/AleHeinesen/ypm-plugin-lingaiyuelx-enhanced` | Based on `Linmord/ypm-plugin-lingaiyuelx`; dual QQ + NetEase + LX fallback, full 4-tier quality reporting & Hi-Res preservation, chorus timestamps, cross-source adds, aligned comments/bios/artistSongs & report toggle |
+| **Kugou Music Lite (Enhanced)** | `github.com/AleHeinesen/ypm-plugin-kugoulite-enhanced` | Based on `lanyi233/ypm-plugin-kugoulite`; original 4 quality tiers, `appid=1005` availability recheck, chorus timestamps, floor & album comments, bios, HD covers & coverless playlist backfill, playlist metadata & cloud cover upload, cross-source placeholder adds, report toggle (host handles universal cross-source fallback across all enabled plugins) |
+| **NetEase Cloud Music (Enhanced)** | `github.com/AleHeinesen/ypm-plugin-netease-enhanced` | Based on `lymzzyh/ypm-plugin-netease`; original 4 quality tiers, chorus timestamps, v2 comments & floor replies, album comments, track stats, bios, artist all-songs sorting, playlist metadata & NOS cloud cover upload, cross-source adds, report toggle |
+| **LingaiyueLX Multi-Source (Enhanced)** | `github.com/AleHeinesen/ypm-plugin-lingaiyuelx-enhanced` | Based on `Linmord/ypm-plugin-lingaiyuelx`; dual QQ + NetEase + LX fallback, full 4-tier quality reporting & Hi-Res preservation, chorus timestamps, playlist editing & NetEase cover upload, strict plugin-data directory containment, cross-source adds, aligned comments/bios/artistSongs & report toggle |
 
 > Official upstream plugins (Emby, Jellyfin, Plex, Subsonic, WebDAV, Last.fm, ListenBrainz, Discord) and other [`yesplaymusic-plugin`](https://github.com/topics/yesplaymusic-plugin) repositories remain fully compatible.
 
