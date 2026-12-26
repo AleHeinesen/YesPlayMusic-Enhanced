@@ -727,5 +727,7 @@
   "storageBackupNow": "Fazer backup",
   "storageBackingUp": "Fazendo backup…",
   "storageBackupDone": "Backup concluído",
-  "storageBackupFailed": "Falha no backup"
+  "storageBackupFailed": "Falha no backup",
+  "downloadProgress": "Baixando {done} / {total} · {speed}",
+  "downloadProgressUnknown": "Baixando {done} · {speed}"
 }

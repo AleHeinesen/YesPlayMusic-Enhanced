@@ -3,6 +3,7 @@ package platform
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -256,6 +257,7 @@ func (m *BackupManager) WriteSnapshot(playlists []BackupPlaylist, maxBytes int64
 		return "", err
 	}
 	_ = m.writeStateLocked(backupState{LastPeriodicUnix: now.Unix()})
+	log.Printf("backup: wrote snapshot %s (%d playlists, %d bytes)", name, len(playlists), b.Len())
 	m.enforceSizeCapLocked(maxBytes)
 	return full, nil
 }
@@ -314,11 +316,16 @@ func (m *BackupManager) enforceSizeCapLocked(maxBytes int64) {
 	for _, f := range files {
 		total += f.size
 	}
+	pruned := 0
 	for len(files) > 1 && total > maxBytes {
 		oldest := files[0]
 		if err := os.Remove(oldest.path); err == nil {
 			total -= oldest.size
+			pruned++
 		}
 		files = files[1:]
+	}
+	if pruned > 0 {
+		log.Printf("backup: pruned %d oldest files to stay under %d bytes (remaining %d bytes)", pruned, maxBytes, total)
 	}
 }

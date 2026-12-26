@@ -726,5 +726,7 @@
   "storageBackupNow": "Respaldar ahora",
   "storageBackingUp": "Respaldando…",
   "storageBackupDone": "Copia de listas completada",
-  "storageBackupFailed": "Error al respaldar las listas"
+  "storageBackupFailed": "Error al respaldar las listas",
+  "downloadProgress": "Descargando {done} / {total} · {speed}",
+  "downloadProgressUnknown": "Descargando {done} · {speed}"
 }

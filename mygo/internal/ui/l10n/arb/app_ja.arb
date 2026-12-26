@@ -726,5 +726,7 @@
   "storageBackupNow": "今すぐバックアップ",
   "storageBackingUp": "バックアップ中…",
   "storageBackupDone": "プレイリストのバックアップが完了しました",
-  "storageBackupFailed": "プレイリストのバックアップに失敗しました"
+  "storageBackupFailed": "プレイリストのバックアップに失敗しました",
+  "downloadProgress": "ダウンロード中 {done} / {total} · {speed}",
+  "downloadProgressUnknown": "ダウンロード中 {done} · {speed}"
 }

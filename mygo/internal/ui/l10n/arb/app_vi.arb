@@ -727,5 +727,7 @@
   "storageBackupNow": "Sao lưu ngay",
   "storageBackingUp": "Đang sao lưu…",
   "storageBackupDone": "Đã hoàn tất sao lưu danh sách phát",
-  "storageBackupFailed": "Sao lưu danh sách phát thất bại"
+  "storageBackupFailed": "Sao lưu danh sách phát thất bại",
+  "downloadProgress": "Đang tải xuống {done} / {total} · {speed}",
+  "downloadProgressUnknown": "Đang tải xuống {done} · {speed}"
 }

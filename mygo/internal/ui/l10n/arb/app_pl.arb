@@ -727,5 +727,7 @@
   "storageBackupNow": "Utwórz kopię",
   "storageBackingUp": "Tworzenie kopii…",
   "storageBackupDone": "Kopia zapasowa gotowa",
-  "storageBackupFailed": "Błąd kopii zapasowej"
+  "storageBackupFailed": "Błąd kopii zapasowej",
+  "downloadProgress": "Pobieranie {done} / {total} · {speed}",
+  "downloadProgressUnknown": "Pobieranie {done} · {speed}"
 }

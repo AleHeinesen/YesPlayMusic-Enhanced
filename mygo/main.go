@@ -101,6 +101,7 @@ func run() error {
 		log.SetOutput(logOutput(l, os.Stderr))
 		logDir = l.Dir()
 		defer l.Close()
+		log.Printf("app: start v%s (%s/%s) dataRoot=%s custom=%v", appVersion, runtime.GOOS, runtime.GOARCH, dirs.Data, dirs.Custom)
 	}
 	platform.UseSystemProxy()
 	importFlutter(dirs)
@@ -397,12 +398,12 @@ func run() error {
 		info, ok, err := platform.FetchLatestRelease(context.Background(), appVersion)
 		return info.Version, info.Page, info.AssetName, info.AssetURL, ok, err
 	}
-	updater.InstallRelease = func(version, assetName, assetURL string) error {
-		return platform.DownloadAndInstallRelease(context.Background(), platform.ReleaseInfo{
+	updater.InstallReleaseWithProgress = func(version, assetName, assetURL string, onProgress func(models.DownloadProgress)) error {
+		return platform.DownloadAndInstallReleaseWithProgress(context.Background(), platform.ReleaseInfo{
 			Version:   version,
 			AssetName: assetName,
 			AssetURL:  assetURL,
-		}, appVersion)
+		}, appVersion, onProgress)
 	}
 	updater.Save = func(on bool) { _ = autoCheck.Set(on) }
 	updater.OnInstalled = func(version string) {

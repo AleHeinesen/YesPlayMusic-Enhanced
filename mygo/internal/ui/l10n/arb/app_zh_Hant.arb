@@ -726,5 +726,7 @@
   "storageBackupNow": "立即備份",
   "storageBackingUp": "正在備份…",
   "storageBackupDone": "播放清單備份已完成",
-  "storageBackupFailed": "播放清單備份失敗"
+  "storageBackupFailed": "播放清單備份失敗",
+  "downloadProgress": "正在下載 {done} / {total} · {speed}",
+  "downloadProgressUnknown": "正在下載 {done} · {speed}"
 }

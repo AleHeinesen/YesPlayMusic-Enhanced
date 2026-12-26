@@ -382,3 +382,10 @@ func StorageBackupNow() string             { return t("storageBackupNow") }
 func StorageBackingUp() string             { return t("storageBackingUp") }
 func StorageBackupDone() string            { return t("storageBackupDone") }
 func StorageBackupFailed() string          { return t("storageBackupFailed") }
+
+func DownloadProgress(done, total, speed string) string {
+	return f("downloadProgress", "done", done, "total", total, "speed", speed)
+}
+func DownloadProgressUnknown(done, speed string) string {
+	return f("downloadProgressUnknown", "done", done, "speed", speed)
+}

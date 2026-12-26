@@ -727,5 +727,7 @@
   "storageBackupNow": "สำรองตอนนี้",
   "storageBackingUp": "กำลังสำรอง…",
   "storageBackupDone": "สำรองเพลย์ลิสต์เรียบร้อยแล้ว",
-  "storageBackupFailed": "สำรองเพลย์ลิสต์ไม่สำเร็จ"
+  "storageBackupFailed": "สำรองเพลย์ลิสต์ไม่สำเร็จ",
+  "downloadProgress": "กำลังดาวน์โหลด {done} / {total} · {speed}",
+  "downloadProgressUnknown": "กำลังดาวน์โหลด {done} · {speed}"
 }

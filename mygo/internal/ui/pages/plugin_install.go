@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/plugins"
+	"github.com/qier222/YesPlayMusic/mygo/internal/model"
 	"github.com/qier222/YesPlayMusic/mygo/internal/plugin"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/l10n"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/theme"
@@ -26,8 +27,20 @@ func (p *Pages) openInstall(link string) {
 	d.fromLink = link != ""
 	d.installOpen.Set(true)
 	if link != "" {
-		p.readPlugin(func() (*plugins.Pending, error) { return p.Plugins.Read(link) })
+		p.readPluginLink(link)
 	}
+}
+
+func (p *Pages) readPluginLink(link string) {
+	d := p.pd
+	d.dlProgress.Set(model.DownloadProgress{})
+	p.readPlugin(func() (*plugins.Pending, error) {
+		return p.Plugins.ReadWithProgress(link, func(pr model.DownloadProgress) {
+			if p.Post != nil {
+				p.Post(func() { d.dlProgress.Set(pr) })
+			}
+		})
+	})
 }
 
 // review opens the install dialog on a package already read.
@@ -74,6 +87,7 @@ func (p *Pages) readPlugin(read func() (*plugins.Pending, error)) {
 			return
 		}
 		d.busy.Set(false)
+		d.dlProgress.Set(model.DownloadProgress{})
 		if err != nil {
 			d.installErr.Set(l10n.Explain(err))
 			return
@@ -120,7 +134,7 @@ func (p *Pages) linkStep() {
 		if link == "" || d.busy.Peek() {
 			return
 		}
-		p.readPlugin(func() (*plugins.Pending, error) { return p.Plugins.Read(link) })
+		p.readPluginLink(link)
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 		ui.Row().Style(s.Size(64), s.Radius(32), s.Align(s.Center), s.Justify(s.Center), s.Background(s.RGBA(255, 255, 255, 0.08))).
@@ -129,7 +143,15 @@ func (p *Pages) linkStep() {
 				ui.Show(func() bool { return !d.busy.Get() }, func() { widget.Icon("link", 24, theme.Ink) })
 			})
 		ui.Text(l10n.PluginInstallTitle()).Style(s.MarginTop(20), theme.Text(20, 700, theme.Body), s.SingleLine(false), s.TextAlign(s.Center), s.TextColor(theme.Ink))
-		widget.DialogMessage(l10n.PluginInstallPrompt())
+		ui.Dynamic(func() {
+			if d.busy.Get() {
+				if line := formatDownloadProgress(d.dlProgress.Get()); line != "" {
+					widget.DialogMessage(line)
+					return
+				}
+			}
+			widget.DialogMessage(l10n.PluginInstallPrompt())
+		})
 	})
 	var field ui.Element
 	typed := func() bool { return strings.TrimSpace(d.link.Get()) != "" }

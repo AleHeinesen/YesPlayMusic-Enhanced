@@ -726,5 +726,7 @@
   "storageBackupNow": "Создать копию",
   "storageBackingUp": "Сохранение…",
   "storageBackupDone": "Резервное копирование завершено",
-  "storageBackupFailed": "Ошибка резервного копирования"
+  "storageBackupFailed": "Ошибка резервного копирования",
+  "downloadProgress": "Загрузка {done} / {total} · {speed}",
+  "downloadProgressUnknown": "Загрузка {done} · {speed}"
 }

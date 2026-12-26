@@ -726,5 +726,7 @@
   "storageBackupNow": "Backup Now",
   "storageBackingUp": "Backing up…",
   "storageBackupDone": "Playlist backup completed",
-  "storageBackupFailed": "Playlist backup failed"
+  "storageBackupFailed": "Playlist backup failed",
+  "downloadProgress": "Downloading {done} / {total} · {speed}",
+  "downloadProgressUnknown": "Downloading {done} · {speed}"
 }

@@ -727,5 +727,7 @@
   "storageBackupNow": "Nu back-uppen",
   "storageBackingUp": "Bezig…",
   "storageBackupDone": "Back-up voltooid",
-  "storageBackupFailed": "Back-up mislukt"
+  "storageBackupFailed": "Back-up mislukt",
+  "downloadProgress": "Downloaden {done} / {total} · {speed}",
+  "downloadProgressUnknown": "Downloaden {done} · {speed}"
 }

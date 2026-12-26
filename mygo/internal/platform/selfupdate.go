@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -16,6 +17,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/qier222/YesPlayMusic/mygo/internal/model"
 )
 
 const maxReleaseAssetBytes = 256 << 20
@@ -88,6 +91,13 @@ func windowsSetupAssetFor(name, rawURL string) (setupName, setupURL string, ok b
 // DownloadAndInstallRelease downloads a GitHub release package for the current
 // OS/architecture and installs it in place without requiring git or go.
 func DownloadAndInstallRelease(ctx context.Context, info ReleaseInfo, appVersion string) error {
+	return DownloadAndInstallReleaseWithProgress(ctx, info, appVersion, nil)
+}
+
+// DownloadAndInstallReleaseWithProgress downloads a GitHub release package,
+// reporting live download progress and throughput to onProgress, then installs
+// it in place.
+func DownloadAndInstallReleaseWithProgress(ctx context.Context, info ReleaseInfo, appVersion string, onProgress func(model.DownloadProgress)) error {
 	if info.AssetURL == "" {
 		return errors.New("no release package for this platform")
 	}
@@ -104,17 +114,27 @@ func DownloadAndInstallRelease(ctx context.Context, info ReleaseInfo, appVersion
 	// instead of downloading portable.zip and failing on permission denied.
 	if runtime.GOOS == "windows" {
 		lower := strings.ToLower(info.AssetName)
-		if strings.HasSuffix(lower, ".exe") || !dirWritable(filepath.Dir(exe)) {
+		writable := dirWritable(filepath.Dir(exe))
+		if strings.HasSuffix(lower, ".exe") || !writable {
 			setupName, setupURL, ok := windowsSetupAssetFor(info.AssetName, info.AssetURL)
 			if !ok {
 				return fmt.Errorf("install directory %s is not writable and no setup.exe asset is available", filepath.Dir(exe))
 			}
+			log.Printf("updater: windows UAC installer path (dirWritable=%v, asset=%s)", writable, setupName)
 			setupPath := filepath.Join(os.TempDir(), filepath.Base(setupName))
-			if err := downloadFile(ctx, setupURL, appVersion, setupPath); err != nil {
+			if err := downloadFile(ctx, setupURL, appVersion, setupPath, onProgress); err != nil {
 				_ = os.Remove(setupPath)
 				return err
 			}
-			return launchWindowsInstaller(setupPath)
+			if onProgress != nil {
+				onProgress(model.DownloadProgress{Done: true})
+			}
+			if err := launchWindowsInstaller(setupPath); err != nil {
+				log.Printf("updater: launch Windows installer %s failed: %v", setupPath, err)
+				return err
+			}
+			log.Printf("updater: launched Windows installer %s", setupPath)
+			return nil
 		}
 	}
 
@@ -128,8 +148,11 @@ func DownloadAndInstallRelease(ctx context.Context, info ReleaseInfo, appVersion
 	if archivePath == work || archivePath == filepath.Join(work, ".") {
 		archivePath = filepath.Join(work, "release.pkg")
 	}
-	if err := downloadFile(ctx, info.AssetURL, appVersion, archivePath); err != nil {
+	if err := downloadFile(ctx, info.AssetURL, appVersion, archivePath, onProgress); err != nil {
 		return err
+	}
+	if onProgress != nil {
+		onProgress(model.DownloadProgress{Done: true})
 	}
 
 	lower := strings.ToLower(info.AssetName)
@@ -140,16 +163,30 @@ func DownloadAndInstallRelease(ctx context.Context, info ReleaseInfo, appVersion
 		}
 		extractDir := filepath.Join(work, "extracted")
 		if err := extractZip(archivePath, extractDir); err != nil {
+			log.Printf("updater: extract macOS zip failed: %v", err)
 			return err
 		}
-		return installMacBundleOrBinary(extractDir, exe)
+		err = installMacBundleOrBinary(extractDir, exe)
+		if err != nil {
+			log.Printf("updater: install macOS bundle failed: %v", err)
+		} else {
+			log.Printf("updater: installed macOS release %s into %s", info.Version, exe)
+		}
+		return err
 	case "windows":
 		if strings.HasSuffix(lower, ".zip") {
 			extractDir := filepath.Join(work, "extracted")
 			if err := extractZip(archivePath, extractDir); err != nil {
+				log.Printf("updater: extract Windows zip failed: %v", err)
 				return err
 			}
-			return installWindowsPortable(extractDir, exe)
+			err = installWindowsPortable(extractDir, exe)
+			if err != nil {
+				log.Printf("updater: install Windows portable failed: %v", err)
+			} else {
+				log.Printf("updater: installed Windows portable release %s into %s", info.Version, exe)
+			}
+			return err
 		}
 		return fmt.Errorf("unsupported Windows release asset %q", info.AssetName)
 	default:
@@ -158,15 +195,24 @@ func DownloadAndInstallRelease(ctx context.Context, info ReleaseInfo, appVersion
 		}
 		extractDir := filepath.Join(work, "extracted")
 		if err := extractTarGz(archivePath, extractDir); err != nil {
+			log.Printf("updater: extract Linux tar.gz failed: %v", err)
 			return err
 		}
-		return installLinuxBinary(extractDir, exe)
+		err = installLinuxBinary(extractDir, exe)
+		if err != nil {
+			log.Printf("updater: install Linux binary failed: %v", err)
+		} else {
+			log.Printf("updater: installed Linux release %s into %s", info.Version, exe)
+		}
+		return err
 	}
 }
 
-func downloadFile(ctx context.Context, rawURL, appVersion, dst string) error {
+func downloadFile(ctx context.Context, rawURL, appVersion, dst string, onProgress func(model.DownloadProgress)) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
+	start := time.Now()
+	log.Printf("updater: download start url=%s", rawURL)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return err
@@ -175,22 +221,83 @@ func downloadFile(ctx context.Context, rawURL, appVersion, dst string) error {
 	client := &http.Client{Transport: SharedSmartTransport()}
 	res, err := client.Do(req)
 	if err != nil {
+		log.Printf("updater: download request failed after %s: %v", time.Since(start).Round(time.Millisecond), err)
 		return err
 	}
 	defer res.Body.Close()
+	finalHost := ""
+	if res.Request != nil && res.Request.URL != nil {
+		finalHost = res.Request.URL.Host
+	}
 	if res.StatusCode != http.StatusOK {
+		log.Printf("updater: download HTTP %d (host=%s)", res.StatusCode, finalHost)
 		return fmt.Errorf("download HTTP %d", res.StatusCode)
 	}
+	total := res.ContentLength
+	log.Printf("updater: download connected host=%s contentLength=%d (in %s)", finalHost, total, time.Since(start).Round(time.Millisecond))
 	f, err := os.Create(dst)
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(f, io.LimitReader(res.Body, maxReleaseAssetBytes))
-	cerr := f.Close()
-	if err != nil {
-		return err
+	var downloaded int64
+	buf := make([]byte, 32<<10)
+	reader := io.LimitReader(res.Body, maxReleaseAssetBytes)
+	lastTick := start
+	var lastBytes int64
+	var smoothedSpeed float64
+	if onProgress != nil {
+		onProgress(model.DownloadProgress{Downloaded: 0, Total: total})
 	}
-	return cerr
+	for {
+		n, rerr := reader.Read(buf)
+		if n > 0 {
+			if _, werr := f.Write(buf[:n]); werr != nil {
+				_ = f.Close()
+				return werr
+			}
+			downloaded += int64(n)
+			now := time.Now()
+			if dt := now.Sub(lastTick); dt >= 150*time.Millisecond {
+				inst := float64(downloaded-lastBytes) / dt.Seconds()
+				if smoothedSpeed == 0 {
+					smoothedSpeed = inst
+				} else {
+					smoothedSpeed = smoothedSpeed*0.65 + inst*0.35
+				}
+				lastTick = now
+				lastBytes = downloaded
+				if onProgress != nil {
+					onProgress(model.DownloadProgress{
+						Downloaded:  downloaded,
+						Total:       total,
+						BytesPerSec: smoothedSpeed,
+					})
+				}
+			}
+		}
+		if rerr != nil {
+			if errors.Is(rerr, io.EOF) {
+				break
+			}
+			_ = f.Close()
+			log.Printf("updater: download interrupted at %d/%d bytes after %s: %v", downloaded, total, time.Since(start).Round(time.Millisecond), rerr)
+			return rerr
+		}
+	}
+	if cerr := f.Close(); cerr != nil {
+		return cerr
+	}
+	elapsed := time.Since(start)
+	avgSpeed := float64(downloaded) / max(elapsed.Seconds(), 0.001)
+	log.Printf("updater: download complete host=%s bytes=%d elapsed=%s avg=%s", finalHost, downloaded, elapsed.Round(time.Millisecond), model.FormatSpeed(avgSpeed))
+	if onProgress != nil {
+		onProgress(model.DownloadProgress{
+			Downloaded:  downloaded,
+			Total:       total,
+			BytesPerSec: avgSpeed,
+		})
+	}
+	return nil
 }
 
 func installMacBundleOrBinary(extractDir, runningExe string) error {
