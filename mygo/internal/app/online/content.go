@@ -54,6 +54,17 @@ type Content struct {
 	best            map[string]QualityCandidate
 	runtimeFallback map[string]QualityCandidate
 	matchMeta       map[string]MatchMeta
+
+	// CoverProbe overrides the HTTP header probe used to measure cross-source
+	// cover dimensions and byte sizes; nil uses defaultCoverProbe.
+	CoverProbe    func(rawURL string) (width, height int, totalBytes int64, ok bool)
+	coverRevOnce  sync.Once
+	coverRev      *ui.Signal[int]
+	coverSemOnce  sync.Once
+	coverSem      chan struct{}
+	coverMu       sync.RWMutex
+	coverMem      map[string]CoverMeta
+	coverInFlight map[string]bool
 }
 
 // SetLanguage tells the language sources answer in from now on: what they
@@ -76,6 +87,10 @@ func (c *Content) Forgot() {
 	clear(c.runtimeFallback)
 	clear(c.matchMeta)
 	c.bestMu.Unlock()
+	c.coverMu.Lock()
+	clear(c.coverMem)
+	clear(c.coverInFlight)
+	c.coverMu.Unlock()
 	r := c.rev()
 	c.Post(func() {
 		c.forgetLibraries()

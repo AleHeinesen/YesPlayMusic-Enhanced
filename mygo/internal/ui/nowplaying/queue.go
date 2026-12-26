@@ -122,7 +122,13 @@ func (n *Page) queued(e playback.Entry, at ui.ListRow, curIdx ui.Reader[int]) {
 		)
 		ui.Box().Style(s.Size(queueCover), s.NoShrink(true)).Children(func() {
 			ui.Box().Style(s.Size(queueCover), s.When(isPlayed, s.Opacity(0.6))).Children(func() {
-				widget.Cover(n.Artwork, t.Cover, queueCover, 8)
+				if t.Cover == "" && n.Content != nil {
+					ui.DynamicOn(func() string { return n.Content.CoverOf(t) }, func(path string) {
+						widget.Cover(n.Artwork, path, queueCover, 8)
+					})
+				} else {
+					widget.Cover(n.Artwork, t.Cover, queueCover, 8)
+				}
 			})
 			ui.Show(playingCurrent, func() {
 				ui.Box().IgnoreInput(true).Style(

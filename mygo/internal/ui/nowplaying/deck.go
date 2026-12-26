@@ -201,6 +201,9 @@ func (n *Page) deck() {
 	cards := ui.NewSignalFunc[[]*card](nil, nil)
 	cover := func() string {
 		if t := n.Playback.Current().Get(); t != nil {
+			if n.Content != nil {
+				return n.Content.CoverOf(t)
+			}
 			return t.Cover
 		}
 		return ""

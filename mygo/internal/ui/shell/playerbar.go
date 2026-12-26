@@ -146,7 +146,14 @@ func nowButton(app App, text func(of func(*model.Track) string) func() string) {
 		s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Padding(8), s.Gap(12), s.Align(s.Center),
 	).Children(func() {
 		ui.Box().Style(s.Size(48), s.NoShrink(true), s.Radius(14), s.Overflow(s.Clip)).Children(func() {
-			cover := func() string { return text(func(t *model.Track) string { return t.Cover })() }
+			cover := func() string {
+				return text(func(t *model.Track) string {
+					if app.Content != nil {
+						return app.Content.CoverOf(t)
+					}
+					return t.Cover
+				})()
+			}
 			ui.DynamicOn(cover, func(path string) {
 				ui.Box().Style(
 					s.Position(s.Absolute), s.Left(0), s.Top(0),
