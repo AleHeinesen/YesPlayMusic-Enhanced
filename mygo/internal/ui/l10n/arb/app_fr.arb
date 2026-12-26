@@ -731,5 +731,7 @@
   "downloadProgressUnknown": "Téléchargement {done} · {speed}",
   "chorusStart": "Début du refrain",
   "chorusEnd": "Fin du refrain",
-  "listSearchPlaceholder": "Rechercher un titre"
+  "listSearchPlaceholder": "Rechercher un titre",
+  "actionEnterImmersive": "Plein écran immersif",
+  "actionExitImmersive": "Quitter le plein écran"
 }

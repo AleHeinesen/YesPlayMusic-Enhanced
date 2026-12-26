@@ -731,5 +731,7 @@
   "downloadProgressUnknown": "Загрузка {done} · {speed}",
   "chorusStart": "Начало припева",
   "chorusEnd": "Конец припева",
-  "listSearchPlaceholder": "Поиск треков"
+  "listSearchPlaceholder": "Поиск треков",
+  "actionEnterImmersive": "Полноэкранный режим",
+  "actionExitImmersive": "Выйти из полноэкранного режима"
 }

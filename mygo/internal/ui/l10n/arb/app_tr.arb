@@ -732,5 +732,7 @@
   "downloadProgressUnknown": "İndiriliyor {done} · {speed}",
   "chorusStart": "Nakarat başı",
   "chorusEnd": "Nakarat sonu",
-  "listSearchPlaceholder": "Şarkı ara"
+  "listSearchPlaceholder": "Şarkı ara",
+  "actionEnterImmersive": "Tam ekran odak modu",
+  "actionExitImmersive": "Tam ekrandan çık"
 }

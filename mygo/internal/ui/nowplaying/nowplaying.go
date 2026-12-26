@@ -41,10 +41,14 @@ const (
 	switchTime  = 156 * time.Millisecond
 	switchDelay = 104 * time.Millisecond
 
-	// In full screen, the tabs and the bar hide once the pointer has rested
-	// this long.
-	controlsRest = 3 * time.Second
-	controlsFade = 240 * time.Millisecond
+	// In full screen, the tabs and the bar hide immediately and only reveal
+	// when the pointer approaches the top or bottom edge, fading back out once
+	// the pointer leaves those edges.
+	controlsEdgeHide = 1200 * time.Millisecond
+	controlsShow     = 160 * time.Millisecond
+	controlsFade     = 240 * time.Millisecond
+	topRevealZone    = float32(88)
+	bottomRevealZone = float32(128)
 )
 
 // Page is what Now Playing shows and controls.
@@ -121,8 +125,12 @@ func (n *Page) View() (covers ui.Reader[bool]) {
 	closing := ui.NewMemo(func() bool { return !open.Get() && up.Get() > 0 })
 	ui.Show(here.Get, func() { n.page(up, closing.Get) })
 	ui.Show(closing.Get, func() {
+		collapseLeft := float32(margin)
+		if n.ToggleFullScreen != nil {
+			collapseLeft += button.Width + 8
+		}
 		ui.Box().AccessHidden(true).OnClick(func() { n.Navigation.OpenNowPlaying(n.Navigation.Tab().Peek()) }).Style(
-			s.Position(s.Absolute), s.Left(margin), s.Bottom(barBottom), s.Width(button.Width), s.Height(barHeight),
+			s.Position(s.Absolute), s.Left(collapseLeft), s.Bottom(barBottom), s.Width(button.Width), s.Height(barHeight),
 		)
 	})
 	return ui.NewMemo(func() bool { return up.Settled() && up.Get() >= 1 })
@@ -142,14 +150,22 @@ func (n *Page) page(up *ui.Animated, closing func() bool) {
 	}
 	loadStats(n.Playback.Current().Peek())
 	ui.Watch(n.Playback.Current().Get, func(t, _ *model.Track) { loadStats(t) })
-	ui.Shortcut(0, ui.KeyEscape, n.Navigation.CloseNowPlaying)
+	closeOrExitFull := func() {
+		if n.FullScreen != nil && n.FullScreen.Peek() && n.ToggleFullScreen != nil {
+			n.ToggleFullScreen()
+			return
+		}
+		n.Navigation.CloseNowPlaying()
+	}
+	ui.Shortcut(0, ui.KeyEscape, closeOrExitFull)
 	ctl := newControls(n.FullScreen)
+	winSize := ui.Current().Size()
 	color := func() s.Color { c := n.Tone.Color().Get(); return s.RGB(c.R, c.G, c.B) }
 	// Escape is the panel's own key, with the focus in it, so that it comes
 	// before the tip under the pointer, which the window's Escape closes first.
 	ui.Box().IgnoreInput(closing).Label(l10n.NowPlaying()).TabStop(false).FocusRing(false).AutoFocus(ui.FocusOptions{PreventScroll: true}).
-		OnShortcut(0, ui.KeyEscape, n.Navigation.CloseNowPlaying).
-		OnPointerMove(func(float32, float32) { ctl.wake() }).Style(
+		OnShortcut(0, ui.KeyEscape, closeOrExitFull).
+		OnPointerMove(func(x, y float32) { ctl.onPointerMove(x, y, winSize.Peek().Height) }).Style(
 		s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0), s.Overflow(s.Clip),
 		s.Background(color), ui.Animate(&ui.Transition{Colors: true, Animation: theme.Curve(toneTime, theme.EaseInOut)}),
 		ui.LivePose(func() s.Transform { return s.Transform{YPercent: 100 * (1 - up.Get())} }),
@@ -169,7 +185,6 @@ func (n *Page) page(up *ui.Animated, closing func() bool) {
 				}
 			})
 			n.deck()
-			winSize := ui.Current().Size()
 			ui.Box().DragWindow().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Height(titleRoom))
 			ui.Box().PassThrough(true).Style(
 				s.Position(s.Absolute), s.Left(margin), s.Top(0), s.Bottom(barRoom),
@@ -341,43 +356,116 @@ func (n *Page) tabWithCount(label string, tab navigation.Tab, count func() int) 
 	})
 }
 
-// controls hides the tabs and the bar of Now Playing when the pointer rests
-// in full screen. Windowed, they always show.
+func (n *Page) toggleImmersive() {
+	if n.ToggleFullScreen == nil {
+		return
+	}
+	if n.FullScreen == nil || !n.FullScreen.Peek() {
+		n.Navigation.OpenNowPlaying(navigation.Lyrics)
+	}
+	n.ToggleFullScreen()
+}
+
+// controls hides the tabs and the bar of Now Playing in full screen until the
+// pointer touches the top or bottom edge. Windowed, they always show.
 type controls struct {
-	hidden *ui.Animated // 0 shown, 1 hidden
-	full   *ui.Signal[bool]
+	hidden       *ui.Animated // 0 shown, 1 hidden
+	shown        *ui.Signal[bool]
+	full         *ui.Signal[bool]
+	inEdge       bool
+	suppressEdge bool
+	suppressSet  bool
+	suppressX    float32
+	suppressY    float32
 }
 
 func newControls(full *ui.Signal[bool]) *controls {
-	c := &controls{hidden: ui.NewAnimated(0, ui.Animation{}), full: full}
+	c := &controls{
+		hidden: ui.NewAnimated(0, ui.Animation{}),
+		shown:  ui.NewSignal(true),
+		full:   full,
+	}
 	if full != nil {
+		if full.Peek() {
+			c.enterFull()
+		}
 		ui.Watch(full.Get, func(on, _ bool) {
 			if on {
-				c.arm()
+				c.enterFull()
 			} else {
-				c.hidden.Jump(0)
+				c.leaveFull()
 			}
 		})
 	}
 	return c
 }
 
-// arm hides the controls once the pointer has rested long enough.
-func (c *controls) arm() {
-	c.hidden.Animate(1, ui.Animation{Duration: controlsFade, Delay: controlsRest, NonMotion: true})
+func (c *controls) enterFull() {
+	c.inEdge = false
+	c.suppressEdge = true
+	c.suppressSet = false
+	c.shown.Set(false)
+	c.hidden.Animate(1, ui.Animation{Duration: controlsFade, NonMotion: true})
 }
 
-// wake shows them at once and waits for the pointer to rest again.
+func (c *controls) leaveFull() {
+	c.inEdge = false
+	c.suppressEdge = false
+	c.suppressSet = false
+	c.shown.Set(true)
+	c.hidden.Jump(0)
+}
+
+func (c *controls) show() {
+	c.inEdge = true
+	c.shown.Set(true)
+	c.hidden.Animate(0, theme.Curve(controlsShow, theme.EaseOut))
+}
+
+func (c *controls) armHide() {
+	c.inEdge = false
+	c.shown.Set(false)
+	c.hidden.Animate(1, ui.Animation{Duration: controlsFade, Delay: controlsEdgeHide, NonMotion: true})
+}
+
+func (c *controls) onPointerMove(x, y, height float32) {
+	if c.full == nil || !c.full.Peek() {
+		return
+	}
+	edge := height > 0 && (y <= topRevealZone || y >= height-bottomRevealZone)
+	if edge {
+		if c.suppressEdge {
+			if !c.suppressSet {
+				c.suppressX, c.suppressY = x, y
+				c.suppressSet = true
+				return
+			}
+			if math.Hypot(float64(x-c.suppressX), float64(y-c.suppressY)) < 12 {
+				return
+			}
+			c.suppressEdge = false
+		}
+		c.show()
+		return
+	}
+	c.suppressEdge = false
+	c.suppressSet = false
+	if c.inEdge || c.shown.Peek() {
+		c.armHide()
+	}
+}
+
+// wake keeps the controls shown while scrubbing the progress bar in full screen.
 func (c *controls) wake() {
 	if c.full == nil || !c.full.Peek() {
 		return
 	}
-	c.hidden.Jump(0)
-	c.arm()
+	c.suppressEdge = false
+	c.show()
 }
 
-// gone is whether they are hidden, or on their way out.
-func (c *controls) gone() bool { return c.hidden.Get() > 0 }
+// gone is whether they are hidden, or fading out.
+func (c *controls) gone() bool { return !c.shown.Get() && c.hidden.Get() > 0 }
 
 // white and black are laid over the color of the cover.
 func white(alpha float32) s.Color { return s.RGBA(255, 255, 255, alpha) }

@@ -731,5 +731,7 @@
   "downloadProgressUnknown": "正在下載 {done} · {speed}",
   "chorusStart": "副歌起點",
   "chorusEnd": "副歌終點",
-  "listSearchPlaceholder": "搜尋歌曲"
+  "listSearchPlaceholder": "搜尋歌曲",
+  "actionEnterImmersive": "全螢幕沉浸模式",
+  "actionExitImmersive": "結束全螢幕"
 }

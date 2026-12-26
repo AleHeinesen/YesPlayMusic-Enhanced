@@ -731,5 +731,7 @@
   "downloadProgressUnknown": "Downloading {done} · {speed}",
   "chorusStart": "Chorus start",
   "chorusEnd": "Chorus end",
-  "listSearchPlaceholder": "Search songs"
+  "listSearchPlaceholder": "Search songs",
+  "actionEnterImmersive": "Immersive full screen",
+  "actionExitImmersive": "Exit full screen"
 }

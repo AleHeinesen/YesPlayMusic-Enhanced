@@ -731,5 +731,7 @@
   "downloadProgressUnknown": "ダウンロード中 {done} · {speed}",
   "chorusStart": "サビ開始",
   "chorusEnd": "サビ終了",
-  "listSearchPlaceholder": "曲を検索"
+  "listSearchPlaceholder": "曲を検索",
+  "actionEnterImmersive": "フルスクリーン没入モード",
+  "actionExitImmersive": "フルスクリーンを終了"
 }

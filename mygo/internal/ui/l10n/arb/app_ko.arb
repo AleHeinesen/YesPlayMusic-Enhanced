@@ -731,5 +731,7 @@
   "downloadProgressUnknown": "다운로드 중 {done} · {speed}",
   "chorusStart": "하이라이트 시작",
   "chorusEnd": "하이라이트 끝",
-  "listSearchPlaceholder": "곡 검색"
+  "listSearchPlaceholder": "곡 검색",
+  "actionEnterImmersive": "전체 화면 몰입 모드",
+  "actionExitImmersive": "전체 화면 종료"
 }

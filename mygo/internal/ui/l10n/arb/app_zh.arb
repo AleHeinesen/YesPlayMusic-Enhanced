@@ -2416,5 +2416,13 @@
   "listSearchPlaceholder": "搜索歌曲",
   "@listSearchPlaceholder": {
     "description": "Placeholder text for in-list song search inputs across library, album, artist, profile, and queue views"
+  },
+  "actionEnterImmersive": "全屏沉浸模式",
+  "@actionEnterImmersive": {
+    "description": "Tooltip and accessible label for entering immersive full-screen Now Playing mode"
+  },
+  "actionExitImmersive": "退出全屏",
+  "@actionExitImmersive": {
+    "description": "Tooltip and accessible label for exiting immersive full-screen Now Playing mode"
   }
 }
