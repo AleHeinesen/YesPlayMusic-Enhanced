@@ -34,6 +34,8 @@ type App struct {
 	Plugins    *plugins.Manager
 	Content    *online.Content
 	Caches     Caches
+	DataRoot   DataRoot
+	Backups    Backups
 	// Settings are the user's choices; nil in tests that need none.
 	Settings *settings.Live
 	// Shortcuts are the user's keys; nil in tests that need none.
@@ -54,15 +56,27 @@ type App struct {
 	System
 }
 
+// PickedImage holds the file chosen by the user for a cover upload.
+type PickedImage struct {
+	FileName    string
+	PreviewPath string
+	MimeType    string
+	Data        []byte
+	TooLarge    bool
+	Err         error
+}
+
 // System is what the pages ask of the computer.
 type System struct {
-	OpenURL    func(url string)
-	OpenPath   func(path string)           // in the file manager
-	PickFolder func(done func(dir string)) // done gets "" when cancelled
-	PickZip    func(done func(file string))
-	SaveImage  func(cover, title string, done func(savedPath string, err error))
-	Copy       func(text string)
-	Post       func(func()) // runs on the main thread
+	OpenURL       func(url string)
+	OpenPath      func(path string)           // in the file manager
+	PickFolder    func(done func(dir string)) // done gets "" when cancelled
+	PickZip       func(done func(file string))
+	PickImage     func(done func(PickedImage))
+	SaveImage     func(cover, title string, done func(savedPath string, err error))
+	SaveShareCard func(t *model.Track, cover string, done func(savedPath string, err error))
+	Copy          func(text string)
+	Post          func(func()) // runs on the main thread
 	// NewWebView makes a web view for the window, as for a sign-in page.
 	NewWebView func(mygo.WebViewOptions) (*mygo.WebView, error)
 	// LoadSearches and SaveSearches keep the recent searches and the results
@@ -89,6 +103,7 @@ type Pages struct {
 	layouts       map[string][]string    // see layout
 	newList       *newList
 	asks          *playlistAsks
+	share         *shareState
 	marks         *marks
 	links         links.Links
 	stations      map[string]*ui.Signal[[]*model.Track] // see stationSongs
@@ -106,7 +121,7 @@ func New(app App) *Pages {
 	}
 	p := &Pages{App: app, scrolls: newScrolls(256), saved: likes.New(), tabs: map[string]int{}, autoLocated: map[string]string{},
 		settingsTab: ui.NewSignal(tabGeneral), officialTab: ui.NewSignal(false), pd: newPluginDialogs(), search: newSearch(recent, hits), discover: map[string]discovering{}, layouts: map[string][]string{},
-		newList: makeNewList(), asks: newPlaylistAsks(), marks: newMarks(), stations: map[string]*ui.Signal[[]*model.Track]{},
+		newList: makeNewList(), asks: newPlaylistAsks(), share: newShareState(), marks: newMarks(), stations: map[string]*ui.Signal[[]*model.Track]{},
 		links: links.Links{Navigation: app.Navigation, Content: app.Content}}
 	p.library = newLibrary(p)
 	p.Playlists.Load()

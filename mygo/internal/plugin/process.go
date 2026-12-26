@@ -123,13 +123,30 @@ func SearchPath() []string {
 	return out
 }
 
-func childEnvironment() []string {
+func childEnvironment(extra ...string) []string {
 	env := os.Environ()
-	if runtime.GOOS == "windows" {
-		return env
+	if runtime.GOOS != "windows" {
+		env = slices.DeleteFunc(env, func(e string) bool { return strings.HasPrefix(e, "PATH=") })
+		env = append(env, "PATH="+strings.Join(SearchPath(), string(os.PathListSeparator)))
 	}
-	env = slices.DeleteFunc(env, func(e string) bool { return strings.HasPrefix(e, "PATH=") })
-	return append(env, "PATH="+strings.Join(SearchPath(), string(os.PathListSeparator)))
+	for _, kv := range extra {
+		k, _, ok := strings.Cut(kv, "=")
+		if !ok || k == "" {
+			continue
+		}
+		env = slices.DeleteFunc(env, func(e string) bool {
+			ek, _, has := strings.Cut(e, "=")
+			if !has {
+				return false
+			}
+			if runtime.GOOS == "windows" {
+				return strings.EqualFold(ek, k)
+			}
+			return ek == k
+		})
+		env = append(env, kv)
+	}
+	return env
 }
 
 const (
@@ -155,9 +172,9 @@ type process struct {
 	inLast  chan struct{} // ends when the last thing asked of stdin is done
 }
 
-func startProcess(path string, args []string) (*process, error) {
+func startProcess(path string, args []string, extraEnv ...string) (*process, error) {
 	cmd := exec.Command(path, args...)
-	cmd.Env = childEnvironment()
+	cmd.Env = childEnvironment(extraEnv...)
 	ownGroup(cmd)
 	// Pipes of the system rather than Go's: a program's own children may
 	// keep them open after it ends, and Wait would wait for them.

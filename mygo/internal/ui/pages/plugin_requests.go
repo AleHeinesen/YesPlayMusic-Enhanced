@@ -21,6 +21,7 @@ func (p *Pages) PluginRequests() {
 	p.signInPrompt()
 	p.newListDialog()
 	p.playlistDialogs()
+	p.shareDialog()
 	p.confirmDialog()
 	ui.DynamicOn(func() *plugins.DialogRequest { m.Watch(); return m.Dialogs.Active() }, func(r *plugins.DialogRequest) {
 		if r == nil {

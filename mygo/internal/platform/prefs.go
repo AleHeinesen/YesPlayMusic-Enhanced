@@ -62,6 +62,12 @@ type Prefs struct {
 	MCP json.RawMessage `json:"mcp,omitempty"`
 	// CacheDir is where the caches are kept, if the user moved them.
 	CacheDir string `json:"cacheDir,omitempty"`
+	// BackupIntervalHours controls periodic full playlist backups (0 = off;
+	// nil = DefaultBackupIntervalHours).
+	BackupIntervalHours *int `json:"backupIntervalHours,omitempty"`
+	// BackupMaxBytes caps total bytes across all change logs and periodic
+	// snapshots (nil = DefaultBackupMaxBytes).
+	BackupMaxBytes *int64 `json:"backupMaxBytes,omitempty"`
 	PluginPrefs
 }
 

@@ -27,7 +27,7 @@ import (
 
 // appVersion is the version of the app, the one place it is written:
 // plugins are checked against it and scripts/package.sh reads it from here.
-const appVersion = "3.2.3"
+const appVersion = "3.2.4"
 
 // pick asks for a folder, or a .zip file. The e2e build answers without a
 // dialog.
@@ -167,14 +167,106 @@ var saveImage = func(window func() *mygo.Window, post func(func()), cover, title
 	}()
 }
 
+const maxPickedImageBytes = 10 << 20
+
+var pickImage = func(window func() *mygo.Window, post func(func()), done func(pages.PickedImage)) {
+	var parent *mygo.Window
+	if window != nil {
+		parent = window()
+	}
+	opts := mygo.OpenDialogOptions{
+		Parent: parent,
+		Filters: []mygo.FileFilter{{
+			Name:       "Image",
+			Extensions: []string{"jpg", "jpeg", "png", "webp"},
+		}},
+	}
+	go func() {
+		paths, err := mygo.Dialog.Open(opts)
+		if err != nil || len(paths) == 0 || strings.TrimSpace(paths[0]) == "" {
+			post(func() { done(pages.PickedImage{}) })
+			return
+		}
+		p := paths[0]
+		data, rerr := os.ReadFile(p)
+		if rerr != nil {
+			post(func() { done(pages.PickedImage{Err: rerr}) })
+			return
+		}
+		if len(data) > maxPickedImageBytes {
+			post(func() { done(pages.PickedImage{TooLarge: true}) })
+			return
+		}
+		post(func() {
+			done(pages.PickedImage{
+				FileName:    filepath.Base(p),
+				PreviewPath: p,
+				MimeType:    http.DetectContentType(data),
+				Data:        data,
+			})
+		})
+	}()
+}
+
+var saveShareCard = func(window func() *mygo.Window, post func(func()), t *models.Track, cover string, done func(string, error)) {
+	go func() {
+		var coverBytes []byte
+		if cover != "" {
+			coverBytes, _ = fetchOriginalCover(cover)
+		}
+		pngBytes, err := platform.BuildShareCardPNG(t, coverBytes)
+		if err != nil {
+			post(func() { done("", err) })
+			return
+		}
+		baseTitle := "share-card"
+		if t != nil && strings.TrimSpace(t.Title) != "" {
+			baseTitle = t.Title
+			if a := strings.TrimSpace(t.ArtistNames()); a != "" {
+				baseTitle += " - " + a
+			}
+		}
+		name := sanitizeCoverFileName(baseTitle, ".png")
+		var parent *mygo.Window
+		if window != nil {
+			parent = window()
+		}
+		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+			Parent:            parent,
+			DefaultPath:       name,
+			CreateDirectories: true,
+			Filters: []mygo.FileFilter{{
+				Name:       "PNG Image",
+				Extensions: []string{"png"},
+			}},
+		})
+		if err != nil || path == "" {
+			post(func() { done("", err) })
+			return
+		}
+		if !strings.EqualFold(filepath.Ext(path), ".png") {
+			path += ".png"
+		}
+		if err := os.WriteFile(path, pngBytes, 0o644); err != nil {
+			post(func() { done("", err) })
+			return
+		}
+		post(func() { done(path, nil) })
+	}()
+}
+
 func system(post func(func()), window func() *mygo.Window, dataDir string) pages.System {
 	history := platform.NewSearches(dataDir)
 	return pages.System{
-		OpenURL:      func(url string) { openURL(url) },
-		OpenPath:     func(path string) { go func() { _ = mygo.Shell.OpenPath(path) }() },
-		PickFolder:   func(done func(string)) { pick(true, post, done) },
-		PickZip:      func(done func(string)) { pick(false, post, done) },
-		SaveImage:    func(cover, title string, done func(string, error)) { saveImage(window, post, cover, title, done) },
+		OpenURL:    func(url string) { openURL(url) },
+		OpenPath:   func(path string) { go func() { _ = mygo.Shell.OpenPath(path) }() },
+		PickFolder: func(done func(string)) { pick(true, post, done) },
+		PickZip:    func(done func(string)) { pick(false, post, done) },
+		PickImage:  func(done func(pages.PickedImage)) { pickImage(window, post, done) },
+		SaveImage:  func(cover, title string, done func(string, error)) { saveImage(window, post, cover, title, done) },
+		SaveShareCard: func(t *models.Track, cover string, done func(string, error)) {
+			saveShareCard(window, post, t, cover, done)
+		},
 		Copy:         func(text string) { mygo.Clipboard.WriteText(text) },
 		Post:         post,
 		NewWebView:   func(o mygo.WebViewOptions) (*mygo.WebView, error) { return window().NewWebView(o) },

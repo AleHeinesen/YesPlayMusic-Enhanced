@@ -31,6 +31,47 @@ type Caches struct {
 	Move   func(dir string, done func(moved bool))
 }
 
+// DataRoot exposes the single consolidated app data directory (settings,
+// plugins, plugin-data, backups, cache, logs) on both macOS and Windows.
+type DataRoot struct {
+	Path   func() string
+	Custom func() bool
+	Move   func(dir string, done func(newPath string, err error))
+}
+
+// Backups exposes lightweight playlist backup status, settings, and manual
+// snapshot triggers.
+type Backups struct {
+	Status           func(done func(dir string, totalBytes int64, fileCount int, lastAt time.Time))
+	IntervalHours    func() int
+	SetIntervalHours func(int)
+	MaxBytes         func() int64
+	SetMaxBytes      func(int64)
+	BackupNow        func(done func(error))
+}
+
+var (
+	backupIntervals = []int{0, 6, 12, 24, 72, 168}
+	backupMaxSizes  = []int64{2 << 20, 5 << 20, 10 << 20, 20 << 20, 50 << 20, 100 << 20}
+)
+
+func backupIntervalLabel(hours int) string {
+	if hours <= 0 {
+		return l10n.StorageBackupOff()
+	}
+	if hours%24 == 0 && hours >= 48 {
+		return l10n.StorageBackupDays(hours / 24)
+	}
+	return l10n.StorageBackupHours(hours)
+}
+
+func backupMaxSizeLabel(n int64) string {
+	if n%(1<<20) == 0 {
+		return strconv.FormatInt(n>>20, 10) + " MB"
+	}
+	return l10n.Bytes(n)
+}
+
 // cacheLimits are the caps to choose from, as Flutter's.
 var cacheLimits = []int64{1 << 30, 2 << 30, 5 << 30, 10 << 30, 20 << 30, 0}
 
@@ -141,7 +182,57 @@ func (p *Pages) storage() {
 			})
 		})
 	}
-	if c := p.Caches; c.Move != nil {
+	if p.DataRoot.Path != nil {
+		root := ui.NewSignal(p.DataRoot.Path())
+		custom := ui.NewSignal(p.DataRoot.Custom != nil && p.DataRoot.Custom())
+		movingRoot := ui.NewSignal(false)
+		moveRoot := func(dir string) {
+			if p.DataRoot.Move == nil {
+				return
+			}
+			movingRoot.Set(true)
+			p.DataRoot.Move(dir, func(newPath string, err error) {
+				movingRoot.Set(false)
+				if err != nil {
+					p.Notify(l10n.StorageDataFolderError(err.Error()))
+					return
+				}
+				if newPath != "" {
+					root.Set(newPath)
+				}
+				if p.DataRoot.Custom != nil {
+					custom.Set(p.DataRoot.Custom())
+				}
+				p.Notify(l10n.StorageDataFolderChanged())
+			})
+		}
+		ready := func() bool { return !movingRoot.Get() && !clearing.Get() }
+		settingsRule()
+		ui.Dynamic(func() {
+			desc := root.Get() + "\n" + l10n.StorageDataFolderHint()
+			settingsRow(84, l10n.StorageDataFolder(), desc, nil, func() {
+				ui.Row().Style(s.NoShrink(true), s.MarginLeft(12), s.Gap(8), s.Align(s.Center)).Children(func() {
+					if p.OpenPath != nil {
+						widget.Btn(l10n.AboutOpenFolder(), "", widget.BtnS, widget.Secondary, ready, false, func() {
+							p.OpenPath(ui.Untrack(root.Get))
+						})
+					}
+					if custom.Get() && p.DataRoot.Move != nil {
+						widget.Btn(l10n.ActionReset(), "", widget.BtnS, widget.Secondary, ready, false, func() { moveRoot("") })
+					}
+					if p.DataRoot.Move != nil && p.PickFolder != nil {
+						widget.Btn(l10n.StorageChangeFolder(), "", widget.BtnS, widget.Secondary, ready, false, func() {
+							p.PickFolder(func(dir string) {
+								if strings.TrimSpace(dir) != "" {
+									moveRoot(dir)
+								}
+							})
+						})
+					}
+				})
+			})
+		})
+	} else if c := p.Caches; c.Move != nil {
 		root := ui.NewSignal(c.Root())
 		custom := ui.NewSignal(c.Custom())
 		move := func(dir string) {
@@ -177,6 +268,9 @@ func (p *Pages) storage() {
 				})
 			})
 		})
+	}
+	if p.Backups.Status != nil {
+		p.backupSettings()
 	}
 	p.clearCacheDialog(asking, sizes, func(kinds []model.CacheKind) {
 		freed := int64(0)
@@ -269,4 +363,124 @@ func limitPick(limit ui.Reader[int64], set func(int64)) {
 		}
 		return items
 	})
+}
+
+func (p *Pages) backupSettings() {
+	b := p.Backups
+	type st struct {
+		dir    string
+		bytes  int64
+		count  int
+		lastAt time.Time
+	}
+	var early st
+	var status *ui.Signal[st]
+	b.Status(func(dir string, totalBytes int64, fileCount int, lastAt time.Time) {
+		v := st{dir, totalBytes, fileCount, lastAt}
+		if status == nil {
+			early = v
+			return
+		}
+		status.Set(v)
+	})
+	status = ui.NewSignalFunc(early, nil)
+	refresh := func() {
+		b.Status(func(dir string, totalBytes int64, fileCount int, lastAt time.Time) {
+			status.Set(st{dir, totalBytes, fileCount, lastAt})
+		})
+	}
+
+	initHours := 24
+	if b.IntervalHours != nil {
+		initHours = b.IntervalHours()
+	}
+	hours := ui.NewSignal(initHours)
+
+	initMax := int64(10 << 20)
+	if b.MaxBytes != nil {
+		initMax = b.MaxBytes()
+	}
+	maxBytes := ui.NewSignal(initMax)
+	running := ui.NewSignal(false)
+
+	settingsRule()
+	ui.Dynamic(func() {
+		cur := status.Get()
+		lastText := l10n.StorageBackupNever()
+		if !cur.lastAt.IsZero() {
+			lastText = l10n.Date(cur.lastAt, time.Now())
+		}
+		desc := l10n.StorageBackupSummary(l10n.Bytes(cur.bytes), cur.count) + " · " + l10n.StorageBackupLast(lastText)
+		settingsRow(76, l10n.StorageBackupSection(), desc, nil, func() {
+			ui.Row().Style(s.NoShrink(true), s.MarginLeft(12), s.Gap(8), s.Align(s.Center)).Children(func() {
+				if p.OpenPath != nil && cur.dir != "" {
+					widget.Btn(l10n.AboutOpenFolder(), "", widget.BtnS, widget.Secondary, nil, false, func() {
+						p.OpenPath(cur.dir)
+					})
+				}
+				if b.BackupNow != nil {
+					label := l10n.StorageBackupNow()
+					if running.Get() {
+						label = l10n.StorageBackingUp()
+					}
+					ready := func() bool { return !running.Get() }
+					widget.Btn(label, "", widget.BtnS, widget.Secondary, ready, false, func() {
+						running.Set(true)
+						b.BackupNow(func(err error) {
+							running.Set(false)
+							if err != nil {
+								p.Notify(l10n.Why(err, l10n.StorageBackupFailed()))
+							} else {
+								p.Notify(l10n.StorageBackupDone())
+							}
+							refresh()
+						})
+					})
+				}
+			})
+		})
+	})
+
+	if b.SetIntervalHours != nil {
+		settingsRule()
+		settingsRow(64, l10n.StorageBackupInterval(), "", nil, func() {
+			pick(l10n.StorageBackupInterval(), func() string { return backupIntervalLabel(hours.Get()) }, func() []widget.Option {
+				var items []widget.Option
+				for _, h := range backupIntervals {
+					val := h
+					items = append(items, widget.Option{
+						Label:  backupIntervalLabel(val),
+						Chosen: val == hours.Peek(),
+						Choose: func() {
+							hours.Set(val)
+							b.SetIntervalHours(val)
+						},
+					})
+				}
+				return items
+			})
+		})
+	}
+
+	if b.SetMaxBytes != nil {
+		settingsRule()
+		settingsRow(72, l10n.StorageBackupMaxSize(), l10n.StorageBackupMaxSizeHint(), nil, func() {
+			pick(l10n.StorageBackupMaxSize(), func() string { return backupMaxSizeLabel(maxBytes.Get()) }, func() []widget.Option {
+				var items []widget.Option
+				for _, sz := range backupMaxSizes {
+					val := sz
+					items = append(items, widget.Option{
+						Label:  backupMaxSizeLabel(val),
+						Chosen: val == maxBytes.Peek(),
+						Choose: func() {
+							maxBytes.Set(val)
+							b.SetMaxBytes(val)
+							refresh()
+						},
+					})
+				}
+				return items
+			})
+		})
+	}
 }

@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+## [3.2.4] - 2026-12-26
+
+- 修复空封面歌单与跨平台强行加歌封面显示问题，支持磁盘缓存首帧直出、歌单打开即后台预拉封面及 250ms 渐进高画质替换。 / Fixed missing playlist covers and accelerated cross-source track cover loading with synchronous disk-cache hydration, playlist prefetching, and progressive 250ms high-resolution upgrades.
+- 歌单内搜索支持中文全拼与拼音首字母匹配并显示实时命中数；排序新增「歌手 A-Z / Z-A」与「加入时间」。 / Enhanced in-playlist search with full Pinyin, Pinyin initials, and live match counts; added Artist and Added Time sorting.
+- 歌单列表新增网页风格垂直滚动条，支持滑块拖拽、轨道跳转及上下箭头单击/长按滚动。 / Added a web-style interactive vertical scrollbar with draggable thumb, track jumping, and clickable/holdable up/down arrows to playlist track lists.
+- 新增歌单新建（空歌单）与统一「编辑歌单」弹窗，支持修改名称、简介、标签及云端上传封面（网易云、酷狗与小林网易云账号）。 / Added empty playlist creation and a unified Edit Playlist dialog supporting name, description, tags, and cloud cover upload (NetEase, Kugou, and Multisource NetEase).
+- 歌曲菜单新增「分享」4 渠道：复制歌曲链接、复制分享文案、扫码二维码弹窗、保存高清分享卡片 PNG。 / Added 4-channel track sharing: copy song link, copy share text, scannable QR code dialog, and high-res PNG share card export.
+- 新增歌单轻量化自动备份（`歌名 - 歌手 - 专辑`）：每次变更（含删除歌单前完整快照）即时记录，并按可配置间隔定时全量备份，变更与全量备份共用总容量上限自动淘汰最旧文件。 / Added lightweight playlist backups (`Title - Artist - Album`) triggered on every mutation (including full pre-delete snapshots) plus configurable periodic full backups under a shared byte-size cap.
+- 统一单一数据与插件目录（配置、插件、插件数据、备份、缓存、日志集中保存），macOS 与 Windows 均支持查看/校验权限后迁移目录；Windows 默认安装至用户可写目录并支持卸载零残留；插件子进程临时目录严格隔离在各自插件数据目录内。 / Consolidated all app data (settings, plugins, plugin data, backups, cache, logs) under a single transparent root with user-configurable migration and write-permission validation on macOS and Windows; Windows installer defaults to a user-writable folder with clean uninstall; plugin subprocesses are strictly contained inside their plugin-data directory.
+
 ## [3.2.0] - 未发布 / Unreleased
 
 - 桌面应用从 Flutter 迁移到 Go，使用原生界面工具包 [MyGo](https://github.com/egoist/mygo)。首次启动从 3.0 / 3.1 自动导入设置（含音量和静音）、播放队列、搜索记录、插件及其登录状态，已缓存的歌曲在后台导入。 / The desktop app moves from Flutter to Go using the [MyGo](https://github.com/egoist/mygo) native UI toolkit. On first launch it imports settings (including volume and mute), the play queue, search history, plugins and their sign-ins from 3.0 or 3.1, then imports cached songs in the background.

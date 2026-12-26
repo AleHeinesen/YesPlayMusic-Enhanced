@@ -77,6 +77,22 @@ func (p pluginSource) Rename(_ context.Context, id, name string) error {
 	return s.RenamePlaylist(id, name)
 }
 
+func (p pluginSource) Update(_ context.Context, id, name, description string, tags []string) error {
+	s, err := p.src()
+	if err != nil {
+		return err
+	}
+	return s.UpdatePlaylist(id, name, description, tags)
+}
+
+func (p pluginSource) UpdateCover(_ context.Context, id string, data []byte, mimeType, fileName string) (string, error) {
+	s, err := p.src()
+	if err != nil {
+		return "", err
+	}
+	return s.UpdatePlaylistCover(id, data, mimeType, fileName)
+}
+
 func (p pluginSource) Delete(_ context.Context, id string) error {
 	s, err := p.src()
 	if err != nil {

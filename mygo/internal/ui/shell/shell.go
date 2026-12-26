@@ -50,8 +50,10 @@ type App struct {
 	Plugins   *plugins.Manager
 	System    pages.System
 	// Toasts is given what shows a toast, for what is told off the window.
-	Toasts func(show func(string))
-	Caches pages.Caches
+	Toasts   func(show func(string))
+	Caches   pages.Caches
+	DataRoot pages.DataRoot
+	Backups  pages.Backups
 	// Settings are the user's choices; nil in tests that need none.
 	Settings *settings.Live
 	// Shortcuts are the user's keys; nil in tests that need none.
@@ -165,7 +167,7 @@ func View(app App) func() {
 			Navigation: app.Navigation, Library: app.Library, Playback: app.Playback, Artwork: app.Artwork,
 			Palettes: app.Palettes, Likes: app.Likes, Playlists: app.Playlists, Notify: toast.Show,
 			Plugins: app.Plugins, Content: app.Content, System: app.System,
-			Caches: app.Caches, Settings: app.Settings, Shortcuts: app.Shortcuts,
+			Caches: app.Caches, DataRoot: app.DataRoot, Backups: app.Backups, Settings: app.Settings, Shortcuts: app.Shortcuts,
 			Updater: app.Updater, Analytics: app.Analytics, MCP: app.MCP, AppVersion: app.AppVersion, LogDir: app.LogDir,
 			QualityOptions: quality.SourceOptions, QualitySelected: quality.Preferred, SelectQuality: quality.SelectSource,
 			PreviewCover: coverPreview.Open,

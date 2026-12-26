@@ -29,9 +29,10 @@ AppPublisher=0xTangerine
 AppPublisherURL=https://github.com/AleHeinesen/YesPlayMusic-Enhanced
 AppSupportURL=https://github.com/AleHeinesen/YesPlayMusic-Enhanced/issues
 AppUpdatesURL=https://github.com/AleHeinesen/YesPlayMusic-Enhanced/releases
-DefaultDirName={autopf}\YesPlayMusic-3
+DefaultDirName={localappdata}\Programs\YesPlayMusic
 DefaultGroupName=YesPlayMusic
 DisableProgramGroupPage=yes
+PrivilegesRequired=lowest
 LicenseFile=..\..\..\LICENSE
 OutputDir={#OutputDir}
 #ifdef OutputBaseFilename
@@ -65,9 +66,13 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [InstallDelete]
 ; What the Flutter app (3.0, 3.1) left in the folder: its engine, plugins and
-; assets. The DLLs the Go version carries are installed again below.
-Type: filesandordirs; Name: "{app}\data"
+; assets. Keep {app}\data intact because Go Enhanced stores portable user data there.
+Type: filesandordirs; Name: "{app}\data\flutter_assets"
 Type: files; Name: "{app}\*.dll"
+
+[UninstallDelete]
+; Remove the self-contained data directory on uninstall so no leftovers remain.
+Type: filesandordirs; Name: "{app}\data"
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

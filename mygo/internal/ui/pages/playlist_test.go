@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
 )
@@ -39,6 +40,8 @@ func TestPlaylistSortsChineseByPinyin(t *testing.T) {
 		{playlistOwnOrder, false, []string{"晴天", "夜曲", "安静", "Banana", "爱在西元前", "Apple"}},
 		{playlistByTitle, false, []string{"爱在西元前", "安静", "Apple", "Banana", "晴天", "夜曲"}},
 		{playlistByTitle, true, []string{"夜曲", "晴天", "Banana", "Apple", "安静", "爱在西元前"}},
+		{playlistByArtist, false, []string{"Apple", "Banana", "晴天", "夜曲", "安静", "爱在西元前"}},
+		{playlistByArtist, true, []string{"晴天", "夜曲", "安静", "爱在西元前", "Banana", "Apple"}},
 		// equal albums keep the playlist's order both ways
 		{playlistByAlbum, false, []string{"Apple", "Banana", "安静", "爱在西元前", "夜曲", "晴天"}},
 		{playlistByAlbum, true, []string{"晴天", "夜曲", "安静", "爱在西元前", "Banana", "Apple"}},
@@ -46,6 +49,24 @@ func TestPlaylistSortsChineseByPinyin(t *testing.T) {
 		if got := titles(orderPlaylist(chinese, "", c.order, c.desc)); !slices.Equal(got, c.want) {
 			t.Errorf("order %d desc %v: %v, want %v", c.order, c.desc, got, c.want)
 		}
+	}
+}
+
+func TestPlaylistSortsByAddedTime(t *testing.T) {
+	base := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	r1 := song("1", "Old", "A", "A")
+	r1.Added = base
+	r2 := song("2", "New", "A", "A")
+	r2.Added = base.Add(48 * time.Hour)
+	r3 := song("3", "Undated", "A", "A")
+	r4 := song("4", "Mid", "A", "A")
+	r4.Added = base.Add(24 * time.Hour)
+	es := playlistEntries([]model.PlaylistRow{r1, r2, r3, r4})
+	if got := titles(orderPlaylist(es, "", playlistByAdded, false)); !slices.Equal(got, []string{"New", "Mid", "Old", "Undated"}) {
+		t.Errorf("added newest first: %v", got)
+	}
+	if got := titles(orderPlaylist(es, "", playlistByAdded, true)); !slices.Equal(got, []string{"Old", "Mid", "New", "Undated"}) {
+		t.Errorf("added oldest first: %v", got)
 	}
 }
 
@@ -58,6 +79,15 @@ func TestPlaylistSearchIgnoresCaseAndSpaces(t *testing.T) {
 	}
 	if got := orderPlaylist(chinese, "周杰伦", playlistOwnOrder, false); len(got) != 4 {
 		t.Errorf("by artist: %d songs", len(got))
+	}
+	if got := titles(orderPlaylist(chinese, "qt", playlistOwnOrder, false)); !slices.Equal(got, []string{"晴天"}) {
+		t.Errorf("by pinyin initials: %v", got)
+	}
+	if got := titles(orderPlaylist(chinese, "qingtian", playlistOwnOrder, false)); !slices.Equal(got, []string{"晴天"}) {
+		t.Errorf("by full pinyin: %v", got)
+	}
+	if got := orderPlaylist(chinese, "zjl", playlistOwnOrder, false); len(got) != 4 {
+		t.Errorf("by artist pinyin initials: %d songs", len(got))
 	}
 }
 

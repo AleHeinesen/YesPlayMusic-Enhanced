@@ -246,11 +246,13 @@ func TestResolveBestCoverPicksHighestResAcrossPluginsAndCachesOnDisk(t *testing.
 		Artists:  []model.ArtistRef{{Name: "周杰伦"}},
 		Duration: 269 * time.Second,
 	}
-	_ = c3.CoverOf(tr3)
-	select {
-	case <-done3:
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out reading cover from disk cache")
+	got3 := c3.CoverOf(tr3)
+	if got3 == "" {
+		select {
+		case <-done3:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out reading cover from disk cache")
+		}
 	}
 	if tr3.Cover != "https://y.gtimg.cn/music/photo_new/T002R500x500M000001.jpg" {
 		t.Fatalf("disk-cached cover = %q, want QQ 1500x1500 URL", tr3.Cover)

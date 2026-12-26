@@ -335,3 +335,50 @@ func UpdaterInstalling() string { return t("updaterInstalling") }
 func UpdaterReleaseInstalled(version string) string {
 	return f("updaterReleaseInstalled", "version", version)
 }
+
+func MenuEditPlaylist() string               { return t("menuEditPlaylist") }
+func PlaylistDescriptionHint() string        { return t("playlistDescriptionHint") }
+func PlaylistTagsHint() string               { return t("playlistTagsHint") }
+func PlaylistChangeCover() string            { return t("playlistChangeCover") }
+func PlaylistCoverPicked(name string) string { return f("playlistCoverPicked", "name", name) }
+func PlaylistCoverTooLarge() string          { return t("playlistCoverTooLarge") }
+func PlaylistUpdated(name string) string     { return f("playlistUpdated", "name", name) }
+func UpdatePlaylistFail() string             { return t("updatePlaylistFail") }
+func PlaylistCoverUpdated() string           { return t("playlistCoverUpdated") }
+func UpdatePlaylistCoverFail() string        { return t("updatePlaylistCoverFail") }
+func ActionCreate() string                   { return t("actionCreate") }
+
+func MenuShare() string                 { return t("menuShare") }
+func ShareCopyLink() string             { return t("shareCopyLink") }
+func ShareCopyText() string             { return t("shareCopyText") }
+func ShareQRCode() string               { return t("shareQRCode") }
+func ShareSaveCard() string             { return t("shareSaveCard") }
+func ShareQRDialogTitle() string        { return t("shareQRDialogTitle") }
+func ShareQRHint() string               { return t("shareQRHint") }
+func ShareLinkCopied() string           { return t("shareLinkCopied") }
+func ShareTextCopied() string           { return t("shareTextCopied") }
+func ShareCardSaved(path string) string { return f("shareCardSaved", "path", path) }
+func ShareCardFailed() string           { return t("shareCardFailed") }
+
+func StorageDataFolder() string        { return t("storageDataFolder") }
+func StorageDataFolderHint() string    { return t("storageDataFolderHint") }
+func StorageDataFolderChanged() string { return t("storageDataFolderChanged") }
+func StorageDataFolderError(reason string) string {
+	return f("storageDataFolderError", "reason", reason)
+}
+func StorageBackupSection() string { return t("storageBackupSection") }
+func StorageBackupSummary(size string, count int) string {
+	return f("storageBackupSummary", "size", size, "count", num(count))
+}
+func StorageBackupLast(when string) string { return f("storageBackupLast", "when", when) }
+func StorageBackupNever() string           { return t("storageBackupNever") }
+func StorageBackupInterval() string        { return t("storageBackupInterval") }
+func StorageBackupOff() string             { return t("storageBackupOff") }
+func StorageBackupHours(n int) string      { return f("storageBackupHours", "n", num(n)) }
+func StorageBackupDays(n int) string       { return f("storageBackupDays", "n", num(n)) }
+func StorageBackupMaxSize() string         { return t("storageBackupMaxSize") }
+func StorageBackupMaxSizeHint() string     { return t("storageBackupMaxSizeHint") }
+func StorageBackupNow() string             { return t("storageBackupNow") }
+func StorageBackingUp() string             { return t("storageBackingUp") }
+func StorageBackupDone() string            { return t("storageBackupDone") }
+func StorageBackupFailed() string          { return t("storageBackupFailed") }
