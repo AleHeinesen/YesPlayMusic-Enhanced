@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [3.2.11] - 2026-12-27
+
+- 修复正在播放页顶部「喜欢数」与「评论数」在当前平台有音源时仍显示其他平台最高数据的问题：当开启自动择优音质（AutoBest）切换到其他平台更高音质音频流时，不再误判为当前平台无音源，依然优先展示当前平台的喜欢数与评论数；仅在当前平台确实无音源（无版权、强行加入跨平台歌曲、播放时回落到其他平台，或本地歌曲）时才触发全平台择优排序。 / Fixed Now Playing likes and comments stats showing another platform's counts when the current platform actually has audio: switching audio streams to another platform for higher quality via AutoBest is no longer misclassified as a missing source, so the track's own platform stats stay preferred and cross-platform ranking only runs for unavailable, force-added fallback, runtime-fallback, or local tracks.
+
 ## [3.2.10] - 2026-12-27
 
 - 优化正在播放页顶部「喜欢数」与「评论数」跨平台展示策略：当当前平台没有音源（如无版权、跨平台补源或当前平台返回 0）时，自动并行查询所有已启用平台，并按「评论数最多 → 点赞/喜欢数最多 → 默认插件排序」择优显示同一平台的统计数字；全平台均为 0 时自动隐藏不显示。 / Improved Now Playing track likes and comments stats fallback: when the current platform has no playable source (unavailable, cross-source fallback, or zero stats), all enabled platforms supporting `trackStats` are queried in parallel and ranked by highest comments, then highest likes, then default plugin order (hiding counts when every platform reports 0).
