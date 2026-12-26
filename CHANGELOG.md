@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [3.2.9] - 2026-12-27
+
+- 评论区全面支持图片与表情显示：歌曲评论、专辑评论以及楼中楼回复均支持展示评论配图（含纯图无文字评论与引用 `[图片]` 占位），单击任意评论缩略图可直接弹出原图比例大图灯箱并支持一键保存。 / Added full comment image and sticker rendering across song comments, album comments, and floor replies (including image-only comments and localized `[Image]` placeholders in quotes), with one-click full-resolution lightbox preview and save.
+- 升级插件登录弹窗为多方式交互弹窗：支持平台分组切换、登录方式标签切换、账号/密码/短信验证码表单（含 60 秒自动倒计时与密码显隐）以及自适应桌面宽度的内置官方网页登录窗口（最高 `1080×760`），同时为 `host.crypto` 补齐 `aesCbcEncrypt`、`aesCbcDecrypt` 与 `rsaEncrypt`（配合酷狗、网易云、林爱乐新版插件即支持全部官方登录方式）。 / Upgraded the plugin sign-in dialog to an interactive multi-method modal supporting platform groups, method tabs, form inputs (password visibility toggle + 60s SMS cooldown), and a responsive desktop-width embedded WebView sign-in sheet (up to `1080×760`), plus `aesCbcEncrypt`, `aesCbcDecrypt`, and `rsaEncrypt` on `host.crypto` for full official login parity across Kugou, NetEase, and Multisource plugins.
+- 副歌进度条 UI 重设计为「底部极细胶囊光轨」：去掉锯齿竖条，平时以柔和低透明胶囊细轨融入进度条，悬停提亮，磁吸到起点或终点时在对应端亮起柔光圆点。 / Redesigned the chorus timeline indicator as a minimal bottom pill rail: blends softly at rest, brightens on hover, and blooms an adaptive soft-glow dot at the snapped start or end boundary.
+
 ## [3.2.8] - 2026-12-26
 
 - 正在播放页顶部栏布局优化：将「喜欢（爱心 + 数量）」从底栏移至顶部评论左侧，「评论」按钮精简为气泡图标 + 数量（去掉文字标签），整体更清爽紧凑。 / Refined the Now Playing top pill bar: moved the Like heart button (+ count) from the bottom bar to the left of Comments, and simplified the Comments tab pill to a speech-bubble icon + count without a text label.
