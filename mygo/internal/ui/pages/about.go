@@ -12,7 +12,7 @@ import (
 )
 
 // RepoPage is where the app's source is, and its feedback.
-const RepoPage = "https://github.com/AleHeinesen/YesPlayMusic"
+const RepoPage = "https://github.com/AleHeinesen/YesPlayMusic-Enhanced"
 
 func updaterText(u *about.Updater) string {
 	switch st, v := u.Status(); st {

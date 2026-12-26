@@ -5,12 +5,12 @@ body:
   - type: markdown
     attributes:
       value: |
-        接口说明见 [docs/plugins.zh-CN.md](https://github.com/qier222/YesPlayMusic/blob/main/docs/plugins.zh-CN.md)。某个插件本身的问题请找插件作者。
+        接口说明见 [docs/plugins.zh-CN.md](https://github.com/AleHeinesen/YesPlayMusic-Enhanced/blob/main/docs/plugins.zh-CN.md)。某个插件本身的问题请找插件作者。
   - type: input
     id: version
     attributes:
       label: 应用版本 / App version
-      placeholder: "3.0.0"
+      placeholder: "3.2.0"
     validations:
       required: true
   - type: textarea
