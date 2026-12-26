@@ -319,8 +319,9 @@ func (p *Player) run() {
 		{"input-media-keys", "no"},
 		{"media-controls", "no"},
 		{"audio-client-name", "YesPlayMusic"},
-		// Generous streaming and audio output buffers so high-bitrate lossless
-		// and Hi-Res FLAC streams play smoothly without underruns.
+		// Generous streaming demuxer buffers so high-bitrate lossless and Hi-Res
+		// FLAC streams play smoothly without underruns. Keep mpv's default 0.2s
+		// audio-buffer so the lavfi audio level meter stays aligned with meterLead.
 		{"cache", "yes"},
 		{"demuxer-max-bytes", "64MiB"},
 		{"demuxer-max-back-bytes", "16MiB"},
@@ -328,7 +329,6 @@ func (p *Player) run() {
 		{"cache-pause", "yes"},
 		{"cache-pause-initial", "yes"},
 		{"cache-pause-wait", "2"},
-		{"audio-buffer", "0.5"},
 		{"network-timeout", "15"},
 	})
 	if err == nil {
