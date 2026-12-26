@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTheCachesAreWhereTheUserChose(t *testing.T) {
@@ -39,5 +40,31 @@ func TestThePackagesTakeTheAppsVersion(t *testing.T) {
 	}
 	if !strings.Contains(string(script), `s/^const appVersion = "\(.*\)"$/\1/p`) {
 		t.Error("package.sh no longer reads appVersion from system.go")
+	}
+}
+
+func TestAcquireSingleInstanceLockRetriesOnRelaunch(t *testing.T) {
+	// Normal launch does not retry when another instance holds the lock.
+	calls := 0
+	if acquireSingleInstanceLock(nil, 200*time.Millisecond, 5*time.Millisecond, func() bool {
+		calls++
+		return false
+	}) {
+		t.Fatal("normal launch should fail immediately")
+	}
+	if calls != 1 {
+		t.Fatalf("normal launch called tryLock %d times, want 1", calls)
+	}
+
+	// Relaunch waits until the exiting instance releases the lock.
+	calls = 0
+	if !acquireSingleInstanceLock([]string{"--relaunch"}, 500*time.Millisecond, 5*time.Millisecond, func() bool {
+		calls++
+		return calls >= 4
+	}) {
+		t.Fatal("relaunch should succeed once lock is released")
+	}
+	if calls != 4 {
+		t.Fatalf("relaunch called tryLock %d times, want 4", calls)
 	}
 }
