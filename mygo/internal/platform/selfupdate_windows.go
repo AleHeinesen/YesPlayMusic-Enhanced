@@ -23,7 +23,7 @@ func launchWindowsInstaller(setupPath string) error {
 	if err != nil {
 		return err
 	}
-	args, err := windows.UTF16PtrFromString("/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS")
+	args, err := windows.UTF16PtrFromString("/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS /RELAUNCH=1")
 	if err != nil {
 		return err
 	}
@@ -36,21 +36,31 @@ func launchWindowsInstaller(setupPath string) error {
 // quoting and Unicode path issues.
 func relaunchAfterExit(exe string, pid int) error {
 	env := append(os.Environ(), "YPM_RELAUNCH_EXE="+exe)
-	flags := uint32(windows.CREATE_NO_WINDOW | windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS)
+	// CREATE_NO_WINDOW and DETACHED_PROCESS are mutually exclusive in Win32
+	// CreateProcessW; combining them breaks console helpers like powershell.exe.
+	flags := uint32(windows.CREATE_NO_WINDOW | windows.CREATE_NEW_PROCESS_GROUP)
 
 	if ps, err := exec.LookPath("powershell.exe"); err == nil {
 		script := fmt.Sprintf(
 			`$p = Get-Process -Id %d -ErrorAction SilentlyContinue; if ($p) { $p.WaitForExit(15000) | Out-Null }; Start-Sleep -Milliseconds 250; Start-Process -FilePath $env:YPM_RELAUNCH_EXE -ArgumentList '--relaunch'`,
 			pid,
 		)
-		cmd := exec.Command(ps, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script)
+		cmd := exec.Command(ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", script)
 		cmd.Env = env
 		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: flags}
-		return cmd.Start()
+		if err := cmd.Start(); err != nil {
+			return err
+		}
+		_ = cmd.Process.Release()
+		return nil
 	}
 
 	cmd := exec.Command("cmd.exe", "/C", `ping -n 3 127.0.0.1 >nul & start "" "%YPM_RELAUNCH_EXE%" --relaunch`)
 	cmd.Env = env
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: flags}
-	return cmd.Start()
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	_ = cmd.Process.Release()
+	return nil
 }

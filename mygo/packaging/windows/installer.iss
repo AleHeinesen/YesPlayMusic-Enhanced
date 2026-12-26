@@ -88,8 +88,13 @@ Root: HKCU; Subkey: "Software\Classes\AppUserModelId\{#AppUserModelId}"; ValueTy
 
 [Run]
 Filename: "{app}\YesPlayMusic.exe"; Description: "{cm:LaunchProgram,YesPlayMusic}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\YesPlayMusic.exe"; Parameters: "--relaunch"; Flags: nowait; Check: ShouldRelaunchSilent
 
 [Code]
+function ShouldRelaunchSilent: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1');
+end;
 // The app keeps running in the tray when its window is closed (the default),
 // and then neither the Restart Manager's request (CloseApplications) nor
 // WinSparkle's (3.1) ends it: Setup waits at "Closing applications..." and the
