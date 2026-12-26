@@ -726,5 +726,6 @@
   "downloadProgress": "İndiriliyor {done} / {total} · {speed}",
   "downloadProgressUnknown": "İndiriliyor {done} · {speed}",
   "chorusStart": "Nakarat başı",
-  "chorusEnd": "Nakarat sonu"
+  "chorusEnd": "Nakarat sonu",
+  "listSearchPlaceholder": "Şarkı ara"
 }

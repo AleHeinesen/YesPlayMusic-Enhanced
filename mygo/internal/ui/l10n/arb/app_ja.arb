@@ -726,5 +726,6 @@
   "downloadProgress": "ダウンロード中 {done} / {total} · {speed}",
   "downloadProgressUnknown": "ダウンロード中 {done} · {speed}",
   "chorusStart": "サビ開始",
-  "chorusEnd": "サビ終了"
+  "chorusEnd": "サビ終了",
+  "listSearchPlaceholder": "曲を検索"
 }

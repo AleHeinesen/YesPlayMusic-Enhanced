@@ -13,7 +13,6 @@ import (
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/playback"
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/playlists"
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
-	"github.com/qier222/YesPlayMusic/mygo/internal/ui/assets"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/l10n"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/theme"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/widget"
@@ -55,12 +54,9 @@ func playlistEntries(rows []model.PlaylistRow) []playlistEntry {
 
 // orderPlaylist is the songs that match query, in an order.
 func orderPlaylist(entries []playlistEntry, query string, order int, descending bool) []playlistEntry {
-	q := strings.TrimSpace(query)
 	var out []playlistEntry
 	for _, e := range entries {
-		t := e.row.Track
-		if q == "" || model.MatchesQuery(t.Title, q) ||
-			model.MatchesQuery(t.ArtistNames(), q) || model.MatchesQuery(t.Album.Name, q) {
+		if model.TrackMatchesQuery(e.row.Track, query) {
 			out = append(out, e)
 		}
 	}
@@ -336,28 +332,13 @@ func (pp *playlistPage) menu() menu {
 // tools are the search of the songs and their orders.
 func (pp *playlistPage) tools() {
 	ui.Row().Style(s.Height(40), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12), s.NoShrink(true)).Children(func() {
-		field := ui.Row().Group()
-		field.Style(
-			s.Width(260), s.Height(40), s.PaddingX(16), s.Gap(8), s.Radius(20), s.Align(s.Center),
-			s.Background(theme.White.Alpha(0.08)), s.GroupFocusWithin(s.Background(theme.White.Alpha(0.12))), theme.FadeColors,
-		).Children(func() {
-			widget.Icon("search", 16, theme.Faint)
-			ui.TextInputBase(pp.query).Placeholder(l10n.PlaylistSearchHint()).Label(l10n.PlaylistSearchHint()).Style(
-				s.Grow(1), s.MinWidth(0), theme.Text(14, 600, theme.Body), theme.Field, s.TextColor(theme.Ink),
-			)
-			ui.Show(func() bool { return strings.TrimSpace(pp.query.Get()) != "" }, func() {
-				ui.Text(func() string {
-					return strconv.Itoa(len(pp.shown.Get())) + "/" + strconv.Itoa(len(pp.entries.Get()))
-				}).Style(theme.Text(11, 600, theme.Body), theme.Digits, s.TextColor(theme.Faint), s.NoShrink(true))
-			})
-			ui.Show(func() bool { return pp.query.Get() != "" }, func() {
-				ui.ButtonBase().Label(l10n.ActionClear()).OnClick(func() { pp.query.Set("") }).Group().Children(func() {
-					ui.Icon(assets.Icon("close", 16)).Style(
-						s.Size(16), s.TextColor(theme.Faint), s.GroupHover(s.TextColor(theme.Ink)), theme.FadeColors,
-					)
-				})
-			})
-		})
+		widget.ListSearchInput(
+			pp.query,
+			l10n.PlaylistSearchHint(),
+			func() int { return len(pp.shown.Get()) },
+			func() int { return len(pp.entries.Get()) },
+			s.Width(260), s.Height(40), s.PaddingX(16), s.Radius(20),
+		)
 		widget.TextTabs(func() []widget.TextTab {
 			turned := func(order int) bool { return pp.order.Get() == order && pp.descending.Get() }
 			return []widget.TextTab{

@@ -104,3 +104,34 @@ func TestMatchesQuery(t *testing.T) {
 		}
 	}
 }
+
+func TestTrackMatchesQuery(t *testing.T) {
+	tr := &Track{
+		Title:   "晴天",
+		Artists: []ArtistRef{{Name: "周杰伦"}},
+		Album:   AlbumRef{Name: "叶惠美"},
+	}
+	for _, c := range []struct {
+		query string
+		want  bool
+	}{
+		{"", true},
+		{"   ", true},
+		{"晴", true},
+		{"qt", true},
+		{"zjl", true},
+		{"yhm", true},
+		{"叶惠美", true},
+		{"稻香", false},
+	} {
+		if got := TrackMatchesQuery(tr, c.query); got != c.want {
+			t.Errorf("TrackMatchesQuery(%q) = %v, want %v", c.query, got, c.want)
+		}
+	}
+	if TrackMatchesQuery(nil, "a") {
+		t.Error("nil track matched non-empty query")
+	}
+	if !TrackMatchesQuery(nil, "") {
+		t.Error("nil track should pass empty query")
+	}
+}

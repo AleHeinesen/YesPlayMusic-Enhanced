@@ -726,5 +726,6 @@
   "downloadProgress": "Téléchargement {done} / {total} · {speed}",
   "downloadProgressUnknown": "Téléchargement {done} · {speed}",
   "chorusStart": "Début du refrain",
-  "chorusEnd": "Fin du refrain"
+  "chorusEnd": "Fin du refrain",
+  "listSearchPlaceholder": "Rechercher un titre"
 }

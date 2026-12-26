@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"strings"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -263,7 +264,6 @@ func (p *Pages) topSongs(v *model.Profile) {
 	if title == "" {
 		title = l10n.ProfileMostPlayed()
 	}
-	sectionTitle(title, "", nil)
 	songs := playback.Songs{Origin: model.Origin{Kind: model.FromPlaylist, Name: v.TopTitle}}
 	place := make([]int, len(v.TopTracks)) // of each song among those that play
 	for i, t := range v.TopTracks {
@@ -272,10 +272,42 @@ func (p *Pages) topSongs(v *model.Profile) {
 			songs.Tracks = append(songs.Tracks, t.Track)
 		}
 	}
-	ui.Column().Style(s.MarginTop(14), s.MarginLeft(-10), s.Width(636)).Children(func() {
+	query := ui.NewSignal("")
+	type topItem struct {
+		top   model.TopTrack
+		index int
+	}
+	matched := ui.NewMemoFunc(func() []topItem {
+		q := strings.TrimSpace(query.Get())
+		out := make([]topItem, 0, len(v.TopTracks))
 		for i, t := range v.TopTracks {
-			p.topSong(songs, place[i], i, t)
+			if model.TrackMatchesQuery(t.Track, q) {
+				out = append(out, topItem{top: t, index: i})
+			}
 		}
+		return out
+	}, nil)
+	ui.Row().Style(s.Height(32), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12), s.NoShrink(true)).Children(func() {
+		ui.Text(title).Style(theme.Text(20, 700, theme.Semi), s.TextColor(theme.Ink))
+		widget.ListSearchInput(
+			query,
+			l10n.ListSearchHint(),
+			func() int { return len(matched.Get()) },
+			func() int { return len(v.TopTracks) },
+			s.Width(200), s.Height(32), s.Radius(16),
+		)
+	})
+	ui.Dynamic(func() {
+		items := matched.Get()
+		if q := strings.TrimSpace(query.Get()); q != "" && len(items) == 0 {
+			ui.Text(l10n.PlaylistNoMatch(q)).Style(s.MarginTop(18), theme.Text(14, 600, theme.Body), s.TextColor(theme.Faint))
+			return
+		}
+		ui.Column().Style(s.MarginTop(14), s.MarginLeft(-10), s.Width(636)).Children(func() {
+			for _, item := range items {
+				p.topSong(songs, place[item.index], item.index, item.top)
+			}
+		})
 	})
 }
 

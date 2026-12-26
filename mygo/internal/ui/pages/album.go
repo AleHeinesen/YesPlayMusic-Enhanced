@@ -243,6 +243,21 @@ func (p *Pages) albumTracks(a *model.Album) {
 
 	hasComments := p.Content.CanShowAlbumComments(a)
 	tab := ui.NewSignal(0) // 0 = tracks, 1 = comments
+	query := ui.NewSignal("")
+	type albumRow struct {
+		track *model.Track
+		i     int // -1 for the footer
+	}
+	filteredRows := ui.NewMemoFunc(func() []albumRow {
+		q := strings.TrimSpace(query.Get())
+		out := make([]albumRow, 0, len(a.Tracks))
+		for i, t := range a.Tracks {
+			if model.TrackMatchesQuery(t, q) {
+				out = append(out, albumRow{track: t, i: i})
+			}
+		}
+		return out
+	}, nil)
 	cmtTotal := ui.NewSignal(0)
 	if hasComments {
 		if f := p.albumFeeds[[3]string{a.Source, a.ID, "hot"}]; f != nil && f.total.Peek() > 0 {
@@ -251,10 +266,19 @@ func (p *Pages) albumTracks(a *model.Album) {
 	}
 
 	ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(s.Fill), s.MarginLeft(64), s.PaddingTop(96)).Children(func() {
-		ui.Row().Style(s.Height(28), s.Align(s.Center), s.Justify(s.SpaceBetween), s.NoShrink(true)).Children(func() {
+		ui.Row().Style(s.Height(36), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12), s.NoShrink(true)).Children(func() {
 			if !hasComments {
 				ui.Text(l10n.AlbumTracks()).Style(theme.Text(20, 700, theme.Semi), s.TextColor(theme.Ink))
-				ui.Text(l10n.AlbumLength(len(a.Tracks), minutes)).Style(theme.Text(13, 600, theme.Body), s.TextColor(detailFaint))
+				ui.Row().Style(s.Align(s.Center), s.Gap(12)).Children(func() {
+					widget.ListSearchInput(
+						query,
+						l10n.ListSearchHint(),
+						func() int { return len(filteredRows.Get()) },
+						func() int { return len(a.Tracks) },
+						s.Width(210), s.Height(34), s.Radius(17),
+					)
+					ui.Text(l10n.AlbumLength(len(a.Tracks), minutes)).Style(theme.Text(13, 600, theme.Body), s.TextColor(detailFaint), s.NoShrink(true))
+				})
 				return
 			}
 			ui.Row().Style(s.Align(s.Center), s.Gap(24)).Children(func() {
@@ -285,14 +309,25 @@ func (p *Pages) albumTracks(a *model.Album) {
 					})
 				})
 			})
-			ui.Dynamic(func() {
-				if tab.Get() == 1 {
-					if n := cmtTotal.Get(); n > 0 {
-						ui.Text(l10n.CountCommentsShort(n)).Style(theme.Text(13, 600, theme.Body), s.TextColor(detailFaint))
-					}
+			ui.DynamicOn(tab.Get, func(cur int) {
+				if cur == 1 {
+					ui.Dynamic(func() {
+						if n := cmtTotal.Get(); n > 0 {
+							ui.Text(l10n.CountCommentsShort(n)).Style(theme.Text(13, 600, theme.Body), s.TextColor(detailFaint))
+						}
+					})
 					return
 				}
-				ui.Text(l10n.AlbumLength(len(a.Tracks), minutes)).Style(theme.Text(13, 600, theme.Body), s.TextColor(detailFaint))
+				ui.Row().Style(s.Align(s.Center), s.Gap(12)).Children(func() {
+					widget.ListSearchInput(
+						query,
+						l10n.ListSearchHint(),
+						func() int { return len(filteredRows.Get()) },
+						func() int { return len(a.Tracks) },
+						s.Width(210), s.Height(34), s.Radius(17),
+					)
+					ui.Text(l10n.AlbumLength(len(a.Tracks), minutes)).Style(theme.Text(13, 600, theme.Body), s.TextColor(detailFaint), s.NoShrink(true))
+				})
 			})
 		})
 		ui.Box().Style(s.Height(1), s.Width(s.Fill), s.MarginTop(12), s.Background(theme.Line), s.NoShrink(true))
@@ -305,52 +340,60 @@ func (p *Pages) albumTracks(a *model.Album) {
 				ui.Column().Style(s.Size(s.Fill), s.MinHeight(0)).Children(func() {
 					p.albumIntroCard(a)
 					ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-						autoIdx := -1
-						if cur := p.Playback.Current().Peek(); cur != nil {
-							if idx := findTrackIndex(a.Tracks, cur.Key()); idx >= 0 && p.shouldAutoLocate(scrollKey, cur.Key()) {
-								autoIdx = idx
+						ui.Show(func() bool { return strings.TrimSpace(query.Get()) != "" && len(filteredRows.Get()) == 0 }, func() {
+							ui.Text(func() string { return l10n.PlaylistNoMatch(strings.TrimSpace(query.Get())) }).
+								Style(s.Padding(24, 0, 0), theme.Text(14, 600, theme.Body), s.TextColor(theme.Faint))
+						}, func() {
+							autoIdx := -1
+							if cur := p.Playback.Current().Peek(); cur != nil && strings.TrimSpace(query.Peek()) == "" {
+								if idx := findTrackIndex(a.Tracks, cur.Key()); idx >= 0 && p.shouldAutoLocate(scrollKey, cur.Key()) {
+									autoIdx = idx
+								}
 							}
-						}
-						opening := ui.Untrack(scroll.Y) <= 0 && autoIdx < 0
-						type row struct {
-							track *model.Track
-							i     int // -1 for the footer
-						}
-						rows := make([]row, 0, len(a.Tracks)+1)
-						for i, t := range a.Tracks {
-							rows = append(rows, row{t, i})
-						}
-						rows = append(rows, row{i: -1})
-						list := ui.List(func() []row { return rows }, func(r row) int { return r.i }, func(r row, at ui.ListRow) {
-							if r.i < 0 {
-								albumFooter(a)
-								return
-							}
-							if opening {
-								widget.ComeIn(at.Element(), time.Duration(min(r.i, 14))*20*time.Millisecond)
-							}
-							p.albumTrack(a, r.track, r.i)
-						}).EstimatedRowHeight(48).Label(l10n.AlbumTracks())
-						list.TrackScroll(scroll).Scrollbars(false)
-						list.Style(s.Size(s.Fill), s.PaddingTop(12))
-						ui.Current().Post(func() {
-							opening = false
-							if autoIdx >= 0 {
-								list.ScrollTo(autoIdx, s.Center)
-							}
-						})
-						trackFade(scroll)
-						currentIdx := func() int {
-							cur := p.Playback.Current().Get()
-							if cur == nil {
+							opening := ui.Untrack(scroll.Y) <= 0 && autoIdx < 0
+							listRows := ui.NewMemoFunc(func() []albumRow {
+								matched := filteredRows.Get()
+								out := make([]albumRow, 0, len(matched)+1)
+								out = append(out, matched...)
+								out = append(out, albumRow{i: -1})
+								return out
+							}, nil)
+							list := ui.List(listRows.Get, func(r albumRow) int { return r.i }, func(r albumRow, at ui.ListRow) {
+								if r.i < 0 {
+									albumFooter(a)
+									return
+								}
+								if opening {
+									widget.ComeIn(at.Element(), time.Duration(min(r.i, 14))*20*time.Millisecond)
+								}
+								p.albumTrack(a, r.track, r.i)
+							}).EstimatedRowHeight(48).Label(l10n.AlbumTracks())
+							list.TrackScroll(scroll).Scrollbars(false)
+							list.Style(s.Size(s.Fill), s.PaddingTop(12))
+							ui.Current().Post(func() {
+								opening = false
+								if autoIdx >= 0 {
+									list.ScrollTo(autoIdx, s.Center)
+								}
+							})
+							trackFade(scroll)
+							currentIdx := func() int {
+								cur := p.Playback.Current().Get()
+								if cur == nil {
+									return -1
+								}
+								for idx, r := range filteredRows.Get() {
+									if r.track != nil && r.track.Key() == cur.Key() {
+										return idx
+									}
+								}
 								return -1
 							}
-							return findTrackIndex(a.Tracks, cur.Key())
-						}
-						locateCurrentButton(func() bool { return currentIdx() >= 0 }, 16, barInset+20, func() {
-							if idx := ui.Untrack(currentIdx); idx >= 0 {
-								list.ScrollTo(idx, s.Center, locateScrollAnim)
-							}
+							locateCurrentButton(func() bool { return currentIdx() >= 0 }, 16, barInset+20, func() {
+								if idx := ui.Untrack(currentIdx); idx >= 0 {
+									list.ScrollTo(idx, s.Center, locateScrollAnim)
+								}
+							})
 						})
 					})
 				})

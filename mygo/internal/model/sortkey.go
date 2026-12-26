@@ -168,6 +168,21 @@ func MatchesQuery(text, query string) bool {
 	return strings.Contains(initials.String(), compactQ)
 }
 
+// TrackMatchesQuery reports whether track t matches query across its title,
+// artist names, or album name (supporting case-insensitive substring, full
+// Pinyin, and Pinyin initials).
+func TrackMatchesQuery(t *Track, query string) bool {
+	if strings.TrimSpace(query) == "" {
+		return true
+	}
+	if t == nil {
+		return false
+	}
+	return MatchesQuery(t.Title, query) ||
+		MatchesQuery(t.ArtistNames(), query) ||
+		MatchesQuery(t.Album.Name, query)
+}
+
 func compactASCIIQuery(q string) string {
 	var b strings.Builder
 	for _, r := range q {

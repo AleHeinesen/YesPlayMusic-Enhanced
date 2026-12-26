@@ -726,5 +726,6 @@
   "downloadProgress": "Download {done} / {total} · {speed}",
   "downloadProgressUnknown": "Download {done} · {speed}",
   "chorusStart": "Inizio ritornello",
-  "chorusEnd": "Fine ritornello"
+  "chorusEnd": "Fine ritornello",
+  "listSearchPlaceholder": "Cerca brani"
 }

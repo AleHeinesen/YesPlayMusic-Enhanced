@@ -726,5 +726,6 @@
   "downloadProgress": "Downloaden {done} / {total} · {speed}",
   "downloadProgressUnknown": "Downloaden {done} · {speed}",
   "chorusStart": "Begin refrein",
-  "chorusEnd": "Einde refrein"
+  "chorusEnd": "Einde refrein",
+  "listSearchPlaceholder": "Nummers zoeken"
 }
