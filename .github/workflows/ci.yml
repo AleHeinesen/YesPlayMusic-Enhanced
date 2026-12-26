@@ -94,28 +94,29 @@ jobs:
       run:
         working-directory: .
     outputs:
-      skip_macos_package: ${{ steps.check.outputs.skip_macos_package }}
+      run_macos_package: ${{ steps.check.outputs.run_macos_package }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
       - id: check
         run: |
-          skip=false
-          if [ "${{ github.event_name }}" = "push" ]; then
-            if [ -n "$(git tag --points-at HEAD 'v*')" ]; then
-              skip=true
-            elif git log -1 --pretty=%s | grep -qE '^chore\(release\):'; then
-              skip=true
-            else
-              changed=$(git diff --name-only HEAD^1 HEAD 2>/dev/null || true)
-              if [ -n "$changed" ] && [ -z "$(printf '%s\n' "$changed" | grep -vE '^(CHANGELOG\.md|README(\.[^/]+)?\.md|docs/|mygo/system\.go)$')" ]; then
-                skip=true
+          run=false
+          case "${{ github.event_name }}" in
+            pull_request | workflow_dispatch)
+              run=true
+              ;;
+            push)
+              if [ -z "$(git tag --points-at HEAD 'v*')" ] && ! git log -1 --pretty=%s | grep -qE '^chore\(release\):'; then
+                changed=$(git diff --name-only HEAD^1 HEAD 2>/dev/null || true)
+                if printf '%s\n' "$changed" | grep -qE '^(mygo/packaging/macos/|mygo/native/|mygo/scripts/(package|island|tap)\.sh$)'; then
+                  run=true
+                fi
               fi
-            fi
-          fi
-          echo "skip_macos_package=$skip" >> "$GITHUB_OUTPUT"
-          echo "skip_macos_package=$skip"
+              ;;
+          esac
+          echo "run_macos_package=$run" >> "$GITHUB_OUTPUT"
+          echo "run_macos_package=$run"
 
   # The release packages, unsigned and without the updater: what
   # release.yml builds, minus the keys.
@@ -149,13 +150,13 @@ jobs:
           path: ${{ runner.temp }}/dist/YesPlayMusic-*-windows-x64/
           retention-days: 1
 
-  # macOS packages are skipped on release bump / tagged commits (where
-  # release.yml already builds both architectures) to avoid contending for
-  # macOS runner concurrency.
+  # macOS dry-run packages run only on PRs, manual runs, or pushes touching
+  # macOS packaging/native code (release.yml builds both architectures on v*
+  # tags) so routine pushes to main only need one macOS runner for tests.
   package-macos:
     name: Package (${{ matrix.target }})
     needs: scope
-    if: needs.scope.outputs.skip_macos_package != 'true'
+    if: needs.scope.outputs.run_macos_package == 'true'
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
