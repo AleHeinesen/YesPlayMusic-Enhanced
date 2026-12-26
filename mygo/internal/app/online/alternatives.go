@@ -21,6 +21,8 @@ type MatchMeta struct {
 	Title       string
 	Artist      string
 	Album       string
+	AlbumID     string
+	Cover       string
 	Approximate bool
 }
 
@@ -498,7 +500,7 @@ type matchBox struct {
 }
 
 func (c *Content) matchTrackCandidatesInSource(src *plugin.Source, t *model.Track, trackKey string) ([]MatchMeta, error) {
-	path := "alt5/" + url.PathEscape(trackKey)
+	path := "alt6/" + url.PathEscape(trackKey)
 	box, err := Get(c.Data, c.key(src.ID(), path), PolicyQualities, func() (*matchBox, error) {
 		ranked, err := searchBestMatches(src, t, maxMatchCandidates)
 		if err != nil {
@@ -514,6 +516,8 @@ func (c *Content) matchTrackCandidatesInSource(src *plugin.Source, t *model.Trac
 				Title:       rc.track.Title,
 				Artist:      rc.track.ArtistNames(),
 				Album:       rc.track.Album.Name,
+				AlbumID:     rc.track.Album.ID,
+				Cover:       rc.track.Cover,
 				Approximate: rc.score.tier == 1,
 			})
 		}

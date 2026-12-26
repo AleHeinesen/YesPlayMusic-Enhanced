@@ -314,10 +314,21 @@ func setUp(app App) {
 			song = &model.Track{}
 		}
 		app.Lyrics.Show(song)
-		app.Tone.Follow(song.Cover)
 		if song.ID == "" {
 			app.Navigation.CloseNowPlaying()
 		}
+	})
+	ui.Watch(func() string {
+		song := app.Playback.Current().Get()
+		if song == nil {
+			return ""
+		}
+		if app.Content != nil {
+			return app.Content.CoverOf(song)
+		}
+		return song.Cover
+	}, func(cover, _ string) {
+		app.Tone.Follow(cover)
 	})
 
 	ui.Watch(app.Library.Scans().Get, func(int, int) { app.Lyrics.Reload() })

@@ -39,6 +39,7 @@ var (
 	PolicyHot       = Policy{Fresh: time.Hour, MaxAge: 24 * time.Hour}
 	PolicySearch    = Policy{Fresh: 5 * time.Minute, MaxAge: 30 * time.Minute, Memory: true}
 	PolicyQualities = Policy{Fresh: 10 * time.Minute, MaxAge: time.Hour, Memory: true}
+	PolicyCover     = Policy{Fresh: 30 * 24 * time.Hour, MaxAge: 90 * 24 * time.Hour}
 )
 
 // Data keeps what sources answered, in memory and on disk: what is fresh is
