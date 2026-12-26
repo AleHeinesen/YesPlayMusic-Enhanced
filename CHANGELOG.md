@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [3.2.5] - 2026-12-26
+
+- 修复开启系统代理时 GitHub 下载域名（`github.com`、`*.github.com`、`*.githubusercontent.com`）误走直连导致 Windows / macOS 更新与插件下载极慢的问题：有系统代理时优先走代理并在代理不可用时自动回落直连，国内音乐接口继续保持直连优先。 / Fixed slow app updates and plugin downloads when a system proxy is active by preferring the proxy for GitHub hosts (`github.com`, `*.github.com`, `*.githubusercontent.com`) with automatic direct fallback, while keeping domestic music APIs direct-first.
+- 主程序「设置 → 关于」更新以及插件安装/更新弹窗新增实时下载进度与网速显示（`正在下载 XX MB / XX MB · X.X MB/s`）。 / Added live download progress and throughput speed display to both the app updater (Settings → About) and the plugin install/update dialog.
+- 补齐网络路由、系统代理切换、更新下载、插件安装与自动更新、播放取流回落、歌单编辑/换封面、数据目录迁移及歌单备份等高频场景的诊断日志（脱敏写入 `logs/app.log`）。 / Added structured diagnostic logging (without sensitive tokens) across proxy routing, app/plugin updates, playback stream fallbacks, playlist edits/cover uploads, data directory migration, and playlist backups.
+
 ## [3.2.4] - 2026-12-26
 
 - 修复空封面歌单与跨平台强行加歌封面显示问题，支持磁盘缓存首帧直出、歌单打开即后台预拉封面及 250ms 渐进高画质替换。 / Fixed missing playlist covers and accelerated cross-source track cover loading with synchronous disk-cache hydration, playlist prefetching, and progressive 250ms high-resolution upgrades.
