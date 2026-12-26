@@ -192,10 +192,20 @@ func progressSegment(pb *playback.Playback, words *lyrics.Lyrics, set *settings.
 		Pointer:             theme.Ink,
 		Tip:                 s.Of(s.Background(theme.Tip), s.Shadow(s.BoxShadow{Y: 6, Blur: 19.5, Color: s.RGBA(0, 0, 0, 0.4)})),
 		Chorus:              chorus,
-		ChorusUnplayed:      s.RGBA(255, 255, 255, 0.30),
-		ChorusUnplayedHover: s.RGBA(255, 255, 255, 0.85),
-		ChorusPlayed:        s.RGBA(255, 255, 255, 0.45),
-		ChorusPlayedHover:   s.RGBA(255, 255, 255, 0.92),
+		ChorusUnplayed:      s.RGBA(255, 255, 255, 0.42),
+		ChorusUnplayedHover: s.RGBA(255, 255, 255, 0.90),
+		ChorusPlayed:        s.RGBA(255, 255, 255, 0.56),
+		ChorusPlayedHover:   s.RGBA(255, 255, 255, 0.95),
+		LyricAt: func(at time.Duration) string {
+			if words == nil {
+				return ""
+			}
+			mode := model.LyricBoth
+			if set != nil {
+				mode = set.LyricDisplay()
+			}
+			return lyrics.PreviewAt(words.Lines().Get(), mode, at)
+		},
 	})
 	active := ui.NewMemo(func() int { return lyrics.At(words.Lines().Get(), pb.Position().Get()).Active() })
 	line := func() string {

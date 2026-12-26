@@ -728,5 +728,7 @@
   "storageBackupDone": "Copia de listas completada",
   "storageBackupFailed": "Error al respaldar las listas",
   "downloadProgress": "Descargando {done} / {total} · {speed}",
-  "downloadProgressUnknown": "Descargando {done} · {speed}"
+  "downloadProgressUnknown": "Descargando {done} · {speed}",
+  "chorusStart": "Inicio del estribillo",
+  "chorusEnd": "Fin del estribillo"
 }

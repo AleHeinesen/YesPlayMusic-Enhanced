@@ -44,6 +44,26 @@ func At(lines []Line, t time.Duration) Place {
 	return Place{Last: last, Singing: last >= 0 && (lines[last].End == 0 || t < lines[last].End)}
 }
 
+// PreviewAt returns the single-line lyric text at t for timeline hover
+// previews, or "" when no timed lyric applies at t. If t falls in a brief
+// pause just before the next line begins (within 500ms), that upcoming line is
+// returned so hovering on a section boundary previews what is about to sing.
+func PreviewAt(lines []Line, mode model.LyricDisplay, t time.Duration) string {
+	if len(lines) == 0 || lines[0].Untimed {
+		return ""
+	}
+	place := At(lines, t)
+	if i := place.Active(); i >= 0 && i < len(lines) {
+		return strings.TrimSpace(lines[i].Display(mode).Text)
+	}
+	if next := place.Last + 1; next >= 0 && next < len(lines) {
+		if delta := lines[next].Start - t; delta >= 0 && delta <= 500*time.Millisecond {
+			return strings.TrimSpace(lines[next].Display(mode).Text)
+		}
+	}
+	return ""
+}
+
 // Lyrics loads the lyrics of one song at a time. Its methods are used on the
 // main thread.
 type Lyrics struct {

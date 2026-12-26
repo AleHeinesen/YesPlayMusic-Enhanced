@@ -729,5 +729,7 @@
   "storageBackupDone": "Kopia zapasowa gotowa",
   "storageBackupFailed": "Błąd kopii zapasowej",
   "downloadProgress": "Pobieranie {done} / {total} · {speed}",
-  "downloadProgressUnknown": "Pobieranie {done} · {speed}"
+  "downloadProgressUnknown": "Pobieranie {done} · {speed}",
+  "chorusStart": "Początek refrenu",
+  "chorusEnd": "Koniec refrenu"
 }

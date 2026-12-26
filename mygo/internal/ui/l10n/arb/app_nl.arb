@@ -729,5 +729,7 @@
   "storageBackupDone": "Back-up voltooid",
   "storageBackupFailed": "Back-up mislukt",
   "downloadProgress": "Downloaden {done} / {total} · {speed}",
-  "downloadProgressUnknown": "Downloaden {done} · {speed}"
+  "downloadProgressUnknown": "Downloaden {done} · {speed}",
+  "chorusStart": "Begin refrein",
+  "chorusEnd": "Einde refrein"
 }

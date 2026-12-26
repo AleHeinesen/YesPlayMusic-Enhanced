@@ -21,16 +21,20 @@ type ProgressLook struct {
 	Played    s.Color // the part played
 	Ahead     s.Color // from there to the pointer
 	Pointer   s.Color // the line at the pointer
-	Tip       s.Attr  // the background of the time at the pointer
+	Tip       s.Attr  // the background of the tip at the pointer
 	// Chorus optionally supplies the current song's chorus/highlight ranges to
 	// mark along the timeline.
 	Chorus func() []model.ChorusSegment
-	// ChorusUnplayed and ChorusPlayed tint the chorus mini-waveform bars over
-	// unplayed and played portions of the bar (plus their hover intensities).
+	// ChorusUnplayed and ChorusPlayed tint the chorus highlight band and
+	// start/end ticks over unplayed and played portions of the bar (plus their
+	// hover intensities).
 	ChorusUnplayed      s.Color
 	ChorusUnplayedHover s.Color
 	ChorusPlayed        s.Color
 	ChorusPlayedHover   s.Color
+	// LyricAt optionally returns the single-line lyric text at a timestamp for
+	// hover previews; returning "" falls back to showing the timestamp.
+	LyricAt func(at time.Duration) string
 	// Over paints over the parts, which meet at x.
 	Over func(p *ui.Painter, r ui.Rect, x float32)
 	// Moved is called as the pointer moves over the bar or drags it.
@@ -44,12 +48,19 @@ type Progress struct {
 	el       ui.Element
 	size     ui.Reader[ui.Size]
 	pointer  *ui.Signal[float32] // x of the pointer over it, below 0 for none
+	hovering *ui.Signal[bool]
 	dragging *ui.Signal[bool]
 }
 
 // NewProgress makes a progress for View to show.
 func NewProgress(pb *playback.Playback, look ProgressLook) *Progress {
-	return &Progress{pb: pb, look: look, pointer: ui.NewSignal[float32](-1), dragging: ui.NewSignal(false)}
+	return &Progress{
+		pb:       pb,
+		look:     look,
+		pointer:  ui.NewSignal[float32](-1),
+		hovering: ui.NewSignal(false),
+		dragging: ui.NewSignal(false),
+	}
 }
 
 // View shows it, with what inside makes on it.
@@ -61,7 +72,8 @@ func (b *Progress) View(inside func()) {
 		Draw(b.draw).
 		OnPointerMove(func(x, _ float32) { b.pointer.Set(x); b.moved() }).
 		OnHover(func(in bool) {
-			if !in {
+			b.hovering.Set(in)
+			if !in && !b.dragging.Peek() {
 				b.pointer.Set(-1)
 			}
 		}).
@@ -94,7 +106,22 @@ func (b *Progress) fraction() float64 {
 	return fractionOf(b.pb.Position().Get(), b.pb.Duration().Get())
 }
 
-const chorusSnapPixels = 8
+const chorusSnapPixels = 9
+
+type chorusSnapKind uint8
+
+const (
+	chorusSnapNone chorusSnapKind = iota
+	chorusSnapStart
+	chorusSnapEnd
+)
+
+type chorusSnap struct {
+	kind   chorusSnapKind
+	segIdx int
+	at     time.Duration
+	x      float32
+}
 
 func (b *Progress) chorusSegments() []model.ChorusSegment {
 	if b.look.Chorus == nil {
@@ -103,35 +130,52 @@ func (b *Progress) chorusSegments() []model.ChorusSegment {
 	return ui.Untrack(b.look.Chorus)
 }
 
-func (b *Progress) chorusStartNear(x float32) (time.Duration, bool) {
-	dur := b.pb.Duration().Peek()
-	w := b.size.Peek().Width
-	if dur <= 0 || w <= 0 {
-		return 0, false
+func chorusEdgeNear(segs []model.ChorusSegment, x, w float32, dur time.Duration) chorusSnap {
+	if dur <= 0 || w <= 0 || x < 0 {
+		return chorusSnap{}
 	}
 	var (
-		best     time.Duration
+		best     chorusSnap
 		bestDist float32 = chorusSnapPixels + 1
 	)
-	for _, seg := range b.chorusSegments() {
-		if seg.Start <= 0 || seg.Start >= dur {
-			continue
+	for i, seg := range segs {
+		if seg.Start > 0 && seg.Start < dur {
+			sx := w * float32(fractionOf(seg.Start, dur))
+			if d := float32(math.Abs(float64(x - sx))); d <= chorusSnapPixels && d < bestDist {
+				best = chorusSnap{kind: chorusSnapStart, segIdx: i, at: seg.Start, x: sx}
+				bestDist = d
+			}
 		}
-		sx := w * float32(fractionOf(seg.Start, dur))
-		if d := float32(math.Abs(float64(x - sx))); d <= chorusSnapPixels && d < bestDist {
-			best, bestDist = seg.Start, d
+		if seg.End > seg.Start && seg.End < dur {
+			ex := w * float32(fractionOf(seg.End, dur))
+			if d := float32(math.Abs(float64(x - ex))); d <= chorusSnapPixels && d < bestDist {
+				best = chorusSnap{kind: chorusSnapEnd, segIdx: i, at: seg.End, x: ex}
+				bestDist = d
+			}
 		}
 	}
-	return best, bestDist <= chorusSnapPixels
+	return best
 }
 
-func (b *Progress) inChorusAt(at time.Duration) bool {
-	for _, seg := range b.chorusSegments() {
+func (b *Progress) chorusEdgeNear(x float32) chorusSnap {
+	return chorusEdgeNear(b.chorusSegments(), x, b.size.Peek().Width, b.pb.Duration().Peek())
+}
+
+func inChorusAt(segs []model.ChorusSegment, at time.Duration) bool {
+	for _, seg := range segs {
 		if seg.End > seg.Start && at >= seg.Start && at <= seg.End {
 			return true
 		}
 	}
 	return false
+}
+
+func (b *Progress) scrubAt(x float32) {
+	if snap := b.chorusEdgeNear(x); snap.kind != chorusSnapNone {
+		b.pb.Scrub(snap.at)
+		return
+	}
+	b.pb.Scrub(b.timeAt(x))
 }
 
 func (b *Progress) drag(e ui.PointerEvent) {
@@ -141,21 +185,26 @@ func (b *Progress) drag(e ui.PointerEvent) {
 	switch e.Kind {
 	case ui.PointerPress:
 		b.moved()
+		w := b.size.Peek().Width
+		x := min(max(e.X, 0), max(w, 0))
+		b.pointer.Set(x)
 		b.dragging.Set(true)
-		if start, ok := b.chorusStartNear(e.X); ok {
-			b.pb.Scrub(start)
-		} else {
-			b.pb.Scrub(b.timeAt(e.X))
-		}
+		b.scrubAt(x)
 	case ui.PointerMove:
 		b.moved()
 		if b.dragging.Peek() {
-			b.pb.Scrub(b.timeAt(e.X))
+			w := b.size.Peek().Width
+			x := min(max(e.X, 0), max(w, 0))
+			b.pointer.Set(x)
+			b.scrubAt(x)
 		}
 	case ui.PointerRelease, ui.PointerCancel:
 		if b.dragging.Peek() {
 			b.dragging.Set(false)
 			b.pb.Seek(b.pb.Position().Peek())
+			if !b.hovering.Peek() {
+				b.pointer.Set(-1)
+			}
 		}
 	}
 }
@@ -166,28 +215,48 @@ func (b *Progress) moved() {
 	}
 }
 
+func timeAtWidth(x, w float32, dur time.Duration) time.Duration {
+	at := min(max(float64(x)/float64(max(w, 1)), 0), 1)
+	return time.Duration(at * float64(dur))
+}
+
 func (b *Progress) timeAt(x float32) time.Duration {
-	at := min(max(float64(x)/float64(max(b.size.Peek().Width, 1)), 0), 1)
-	return time.Duration(at * float64(b.pb.Duration().Peek()))
+	return timeAtWidth(x, b.size.Peek().Width, b.pb.Duration().Peek())
 }
 
 func (b *Progress) draw(p *ui.Painter, r ui.Rect) {
 	dur := b.pb.Duration().Peek()
 	played := r.W * float32(fractionOf(b.pb.Position().Peek(), dur))
 	pointer, dragging := b.pointer.Peek(), b.dragging.Peek()
+	segs := b.chorusSegments()
+	var snap chorusSnap
+	if dur > 0 && pointer >= 0 {
+		snap = chorusEdgeNear(segs, pointer, r.W, dur)
+	}
+	hoverX := pointer
+	if !dragging && snap.kind != chorusSnapNone {
+		hoverX = snap.x
+	}
 	p.Clip(r, b.look.Radius, func() {
 		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: played, H: r.H}, b.look.Played, 0)
+		if dur > 0 && len(segs) > 0 {
+			b.drawChorusBands(p, r, segs, dur, played, pointer)
+		}
 		switch {
 		case dragging:
 			p.Fill(ui.Rect{X: r.X + played - 1, Y: r.Y + b.look.LineInset, W: 2, H: r.H - 2*b.look.LineInset}, theme.Accent, 1)
-		case pointer >= 0:
-			if pointer > played {
-				p.Fill(ui.Rect{X: r.X + played, Y: r.Y, W: pointer - played, H: r.H}, b.look.Ahead, 0)
+		case hoverX >= 0:
+			if hoverX > played {
+				p.Fill(ui.Rect{X: r.X + played, Y: r.Y, W: hoverX - played, H: r.H}, b.look.Ahead, 0)
 			}
-			p.Fill(ui.Rect{X: r.X + pointer - 1, Y: r.Y, W: 2, H: r.H}, b.look.Pointer, 0)
+			lineCol := b.look.Pointer
+			if snap.kind != chorusSnapNone {
+				lineCol = theme.Accent
+			}
+			p.Fill(ui.Rect{X: r.X + hoverX - 1, Y: r.Y, W: 2, H: r.H}, lineCol, 0)
 		}
-		if dur > 0 {
-			b.drawChorusWaveform(p, r, dur, played, pointer)
+		if dur > 0 && len(segs) > 0 {
+			b.drawChorusTicks(p, r, segs, dur, played, pointer, snap)
 		}
 		if b.look.Over != nil {
 			b.look.Over(p, r, r.X+played)
@@ -198,138 +267,255 @@ func (b *Progress) draw(p *ui.Painter, r ui.Rect) {
 func (b *Progress) chorusColors(hovered bool) (unplayed, played s.Color) {
 	unplayed = b.look.ChorusUnplayed
 	if unplayed == (s.Color{}) {
-		unplayed = s.RGBA(255, 255, 255, 0.34)
+		unplayed = s.RGBA(255, 255, 255, 0.44)
 	}
 	played = b.look.ChorusPlayed
 	if played == (s.Color{}) {
-		played = s.RGBA(255, 255, 255, 0.44)
+		played = s.RGBA(255, 255, 255, 0.56)
 	}
 	if hovered {
 		if b.look.ChorusUnplayedHover != (s.Color{}) {
 			unplayed = b.look.ChorusUnplayedHover
 		} else {
-			unplayed = s.RGBA(255, 255, 255, 0.85)
+			unplayed = s.RGBA(255, 255, 255, 0.90)
 		}
 		if b.look.ChorusPlayedHover != (s.Color{}) {
 			played = b.look.ChorusPlayedHover
 		} else {
-			played = s.RGBA(255, 255, 255, 0.90)
+			played = s.RGBA(255, 255, 255, 0.95)
 		}
 	}
 	return unplayed, played
 }
 
-// drawChorusWaveform paints a minimal, adaptive-contrast micro-waveform along
-// the bottom inset of each chorus segment. Bars gently taper at both ends and
-// lift slightly on hover, splitting seamlessly between played and unplayed
-// colors at the playhead edge.
-func (b *Progress) drawChorusWaveform(p *ui.Painter, r ui.Rect, dur time.Duration, played, pointer float32) {
-	const (
-		bottomPad = float32(7)
-		barW      = float32(2)
-		step      = float32(4.5)
-	)
-	baseY := r.Y + r.H - bottomPad
-	for _, seg := range b.chorusSegments() {
+func chorusSegHovered(pointer, sx, ex float32) bool {
+	if pointer < 0 {
+		return false
+	}
+	if ex > sx {
+		return pointer >= sx-chorusSnapPixels && pointer <= ex+chorusSnapPixels
+	}
+	return float32(math.Abs(float64(pointer-sx))) <= chorusSnapPixels
+}
+
+// drawChorusBands paints a soft translucent highlight band across each chorus
+// interval together with a crisp bottom connector rail linking start and end.
+func (b *Progress) drawChorusBands(p *ui.Painter, r ui.Rect, segs []model.ChorusSegment, dur time.Duration, played, pointer float32) {
+	const railH = float32(2)
+	splitX := r.X + played
+	for _, seg := range segs {
+		if seg.Start <= 0 || seg.Start >= dur || seg.End <= seg.Start {
+			continue
+		}
+		sx := r.W * float32(fractionOf(seg.Start, dur))
+		ex := r.W * float32(fractionOf(min(seg.End, dur), dur))
+		if ex <= sx {
+			continue
+		}
+		hovered := chorusSegHovered(pointer, sx, ex)
+		unplayedCol, playedCol := b.chorusColors(hovered)
+
+		bandAlpha := float32(0.09)
+		railAlpha := float32(0.32)
+		if hovered {
+			bandAlpha = 0.15
+			railAlpha = 0.55
+		}
+		bandRect := ui.Rect{X: r.X + sx, Y: r.Y, W: ex - sx, H: r.H}
+		railRect := ui.Rect{X: r.X + sx, Y: r.Y + r.H - railH, W: ex - sx, H: railH}
+
+		if splitX > r.X {
+			p.Clip(ui.Rect{X: r.X, Y: r.Y, W: splitX - r.X, H: r.H}, 0, func() {
+				p.Fill(bandRect, playedCol.Alpha(bandAlpha), 0)
+				p.Fill(railRect, playedCol.Alpha(railAlpha), 0)
+			})
+		}
+		if splitX < r.X+r.W {
+			p.Clip(ui.Rect{X: splitX, Y: r.Y, W: r.X + r.W - splitX, H: r.H}, 0, func() {
+				p.Fill(bandRect, unplayedCol.Alpha(bandAlpha), 0)
+				p.Fill(railRect, unplayedCol.Alpha(railAlpha), 0)
+			})
+		}
+	}
+}
+
+// drawChorusTicks paints minimal vertical chapter-style ticks at each chorus
+// start and end boundary. Hovering a chorus raises its ticks; snapping to a
+// boundary highlights and extends that exact tick in the accent color.
+func (b *Progress) drawChorusTicks(p *ui.Painter, r ui.Rect, segs []model.ChorusSegment, dur time.Duration, played, pointer float32, snap chorusSnap) {
+	splitX := r.X + played
+	baseY := r.Y + r.H - 2
+	restH := min(float32(11), r.H*0.19)
+	hoverH := min(float32(15), r.H*0.26)
+	snapH := min(float32(22), r.H*0.36)
+
+	paintTick := func(tx float32, hovered, snapped bool, unplayedCol, playedCol s.Color) {
+		tickW, tickH := float32(2), restH
+		if snapped {
+			tickW, tickH = 3, snapH
+		} else if hovered {
+			tickH = hoverH
+		}
+		rect := ui.Rect{X: r.X + tx - tickW/2, Y: baseY - tickH, W: tickW, H: tickH}
+		if snapped {
+			p.Fill(rect, theme.Accent, tickW/2)
+			return
+		}
+		if splitX > r.X {
+			p.Clip(ui.Rect{X: r.X, Y: r.Y, W: splitX - r.X, H: r.H}, 0, func() {
+				p.Fill(rect, playedCol, tickW/2)
+			})
+		}
+		if splitX < r.X+r.W {
+			p.Clip(ui.Rect{X: splitX, Y: r.Y, W: r.X + r.W - splitX, H: r.H}, 0, func() {
+				p.Fill(rect, unplayedCol, tickW/2)
+			})
+		}
+	}
+
+	for i, seg := range segs {
 		if seg.Start <= 0 || seg.Start >= dur {
 			continue
 		}
 		sx := r.W * float32(fractionOf(seg.Start, dur))
 		ex := sx
-		if seg.End > seg.Start {
-			ex = r.W * float32(fractionOf(min(seg.End, dur), dur))
+		hasEnd := seg.End > seg.Start && seg.End < dur
+		if hasEnd {
+			ex = r.W * float32(fractionOf(seg.End, dur))
 		}
-		hovered := false
-		if pointer >= 0 {
-			if ex > sx {
-				hovered = pointer >= sx-chorusSnapPixels && pointer <= ex+chorusSnapPixels
-			} else {
-				hovered = float32(math.Abs(float64(pointer-sx))) <= chorusSnapPixels
-			}
-		}
+		hovered := chorusSegHovered(pointer, sx, ex)
 		unplayedCol, playedCol := b.chorusColors(hovered)
-
-		minH, maxH := float32(3.0), float32(8.5)
-		if hovered {
-			minH, maxH = 4.0, 11.0
-		}
-
-		type bar struct{ x, h float32 }
-		var bars []bar
-		span := ex - sx
-		if span < step*2 {
-			// Start-only or very short marker: render a compact 3-bar pulse.
-			pulse := [3]float32{0.55, 1.0, 0.55}
-			for i, k := range pulse {
-				bx := r.X + sx + float32(i-1)*step - barW/2
-				bh := minH + (maxH-minH)*k
-				bars = append(bars, bar{x: bx, h: bh})
-			}
-		} else {
-			count := int(span/step) + 1
-			if count < 3 {
-				count = 3
-			}
-			actualStep := span / float32(count-1)
-			for i := range count {
-				u := float32(i) / float32(count-1)
-				// Smooth bell envelope tapering neatly at the chorus edges,
-				// layered with a subtle organic rhythmic ripple.
-				env := math.Pow(math.Sin(float64(u)*math.Pi), 0.6)
-				ripple := 0.66 + 0.34*math.Abs(math.Sin(float64(i)*1.18+0.65))
-				bh := minH + (maxH-minH)*float32(env*ripple)
-				bx := r.X + sx + float32(i)*actualStep - barW/2
-				bars = append(bars, bar{x: bx, h: bh})
-			}
-		}
-
-		paintBars := func(col s.Color) {
-			for _, br := range bars {
-				p.Fill(ui.Rect{X: br.x, Y: baseY - br.h, W: barW, H: br.h}, col, barW/2)
-			}
-		}
-		splitX := r.X + played
-		if splitX > r.X {
-			p.Clip(ui.Rect{X: r.X, Y: r.Y, W: splitX - r.X, H: r.H}, 0, func() { paintBars(playedCol) })
-		}
-		if splitX < r.X+r.W {
-			p.Clip(ui.Rect{X: splitX, Y: r.Y, W: r.X + r.W - splitX, H: r.H}, 0, func() { paintBars(unplayedCol) })
+		paintTick(sx, hovered, snap.kind == chorusSnapStart && snap.segIdx == i, unplayedCol, playedCol)
+		if hasEnd {
+			paintTick(ex, hovered, snap.kind == chorusSnapEnd && snap.segIdx == i, unplayedCol, playedCol)
 		}
 	}
 }
 
-// tip tells the time under the pointer, over the bar.
+func formatTip(at time.Duration, lyric string, snapKind chorusSnapKind, inChorus, showTime bool) string {
+	var badge string
+	switch snapKind {
+	case chorusSnapStart:
+		badge = l10n.ChorusStart()
+	case chorusSnapEnd:
+		badge = l10n.ChorusEnd()
+	default:
+		if inChorus {
+			badge = l10n.Chorus()
+		}
+	}
+	if !showTime && lyric != "" {
+		if badge != "" {
+			return badge + " · " + lyric
+		}
+		return lyric
+	}
+	clock := l10n.Clock(at)
+	if badge != "" {
+		return clock + " · " + badge
+	}
+	return clock
+}
+
+// tip shows the lyric under the pointer while hovering, and switches to the
+// scrubbed timestamp while pressed/dragging.
 func (b *Progress) tip() {
 	const (
-		height = 30
-		gap    = 10
-		room   = 160 // wider than time + chorus label, for the tip to be centered in
+		height   = 30
+		gap      = 10
+		room     = float32(280)
+		overhang = float32(48)
 	)
-	shown := func() bool { return b.pointer.Get() >= 0 && !b.dragging.Get() }
-	last := ui.NewSignal[float32](0) // where the tip fades out
-	ui.Watch(b.pointer.Get, func(x, _ float32) {
-		if x >= 0 {
-			last.Set(x)
+	shown := func() bool { return b.dragging.Get() || b.pointer.Get() >= 0 }
+	last := ui.NewSignal[float32](0)
+	lastDragging := ui.NewSignal(false)
+	ui.Watch(func() [2]float32 {
+		p := b.pointer.Get()
+		d := float32(0)
+		if b.dragging.Get() {
+			d = 1
+		}
+		return [2]float32{p, d}
+	}, func(cur, _ [2]float32) {
+		dragging := cur[1] > 0
+		if dragging || cur[0] >= 0 {
+			lastDragging.Set(dragging)
+		}
+		if cur[0] >= 0 {
+			last.Set(cur[0])
 		}
 	})
+
+	var pillEl ui.Element
+	pillW := ui.NewSignal[float32](0)
+
+	tipText := func() string {
+		dragging := lastDragging.Get()
+		x := last.Get()
+		w := b.size.Get().Width
+		dur := b.pb.Duration().Get()
+		var segs []model.ChorusSegment
+		if b.look.Chorus != nil {
+			segs = b.look.Chorus()
+		}
+		snap := chorusEdgeNear(segs, x, w, dur)
+		if dragging {
+			at := b.pb.Position().Get()
+			return formatTip(at, "", snap.kind, inChorusAt(segs, at), true)
+		}
+		at := timeAtWidth(x, w, dur)
+		if snap.kind != chorusSnapNone {
+			at = snap.at
+		}
+		lyric := ""
+		if b.look.LyricAt != nil {
+			lyric = b.look.LyricAt(at)
+		}
+		return formatTip(at, lyric, snap.kind, inChorusAt(segs, at), false)
+	}
+
+	tipPose := func() s.Transform {
+		dragging := lastDragging.Get()
+		x := last.Get()
+		w := b.size.Get().Width
+		dur := b.pb.Duration().Get()
+		cx := x
+		if dragging {
+			cx = w * float32(fractionOf(b.pb.Position().Get(), dur))
+		} else {
+			var segs []model.ChorusSegment
+			if b.look.Chorus != nil {
+				segs = b.look.Chorus()
+			}
+			if snap := chorusEdgeNear(segs, x, w, dur); snap.kind != chorusSnapNone {
+				cx = snap.x
+			}
+		}
+		pw := min(pillW.Get(), room)
+		if pw > 0 && w > 0 {
+			minCenter := pw/2 - overhang
+			maxCenter := w - pw/2 + overhang
+			if minCenter <= maxCenter {
+				cx = min(max(cx, minCenter), maxCenter)
+			} else {
+				cx = w / 2
+			}
+		}
+		return s.Transform{X: cx - room/2}
+	}
+
 	ui.Row().IgnoreInput(true).AccessHidden(true).Style(
 		s.Position(s.Absolute), s.Top(-height-gap), s.Left(0), s.Width(room), s.Justify(s.Center),
-		ui.LivePose(func() s.Transform { return s.Transform{X: last.Get() - room/2} }),
+		ui.LivePose(tipPose),
 		s.Opacity(0), s.When(shown, s.Opacity(1)),
 		ui.Animate(&ui.Transition{Opacity: true, Animation: theme.Curve(140*time.Millisecond, theme.EaseOut)}),
 	).Children(func() {
-		ui.Row().Style(s.Height(height), s.PaddingX(14), s.Radius(15), s.Align(s.Center), b.look.Tip).Children(func() {
-			ui.Text(func() string {
-				x := last.Get()
-				if start, ok := b.chorusStartNear(x); ok {
-					return l10n.Clock(start) + " · " + l10n.Chorus()
-				}
-				at := b.timeAt(x)
-				if b.inChorusAt(at) {
-					return l10n.Clock(at) + " · " + l10n.Chorus()
-				}
-				return l10n.Clock(at)
-			}).Style(theme.Text(12, 700, theme.Body), theme.Digits, s.TextColor(theme.Ink))
+		ui.Row().Ref(&pillEl).Style(
+			s.Height(height), s.PaddingX(14), s.Radius(15), s.MaxWidth(room), s.Align(s.Center), b.look.Tip,
+		).Children(func() {
+			ps := pillEl.Size()
+			ui.Watch(func() float32 { return ps.Get().Width }, func(w, _ float32) { pillW.Set(w) })
+			ui.Text(tipText).Style(s.MinWidth(0), theme.Text(12, 700, theme.Body), theme.Digits, s.TextColor(theme.Ink))
 		})
 	})
 }

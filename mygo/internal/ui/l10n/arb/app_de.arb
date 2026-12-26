@@ -728,5 +728,7 @@
   "storageBackupDone": "Playlist-Backup abgeschlossen",
   "storageBackupFailed": "Playlist-Backup fehlgeschlagen",
   "downloadProgress": "Lade herunter {done} / {total} · {speed}",
-  "downloadProgressUnknown": "Lade herunter {done} · {speed}"
+  "downloadProgressUnknown": "Lade herunter {done} · {speed}",
+  "chorusStart": "Refrain-Start",
+  "chorusEnd": "Refrain-Ende"
 }

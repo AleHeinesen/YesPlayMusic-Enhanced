@@ -429,11 +429,14 @@ func TestQueueIsReordered(t *testing.T) {
 }
 
 // The line being sung shows on the player bar while the pointer is on the
-// progress.
+// progress, while the floating tip previews the lyric under the pointer and
+// switches to the scrubbed timestamp while pressed.
 func TestLineOnThePlayerBar(t *testing.T) {
 	w := playing(t)
 	w.position(time.Second)
-	w.MoveTo(w.middle("播放进度"))
+	// Hover at 0.5% (1s, before the first lyric at 2s) so the floating hover
+	// tip falls back to time and doesn't emit a "Line" of its own.
+	w.MoveTo(w.along("播放进度", 0.005, 0.5))
 	w.Advance(time.Second)
 	if w.HasText("Line") {
 		t.Errorf("shows a line before the first is sung: %q", w.Texts())
@@ -447,6 +450,34 @@ func TestLineOnThePlayerBar(t *testing.T) {
 	w.Advance(time.Second)
 	if w.HasText("Line") {
 		t.Errorf("shows a line in a rest: %q", w.Texts())
+	}
+
+	// Hovering mid-bar (1:40) previews the lyric at that timestamp; pressing
+	// switches the tip to the scrubbed timestamp.
+	tipAfter := func(texts []string) string {
+		// Last "3:20" is the player bar's total duration, followed by the tip.
+		for i := len(texts) - 2; i >= 0; i-- {
+			if texts[i] == "3:20" {
+				return texts[i+1]
+			}
+		}
+		return ""
+	}
+	mid := w.middle("播放进度")
+	w.MoveTo(mid)
+	w.Advance(200 * time.Millisecond)
+	if got := tipAfter(w.Texts()); got != "Line 49" {
+		t.Errorf("hover mid-bar tip = %q, want %q", got, "Line 49")
+	}
+	w.Press(mid, 0)
+	w.Advance(200 * time.Millisecond)
+	if got := tipAfter(w.Texts()); got != "1:40" {
+		t.Errorf("press mid-bar tip = %q, want %q", got, "1:40")
+	}
+	w.Release(mid)
+	w.Advance(200 * time.Millisecond)
+	if got := tipAfter(w.Texts()); got != "Line 49" {
+		t.Errorf("release mid-bar tip = %q, want %q", got, "Line 49")
 	}
 }
 

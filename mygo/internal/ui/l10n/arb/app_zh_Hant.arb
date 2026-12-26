@@ -728,5 +728,7 @@
   "storageBackupDone": "播放清單備份已完成",
   "storageBackupFailed": "播放清單備份失敗",
   "downloadProgress": "正在下載 {done} / {total} · {speed}",
-  "downloadProgressUnknown": "正在下載 {done} · {speed}"
+  "downloadProgressUnknown": "正在下載 {done} · {speed}",
+  "chorusStart": "副歌起點",
+  "chorusEnd": "副歌終點"
 }
