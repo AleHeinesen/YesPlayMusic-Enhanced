@@ -5,6 +5,7 @@ package online
 import (
 	"context"
 	"errors"
+	"log"
 	"slices"
 	"sync"
 	"time"
@@ -260,7 +261,10 @@ func (s *Streams) Resolve(t *model.Track) (*model.AudioStream, error) {
 	if t.Unavailable && baseSrc == t.Source && s.FallbackTarget != nil {
 		if altSrc, altID, altQ, ok := s.FallbackTarget(t, baseSrc); ok {
 			if fb, ferr := s.ResolveTarget(altSrc, altID, altQ); ferr == nil {
+				log.Printf("streams: unavailable %s:%s (%s) -> fallback %s:%s (%s)", t.Source, t.ID, t.Title, altSrc, altID, altQ)
 				return fb, nil
+			} else {
+				log.Printf("streams: fallback %s:%s for %s:%s failed: %v", altSrc, altID, t.Source, t.ID, ferr)
 			}
 			if s.ClearBest != nil {
 				s.ClearBest(t)
@@ -268,10 +272,16 @@ func (s *Streams) Resolve(t *model.Track) (*model.AudioStream, error) {
 		}
 	}
 	st, err := s.ResolveQuality(t, s.PreferredQuality(t))
+	if err != nil {
+		log.Printf("streams: %s:%s (%s) failed: %v", baseSrc, t.ID, t.Title, err)
+	}
 	if err != nil && s.FallbackTarget != nil && !(t.Unavailable && baseSrc == t.Source) {
 		if altSrc, altID, altQ, ok := s.FallbackTarget(t, baseSrc); ok {
 			if fb, ferr := s.ResolveTarget(altSrc, altID, altQ); ferr == nil {
+				log.Printf("streams: %s:%s failed -> fallback %s:%s (%s)", baseSrc, t.ID, altSrc, altID, altQ)
 				return fb, nil
+			} else {
+				log.Printf("streams: fallback %s:%s for %s:%s failed: %v", altSrc, altID, baseSrc, t.ID, ferr)
 			}
 			if s.ClearBest != nil {
 				s.ClearBest(t)

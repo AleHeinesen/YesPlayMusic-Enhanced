@@ -5,6 +5,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/about"
+	"github.com/qier222/YesPlayMusic/mygo/internal/model"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/assets"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/l10n"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/theme"
@@ -14,11 +15,25 @@ import (
 // RepoPage is where the app's source is, and its feedback.
 const RepoPage = "https://github.com/AleHeinesen/YesPlayMusic-Enhanced"
 
+func formatDownloadProgress(pr model.DownloadProgress) string {
+	if pr.Done || pr.Downloaded <= 0 {
+		return ""
+	}
+	speed := model.FormatSpeed(pr.BytesPerSec)
+	if pr.Total > 0 {
+		return l10n.DownloadProgress(l10n.Bytes(pr.Downloaded), l10n.Bytes(pr.Total), speed)
+	}
+	return l10n.DownloadProgressUnknown(l10n.Bytes(pr.Downloaded), speed)
+}
+
 func updaterText(u *about.Updater) string {
 	switch st, v := u.Status(); st {
 	case about.Checking:
 		return l10n.AboutChecking()
 	case about.Installing:
+		if line := formatDownloadProgress(u.Progress()); line != "" {
+			return line
+		}
 		return l10n.UpdaterInstalling()
 	case about.NewVersion:
 		if errText := u.InstallError(); errText != "" {

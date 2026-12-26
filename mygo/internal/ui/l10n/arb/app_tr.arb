@@ -722,5 +722,7 @@
   "storageBackupNow": "Şimdi Yedekle",
   "storageBackingUp": "Yedekleniyor…",
   "storageBackupDone": "Çalma listesi yedeği tamamlandı",
-  "storageBackupFailed": "Çalma listesi yedeklenemedi"
+  "storageBackupFailed": "Çalma listesi yedeklenemedi",
+  "downloadProgress": "İndiriliyor {done} / {total} · {speed}",
+  "downloadProgressUnknown": "İndiriliyor {done} · {speed}"
 }

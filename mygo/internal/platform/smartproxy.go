@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"crypto/tls"
+	"log"
 	"maps"
 	"net"
 	"net/http"
@@ -49,6 +50,11 @@ type SmartTransportOptions struct {
 	// ProbeDirect tests whether hostPort is directly reachable over TCP (and
 	// TLS for https) within ProbeTimeout; optional override for tests.
 	ProbeDirect func(ctx context.Context, scheme, hostPort string) bool
+	// PreferProxyHost reports whether host should prefer the configured proxy
+	// directly without probing direct first (e.g. GitHub release CDNs that may
+	// pass a direct TLS handshake from China while being heavily throttled).
+	// Defaults to GitHub hosts when nil.
+	PreferProxyHost func(host string) bool
 	// ProbeTimeout bounds the direct reachability probe.
 	ProbeTimeout time.Duration
 	// RouteTTL is how long a learned per-host route is cached.
@@ -63,17 +69,26 @@ type SmartTransportOptions struct {
 // transport failure so VPN toggles and network changes recover without manual
 // split-tunnel rules or restarting the app.
 type SmartTransport struct {
-	direct       http.RoundTripper
-	proxied      http.RoundTripper
-	proxyFunc    func(*http.Request) (*url.URL, error)
-	probeDirect  func(ctx context.Context, scheme, hostPort string) bool
-	probeTimeout time.Duration
-	routeTTL     time.Duration
-	nowFn        func() time.Time
+	direct          http.RoundTripper
+	proxied         http.RoundTripper
+	proxyFunc       func(*http.Request) (*url.URL, error)
+	probeDirect     func(ctx context.Context, scheme, hostPort string) bool
+	preferProxyHost func(host string) bool
+	probeTimeout    time.Duration
+	routeTTL        time.Duration
+	nowFn           func() time.Time
 
 	mu      sync.Mutex
 	routes  map[string]routeEntry
 	probing map[string]*probeCall
+}
+
+func isGitHubHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	return h == "github.com" ||
+		strings.HasSuffix(h, ".github.com") ||
+		h == "githubusercontent.com" ||
+		strings.HasSuffix(h, ".githubusercontent.com")
 }
 
 // NewSmartTransport creates a direct-first, proxy-fallback RoundTripper.
@@ -112,16 +127,21 @@ func NewSmartTransport(opts SmartTransportOptions) *SmartTransport {
 			return probeDirectTCPTLS(ctx, scheme, hp, probeTimeout)
 		}
 	}
+	preferProxy := opts.PreferProxyHost
+	if preferProxy == nil {
+		preferProxy = isGitHubHost
+	}
 	return &SmartTransport{
-		direct:       direct,
-		proxied:      proxied,
-		proxyFunc:    proxyFunc,
-		probeDirect:  probeFn,
-		probeTimeout: probeTimeout,
-		routeTTL:     routeTTL,
-		nowFn:        nowFn,
-		routes:       map[string]routeEntry{},
-		probing:      map[string]*probeCall{},
+		direct:          direct,
+		proxied:         proxied,
+		proxyFunc:       proxyFunc,
+		probeDirect:     probeFn,
+		preferProxyHost: preferProxy,
+		probeTimeout:    probeTimeout,
+		routeTTL:        routeTTL,
+		nowFn:           nowFn,
+		routes:          map[string]routeEntry{},
+		probing:         map[string]*probeCall{},
 	}
 }
 
@@ -173,15 +193,16 @@ func (t *SmartTransport) Clone() http.RoundTripper {
 	routes := maps.Clone(t.routes)
 	t.mu.Unlock()
 	return &SmartTransport{
-		direct:       direct,
-		proxied:      proxied,
-		proxyFunc:    t.proxyFunc,
-		probeDirect:  t.probeDirect,
-		probeTimeout: t.probeTimeout,
-		routeTTL:     t.routeTTL,
-		nowFn:        t.nowFn,
-		routes:       routes,
-		probing:      map[string]*probeCall{},
+		direct:          direct,
+		proxied:         proxied,
+		proxyFunc:       t.proxyFunc,
+		probeDirect:     t.probeDirect,
+		preferProxyHost: t.preferProxyHost,
+		probeTimeout:    t.probeTimeout,
+		routeTTL:        t.routeTTL,
+		nowFn:           t.nowFn,
+		routes:          routes,
+		probing:         map[string]*probeCall{},
 	}
 }
 
@@ -212,9 +233,11 @@ func (t *SmartTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		resp2, err2 := t.proxied.RoundTrip(retryReq)
 		if err2 == nil {
+			log.Printf("net: %s direct failed (%v) -> switched to proxy", hp, err)
 			t.setRoute(hp, routeProxy)
 			return resp2, nil
 		}
+		log.Printf("net: %s failed on both direct (%v) and proxy (%v)", hp, err, err2)
 		return nil, err
 	}
 
@@ -232,9 +255,11 @@ func (t *SmartTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	// If the proxy went down (e.g. user closed VPN), recover via direct.
 	resp2, err2 := t.direct.RoundTrip(retryReq)
 	if err2 == nil {
+		log.Printf("net: %s proxy failed (%v) -> recovered via direct", hp, err)
 		t.setRoute(hp, routeDirect)
 		return resp2, nil
 	}
+	log.Printf("net: %s failed on both proxy (%v) and direct (%v)", hp, err, err2)
 	return nil, err
 }
 
@@ -244,6 +269,13 @@ func (t *SmartTransport) resolve(ctx context.Context, scheme, hp string) routeMo
 	if e, ok := t.routes[hp]; ok && now.Before(e.until) {
 		t.mu.Unlock()
 		return e.mode
+	}
+	host, _, _ := net.SplitHostPort(hp)
+	if t.preferProxyHost != nil && t.preferProxyHost(host) {
+		t.routes[hp] = routeEntry{mode: routeProxy, until: now.Add(t.routeTTL)}
+		t.mu.Unlock()
+		log.Printf("net: route %s -> proxy (prefer-proxy)", hp)
+		return routeProxy
 	}
 	if call, ok := t.probing[hp]; ok {
 		t.mu.Unlock()
@@ -265,8 +297,10 @@ func (t *SmartTransport) resolve(ctx context.Context, scheme, hp string) routeMo
 	cancel()
 
 	mode := routeProxy
+	reason := "probe-failed"
 	if ok {
 		mode = routeDirect
+		reason = "probe-ok"
 	}
 	call.mode = mode
 
@@ -274,6 +308,9 @@ func (t *SmartTransport) resolve(ctx context.Context, scheme, hp string) routeMo
 	t.routes[hp] = routeEntry{mode: mode, until: t.nowFn().Add(t.routeTTL)}
 	delete(t.probing, hp)
 	t.mu.Unlock()
+	if mode == routeProxy {
+		log.Printf("net: route %s -> proxy (%s)", hp, reason)
+	}
 	close(call.done)
 	return mode
 }

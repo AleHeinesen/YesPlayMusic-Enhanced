@@ -722,5 +722,7 @@
   "storageBackupNow": "Cadangkan Sekarang",
   "storageBackingUp": "Mencadangkan…",
   "storageBackupDone": "Cadangan playlist selesai",
-  "storageBackupFailed": "Cadangan playlist gagal"
+  "storageBackupFailed": "Cadangan playlist gagal",
+  "downloadProgress": "Mengunduh {done} / {total} · {speed}",
+  "downloadProgressUnknown": "Mengunduh {done} · {speed}"
 }

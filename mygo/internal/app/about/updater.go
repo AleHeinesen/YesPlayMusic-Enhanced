@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/qier222/YesPlayMusic/mygo/internal/model"
 )
 
 // Status is what the last check found.
@@ -40,6 +42,9 @@ type Updater struct {
 	// InstallRelease downloads and installs a release asset in place without
 	// requiring git or go.
 	InstallRelease func(version, assetName, assetURL string) error
+	// InstallReleaseWithProgress optionally replaces InstallRelease to report
+	// real-time download progress and throughput while installing.
+	InstallReleaseWithProgress func(version, assetName, assetURL string, onProgress func(model.DownloadProgress)) error
 	// Post runs a function on the main thread.
 	Post func(func())
 	// Save keeps the automatic check's choice.
@@ -58,6 +63,7 @@ type Updater struct {
 	Restart func()
 
 	version    *ui.Signal[int]
+	progress   *ui.Signal[model.DownloadProgress]
 	autoCheck  bool
 	checking   bool
 	status     Status
@@ -81,7 +87,43 @@ type Native interface {
 
 // NewUpdater checks automatically unless autoCheck is false; Start starts it.
 func NewUpdater(current string, autoCheck bool) *Updater {
-	return &Updater{Current: current, autoCheck: autoCheck, version: ui.NewSignal(0), FirstCheck: 30 * time.Second, Every: 24 * time.Hour}
+	return &Updater{
+		Current:    current,
+		autoCheck:  autoCheck,
+		version:    ui.NewSignal(0),
+		progress:   ui.NewSignal(model.DownloadProgress{}),
+		FirstCheck: 30 * time.Second,
+		Every:      24 * time.Hour,
+	}
+}
+
+// Progress returns the live download progress while Status() == Installing.
+func (u *Updater) Progress() model.DownloadProgress {
+	if u.progress == nil {
+		return model.DownloadProgress{}
+	}
+	return u.progress.Get()
+}
+
+func (u *Updater) setProgress(p model.DownloadProgress) {
+	if u.progress != nil {
+		u.progress.Set(p)
+	}
+}
+
+func (u *Updater) canInstall() bool {
+	return u.InstallReleaseWithProgress != nil || u.InstallRelease != nil
+}
+
+func (u *Updater) runInstall(version, assetName, assetURL string) error {
+	if u.InstallReleaseWithProgress != nil {
+		return u.InstallReleaseWithProgress(version, assetName, assetURL, func(pr model.DownloadProgress) {
+			if u.Post != nil {
+				u.Post(func() { u.setProgress(pr) })
+			}
+		})
+	}
+	return u.InstallRelease(version, assetName, assetURL)
 }
 
 func (u *Updater) changed() { u.version.Set(u.version.Peek() + 1) }
@@ -160,7 +202,7 @@ func (u *Updater) SetAutoCheck(on bool) {
 // place without leaving the app.
 func (u *Updater) CanInstallRelease() bool {
 	u.version.Get()
-	return u.InstallRelease != nil && u.assetURL != "" && u.latest != ""
+	return u.canInstall() && u.assetURL != "" && u.latest != ""
 }
 
 // InstallError returns the last in-app update install error, if any.
@@ -171,18 +213,20 @@ func (u *Updater) InstallError() string {
 
 // InstallNow downloads and installs the pending release asset in place.
 func (u *Updater) InstallNow() {
-	if u.checking || u.InstallRelease == nil || u.assetURL == "" || u.latest == "" {
+	if u.checking || !u.canInstall() || u.assetURL == "" || u.latest == "" {
 		return
 	}
 	v, name, dl := u.latest, u.assetName, u.assetURL
 	u.checking = true
 	u.installErr = ""
+	u.setProgress(model.DownloadProgress{})
 	u.status = Installing
 	u.changed()
 	go func() {
-		err := u.InstallRelease(v, name, dl)
+		err := u.runInstall(v, name, dl)
 		u.Post(func() {
 			u.checking = false
+			u.setProgress(model.DownloadProgress{})
 			if err != nil {
 				log.Printf("updater: install %s failed: %v", v, err)
 				u.installErr = err.Error()
@@ -242,13 +286,15 @@ func (u *Updater) Check(manual bool) {
 				return
 			}
 			u.latest, u.page, u.assetName, u.assetURL = v, page, assetName, assetURL
-			if u.InstallRelease != nil && assetURL != "" && u.autoCheck {
+			if u.canInstall() && assetURL != "" && u.autoCheck {
+				u.setProgress(model.DownloadProgress{})
 				u.status = Installing
 				u.changed()
 				go func() {
-					ierr := u.InstallRelease(v, assetName, assetURL)
+					ierr := u.runInstall(v, assetName, assetURL)
 					u.Post(func() {
 						u.checking = false
+						u.setProgress(model.DownloadProgress{})
 						if ierr != nil {
 							log.Printf("updater: auto-install %s failed: %v", v, ierr)
 							u.installErr = ierr.Error()

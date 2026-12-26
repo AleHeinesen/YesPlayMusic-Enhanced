@@ -722,5 +722,7 @@
   "storageBackupNow": "Sauvegarder",
   "storageBackingUp": "Sauvegarde…",
   "storageBackupDone": "Sauvegarde terminée",
-  "storageBackupFailed": "Échec de la sauvegarde"
+  "storageBackupFailed": "Échec de la sauvegarde",
+  "downloadProgress": "Téléchargement {done} / {total} · {speed}",
+  "downloadProgressUnknown": "Téléchargement {done} · {speed}"
 }

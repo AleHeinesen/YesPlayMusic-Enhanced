@@ -112,7 +112,9 @@ func (m *Manager) autoUpdate() {
 			continue
 		}
 		_, conflict := m.Conflict(p)
-		if p.Blocked(m.o.AppVersion) != "" || p.Manifest.ID() != id || conflict || plugin.PermissionsGrow(cur, p.Manifest) || m.plays(id) {
+		if blocked := p.Blocked(m.o.AppVersion); blocked != "" || p.Manifest.ID() != id || conflict || plugin.PermissionsGrow(cur, p.Manifest) || m.plays(id) {
+			log.Printf("plugin %s: auto update skipped (blocked=%q idMatch=%v conflict=%v permsGrow=%v playing=%v)",
+				id, blocked, p.Manifest.ID() == id, conflict, plugin.PermissionsGrow(cur, p.Manifest), m.plays(id))
 			p.Discard()
 			continue
 		}
@@ -121,6 +123,7 @@ func (m *Manager) autoUpdate() {
 			p.Discard()
 			continue
 		}
+		log.Printf("plugin %s: auto-updated to v%s", id, p.Manifest.Info.Version)
 		if m.o.Toast != nil && m.o.AutoUpdated != nil {
 			m.o.Toast(m.o.AutoUpdated(cur.Info.Name, p.Manifest.Info.Version))
 		}

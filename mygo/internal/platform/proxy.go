@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -103,10 +104,21 @@ func newDynamicProxyFunc(
 	ttl time.Duration,
 ) func(*http.Request) (*url.URL, error) {
 	var (
-		mu      sync.Mutex
-		cached  func(*url.URL) (*url.URL, error)
-		expires time.Time
+		mu          sync.Mutex
+		cached      func(*url.URL) (*url.URL, error)
+		expires     time.Time
+		lastLogged  string
+		loggedReady bool
 	)
+	redactProxy := func(raw string) string {
+		if raw == "" {
+			return "direct"
+		}
+		if u, err := url.Parse(raw); err == nil && u.Host != "" {
+			return u.Scheme + "://" + u.Host
+		}
+		return "configured"
+	}
 	named := func(name string) string {
 		if v := getenv(name); v != "" {
 			return v
@@ -148,10 +160,20 @@ func newDynamicProxyFunc(
 			}
 		}
 		fn = cfg.ProxyFunc()
+		summary := redactProxy(cfg.HTTPSProxy)
+		if summary == "direct" && cfg.HTTPProxy != "" {
+			summary = redactProxy(cfg.HTTPProxy)
+		}
 		mu.Lock()
 		cached = fn
 		expires = now().Add(ttl)
+		changed := !loggedReady || summary != lastLogged
+		lastLogged = summary
+		loggedReady = true
 		mu.Unlock()
+		if changed {
+			log.Printf("proxy: active route -> %s", summary)
+		}
 		return fn(req.URL)
 	}
 }

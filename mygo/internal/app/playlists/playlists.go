@@ -6,6 +6,7 @@ package playlists
 
 import (
 	"context"
+	"log"
 	"maps"
 	"reflect"
 	"slices"
@@ -691,6 +692,9 @@ func (p *Playlists) Update(source, id, name, description string, tags []string, 
 	oldName := p.playlistName(k)
 	p.run(func(ctx context.Context) func() {
 		err := updater.Update(ctx, id, name, description, cleanTags)
+		if err != nil {
+			log.Printf("playlists: update %s/%s failed: %v", k.source, k.id, err)
+		}
 		return func() {
 			if err == nil {
 				p.edit(k, func(pl *model.Playlist) {
@@ -740,6 +744,9 @@ func (p *Playlists) UpdateCover(source, id string, data []byte, mimeType, fileNa
 	name := p.playlistName(k)
 	p.run(func(ctx context.Context) func() {
 		cover, err := updater.UpdateCover(ctx, id, data, mimeType, fileName)
+		if err != nil {
+			log.Printf("playlists: updateCover %s/%s (%s, %d bytes) failed: %v", k.source, k.id, mimeType, len(data), err)
+		}
 		return func() {
 			if err == nil {
 				cover = strings.TrimSpace(cover)

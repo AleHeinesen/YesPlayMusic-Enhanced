@@ -30,6 +30,7 @@ type pluginDialogs struct {
 	installOpen *ui.Signal[bool]
 	link        *ui.Signal[string]
 	busy        *ui.Signal[bool]
+	dlProgress  *ui.Signal[model.DownloadProgress]
 	installErr  *ui.Signal[string]
 	pending     *ui.Signal[*plugins.Pending]
 	installing  *ui.Signal[bool]
@@ -44,6 +45,7 @@ func newPluginDialogs() *pluginDialogs {
 		diagOpen: ui.NewSignal(false), diagDir: ui.NewSignal(""), diagN: ui.NewSignal(""),
 		settingsOpen: ui.NewSignal(false), settingsOf: ui.NewSignal[*plugins.Card](nil),
 		installOpen: ui.NewSignal(false), link: ui.NewSignal(""), busy: ui.NewSignal(false),
+		dlProgress: ui.NewSignal(model.DownloadProgress{}),
 		installErr: ui.NewSignal(""), pending: ui.NewSignal[*plugins.Pending](nil), installing: ui.NewSignal(false),
 		localOpen: ui.NewSignal(false),
 	}

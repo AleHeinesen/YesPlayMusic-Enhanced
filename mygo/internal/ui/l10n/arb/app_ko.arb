@@ -722,5 +722,7 @@
   "storageBackupNow": "지금 백업",
   "storageBackingUp": "백업 중…",
   "storageBackupDone": "재생목록 백업 완료",
-  "storageBackupFailed": "재생목록 백업 실패"
+  "storageBackupFailed": "재생목록 백업 실패",
+  "downloadProgress": "다운로드 중 {done} / {total} · {speed}",
+  "downloadProgressUnknown": "다운로드 중 {done} · {speed}"
 }

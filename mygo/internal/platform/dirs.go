@@ -4,6 +4,7 @@ package platform
 import (
 	"errors"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -172,10 +173,13 @@ func SetCustomDataRoot(fromDir, toDir string) (string, error) {
 		target = filepath.Clean(target)
 	}
 	if err := CheckDirWritable(target); err != nil {
+		log.Printf("dirs: target %s not writable: %v", target, err)
 		return "", err
 	}
 	if fromDir != "" && !sameCleanPath(fromDir, target) {
+		log.Printf("dirs: migrating data %s -> %s", fromDir, target)
 		if err := copyPersistentData(fromDir, target); err != nil {
+			log.Printf("dirs: migration %s -> %s failed: %v", fromDir, target, err)
 			return "", err
 		}
 	}
@@ -183,6 +187,7 @@ func SetCustomDataRoot(fromDir, toDir string) (string, error) {
 		if err := os.Remove(ptr); err != nil && !os.IsNotExist(err) {
 			return "", err
 		}
+		log.Printf("dirs: reset data root to default %s", defRoot)
 		return defRoot, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(ptr), 0o755); err != nil {
@@ -191,6 +196,7 @@ func SetCustomDataRoot(fromDir, toDir string) (string, error) {
 	if err := os.WriteFile(ptr, []byte(target+"\n"), 0o644); err != nil {
 		return "", err
 	}
+	log.Printf("dirs: set custom data root -> %s", target)
 	return target, nil
 }
 

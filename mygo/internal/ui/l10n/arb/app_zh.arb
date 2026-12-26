@@ -2388,5 +2388,13 @@
   "storageBackupFailed": "歌单备份失败",
   "@storageBackupFailed": {
     "description": "Fallback toast when a playlist backup fails"
+  },
+  "downloadProgress": "正在下载 {done} / {total} · {speed}",
+  "downloadProgressUnknown": "正在下载 {done} · {speed}",
+  "@downloadProgress": {
+    "description": "Live download progress and speed when total size is known"
+  },
+  "@downloadProgressUnknown": {
+    "description": "Live download progress and speed when total size is unknown"
   }
 }

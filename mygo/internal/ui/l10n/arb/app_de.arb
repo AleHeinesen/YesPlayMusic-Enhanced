@@ -722,5 +722,7 @@
   "storageBackupNow": "Jetzt sichern",
   "storageBackingUp": "Sichere…",
   "storageBackupDone": "Playlist-Backup abgeschlossen",
-  "storageBackupFailed": "Playlist-Backup fehlgeschlagen"
+  "storageBackupFailed": "Playlist-Backup fehlgeschlagen",
+  "downloadProgress": "Lade herunter {done} / {total} · {speed}",
+  "downloadProgressUnknown": "Lade herunter {done} · {speed}"
 }

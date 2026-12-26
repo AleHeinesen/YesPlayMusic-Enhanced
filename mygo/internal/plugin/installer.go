@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -18,6 +19,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/qier222/YesPlayMusic/mygo/internal/model"
 )
 
 // Plugins are installed from a local folder, a local .zip or a link: a
@@ -236,6 +239,7 @@ type Installer struct {
 	// api.github.com returns HTTP 403. Defaults to https://github.com when
 	// GitHubAPI is empty; disabled when GitHubAPI is overridden unless set.
 	GitHubWeb string
+	progress  func(model.DownloadProgress)
 }
 
 func (in *Installer) api() string {
@@ -282,6 +286,12 @@ func wrapInstall(err error) error {
 
 // Fetch downloads a plugin from a link.
 func (in *Installer) Fetch(input string) (*Package, error) {
+	return in.FetchWithProgress(input, nil)
+}
+
+// FetchWithProgress downloads a plugin from a link while reporting live
+// download bytes and speed to onProgress.
+func (in *Installer) FetchWithProgress(input string, onProgress func(model.DownloadProgress)) (*Package, error) {
 	input = strings.TrimSpace(input)
 	if input == "" {
 		return nil, &InstallError{Kind: InstallEmptyLink}
@@ -290,11 +300,19 @@ func (in *Installer) Fetch(input string) (*Package, error) {
 	if err != nil {
 		return nil, wrapInstall(err)
 	}
-	p, err := in.fetch(input, stage)
+	scoped := *in
+	scoped.progress = onProgress
+	log.Printf("plugin-installer: fetch start input=%s", input)
+	p, err := scoped.fetch(input, stage)
 	if err != nil {
+		log.Printf("plugin-installer: fetch failed input=%s err=%v", input, err)
 		_ = os.RemoveAll(stage)
 		return nil, wrapInstall(err)
 	}
+	if onProgress != nil {
+		onProgress(model.DownloadProgress{Done: true})
+	}
+	log.Printf("plugin-installer: fetched %s v%s from %s", p.Manifest.ID(), p.Manifest.Info.Version, p.Source)
 	return p, nil
 }
 
@@ -862,6 +880,7 @@ func (in *Installer) get(u string) ([]byte, error) {
 
 // tryGet gives nil for a 404.
 func (in *Installer) tryGet(raw string) ([]byte, error) {
+	start := time.Now()
 	req, err := http.NewRequest("GET", raw, nil)
 	if err != nil {
 		return nil, err
@@ -873,25 +892,87 @@ func (in *Installer) tryGet(raw string) ([]byte, error) {
 	}
 	res, err := in.client().Do(req)
 	if err != nil {
+		log.Printf("plugin-installer: GET %s failed after %s: %v", raw, time.Since(start).Round(time.Millisecond), err)
 		return nil, &InstallError{Kind: InstallNetwork, Detail: err.Error()}
 	}
 	defer res.Body.Close()
+	finalHost := ""
+	if res.Request != nil && res.Request.URL != nil {
+		finalHost = res.Request.URL.Host
+	}
 	switch {
 	case res.StatusCode == 404:
 		return nil, nil
 	case res.StatusCode == 403 && api:
+		log.Printf("plugin-installer: GitHub API rate-limited HTTP 403 for %s", raw)
 		return nil, &InstallError{Kind: InstallRateLimited}
 	case res.StatusCode != 200:
+		log.Printf("plugin-installer: GET %s -> HTTP %d (host=%s)", raw, res.StatusCode, finalHost)
 		return nil, &InstallError{Kind: InstallHTTP, Status: res.StatusCode}
 	}
-	b, err := io.ReadAll(io.LimitReader(res.Body, maxDownload+1))
-	if err != nil {
-		return nil, &InstallError{Kind: InstallNetwork, Detail: err.Error()}
+	total := res.ContentLength
+	trackProgress := !api && in.progress != nil
+	var out bytes.Buffer
+	if total > 0 && total <= maxDownload {
+		out.Grow(int(total))
 	}
-	if len(b) > maxDownload {
-		return nil, &InstallError{Kind: InstallTooLarge}
+	buf := make([]byte, 32<<10)
+	reader := io.LimitReader(res.Body, maxDownload+1)
+	var downloaded int64
+	lastTick := start
+	var lastBytes int64
+	var smoothedSpeed float64
+	if trackProgress {
+		in.progress(model.DownloadProgress{Downloaded: 0, Total: total})
 	}
-	return b, nil
+	for {
+		n, rerr := reader.Read(buf)
+		if n > 0 {
+			out.Write(buf[:n])
+			downloaded += int64(n)
+			if downloaded > maxDownload {
+				return nil, &InstallError{Kind: InstallTooLarge}
+			}
+			if trackProgress {
+				now := time.Now()
+				if dt := now.Sub(lastTick); dt >= 150*time.Millisecond {
+					inst := float64(downloaded-lastBytes) / dt.Seconds()
+					if smoothedSpeed == 0 {
+						smoothedSpeed = inst
+					} else {
+						smoothedSpeed = smoothedSpeed*0.65 + inst*0.35
+					}
+					lastTick = now
+					lastBytes = downloaded
+					in.progress(model.DownloadProgress{
+						Downloaded:  downloaded,
+						Total:       total,
+						BytesPerSec: smoothedSpeed,
+					})
+				}
+			}
+		}
+		if rerr != nil {
+			if errors.Is(rerr, io.EOF) {
+				break
+			}
+			log.Printf("plugin-installer: GET %s interrupted at %d/%d bytes after %s: %v", raw, downloaded, total, time.Since(start).Round(time.Millisecond), rerr)
+			return nil, &InstallError{Kind: InstallNetwork, Detail: rerr.Error()}
+		}
+	}
+	elapsed := time.Since(start)
+	avgSpeed := float64(downloaded) / max(elapsed.Seconds(), 0.001)
+	if !api && downloaded >= 4096 {
+		log.Printf("plugin-installer: downloaded host=%s bytes=%d elapsed=%s avg=%s", finalHost, downloaded, elapsed.Round(time.Millisecond), model.FormatSpeed(avgSpeed))
+	}
+	if trackProgress {
+		in.progress(model.DownloadProgress{
+			Downloaded:  downloaded,
+			Total:       total,
+			BytesPerSec: avgSpeed,
+		})
+	}
+	return out.Bytes(), nil
 }
 
 func (in *Installer) json(u string, allow404 bool) (map[string]any, error) {

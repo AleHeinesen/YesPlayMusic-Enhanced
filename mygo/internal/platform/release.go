@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"runtime"
@@ -56,6 +57,7 @@ func fetchLatestReleaseFrom(ctx context.Context, endpoint, webEndpoint, appVersi
 	client := &http.Client{Transport: SharedSmartTransport()}
 	res, err := client.Do(req)
 	if err != nil {
+		log.Printf("updater: release check %s failed: %v", endpoint, err)
 		return ReleaseInfo{}, false, err
 	}
 	defer res.Body.Close()
@@ -63,9 +65,11 @@ func fetchLatestReleaseFrom(ctx context.Context, endpoint, webEndpoint, appVersi
 		return ReleaseInfo{}, false, nil
 	}
 	if (res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusTooManyRequests) && webEndpoint != "" {
+		log.Printf("updater: GitHub API returned HTTP %d, falling back to web redirect %s", res.StatusCode, webEndpoint)
 		return fetchLatestReleaseViaWeb(ctx, webEndpoint, appVersion, goos, goarch)
 	}
 	if res.StatusCode != http.StatusOK {
+		log.Printf("updater: release check %s HTTP %d", endpoint, res.StatusCode)
 		return ReleaseInfo{}, false, fmt.Errorf("HTTP %d", res.StatusCode)
 	}
 	var body struct {
@@ -83,8 +87,10 @@ func fetchLatestReleaseFrom(ctx context.Context, endpoint, webEndpoint, appVersi
 		body.Page = "https://github.com/" + Repo + "/releases"
 	}
 	name, dl := selectReleaseAsset(goos, goarch, body.Assets)
+	ver := strings.TrimPrefix(body.Tag, "v")
+	log.Printf("updater: latest release %s (asset=%q)", ver, name)
 	return ReleaseInfo{
-		Version:   strings.TrimPrefix(body.Tag, "v"),
+		Version:   ver,
 		Page:      body.Page,
 		AssetName: name,
 		AssetURL:  dl,
@@ -149,6 +155,7 @@ func fetchLatestReleaseViaWeb(ctx context.Context, webEndpoint, appVersion, goos
 		dlURL.Fragment = ""
 		assetURL = dlURL.String()
 	}
+	log.Printf("updater: web redirect resolved release %s (asset=%q)", version, assetName)
 	return ReleaseInfo{
 		Version:   version,
 		Page:      target.String(),

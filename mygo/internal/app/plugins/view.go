@@ -195,7 +195,13 @@ func (p *Pending) Discard() { p.pkg.Discard() }
 // Read reads a plugin from a link, a folder or a .zip file, off the main
 // thread.
 func (m *Manager) Read(link string) (*Pending, error) {
-	p, err := m.Installer.Fetch(link)
+	return m.ReadWithProgress(link, nil)
+}
+
+// ReadWithProgress reads a plugin from a link off the main thread while
+// reporting live download progress and speed.
+func (m *Manager) ReadWithProgress(link string, onProgress func(model.DownloadProgress)) (*Pending, error) {
+	p, err := m.Installer.FetchWithProgress(link, onProgress)
 	if err != nil {
 		return nil, err
 	}

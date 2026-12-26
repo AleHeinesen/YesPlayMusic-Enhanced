@@ -87,7 +87,7 @@ func TestSmartTransportFallsBackToProxyWhenDirectBlocked(t *testing.T) {
 	})
 
 	for range 3 {
-		req, _ := http.NewRequest(http.MethodGet, "https://api.github.com/repos/foo/bar", nil)
+		req, _ := http.NewRequest(http.MethodGet, "https://blocked.example.com/repos/foo/bar", nil)
 		resp, err := tr.RoundTrip(req)
 		if err != nil {
 			t.Fatalf("RoundTrip failed: %v", err)
@@ -102,6 +102,60 @@ func TestSmartTransportFallsBackToProxyWhenDirectBlocked(t *testing.T) {
 	}
 	if directCalls.Load() != 0 || proxyCalls.Load() != 3 {
 		t.Errorf("direct=%d proxy=%d, want 0 and 3", directCalls.Load(), proxyCalls.Load())
+	}
+}
+
+func TestSmartTransportPrefersProxyForGitHubHostsAndFallsBackToDirect(t *testing.T) {
+	var directCalls, proxyCalls, probeCalls atomic.Int32
+	var proxyDown atomic.Bool
+	tr := NewSmartTransport(SmartTransportOptions{
+		ProxyFunc: alwaysProxy,
+		ProbeDirect: func(_ context.Context, _, _ string) bool {
+			probeCalls.Add(1)
+			return true
+		},
+		Direct: rtFunc(func(*http.Request) (*http.Response, error) {
+			directCalls.Add(1)
+			return okResp("direct"), nil
+		}),
+		Proxied: rtFunc(func(*http.Request) (*http.Response, error) {
+			proxyCalls.Add(1)
+			if proxyDown.Load() {
+				return nil, errors.New("proxy refused")
+			}
+			return okResp("proxy"), nil
+		}),
+	})
+
+	for _, raw := range []string{
+		"https://github.com/AleHeinesen/YesPlayMusic-Enhanced/releases/latest",
+		"https://release-assets.githubusercontent.com/github-production-release-asset/foo.exe",
+		"https://codeload.github.com/AleHeinesen/ypm-plugin-netease-enhanced/zip/refs/tags/v1.5.2",
+	} {
+		req, _ := http.NewRequest(http.MethodGet, raw, nil)
+		resp, err := tr.RoundTrip(req)
+		if err != nil {
+			t.Fatalf("%s: %v", raw, err)
+		}
+		resp.Body.Close()
+		if got := resp.Header.Get("X-Route"); got != "proxy" {
+			t.Fatalf("%s routed via %q, want proxy", raw, got)
+		}
+	}
+	if probeCalls.Load() != 0 {
+		t.Errorf("GitHub hosts should skip direct probe when proxy is configured, got probeCalls=%d", probeCalls.Load())
+	}
+
+	// If the proxy goes down, GitHub requests must still fall back to direct cleanly.
+	proxyDown.Store(true)
+	req, _ := http.NewRequest(http.MethodGet, "https://release-assets.githubusercontent.com/retry.exe", nil)
+	resp, err := tr.RoundTrip(req)
+	if err != nil {
+		t.Fatalf("fallback to direct failed: %v", err)
+	}
+	resp.Body.Close()
+	if got := resp.Header.Get("X-Route"); got != "direct" {
+		t.Fatalf("after proxy died got route %q, want direct", got)
 	}
 }
 
