@@ -328,17 +328,11 @@ func chorusSegHovered(pointer, sx, ex float32) bool {
 	return float32(math.Abs(float64(pointer-sx))) <= chorusSnapPixels
 }
 
-// drawChorusMarkers paints the flush-bottom micro-waveform across each chorus
-// segment together with flush-bottom start/end anchor dots. Hovering lifts and
-// brightens the waveform; snapping enlarges and highlights the boundary dot
-// with a subtle adaptive glow.
+// drawChorusMarkers paints Option A: a minimal Home-Indicator-style micro pill
+// rail near the bottom edge of each chorus segment. At rest it blends softly
+// into the bar; hovering brightens it, and snapping blooms a soft adaptive dot
+// at the snapped boundary.
 func (b *Progress) drawChorusMarkers(p *ui.Painter, r ui.Rect, segs []model.ChorusSegment, dur time.Duration, played, pointer float32, snap chorusSnap) {
-	const (
-		barW   = float32(2)
-		step   = float32(4.5)
-		dotGap = float32(5)
-	)
-	baseY := r.Y + r.H
 	splitX := r.X + played
 	paintSplit := func(rect ui.Rect, radius float32, unplayedCol, playedCol s.Color) {
 		if splitX > r.X {
@@ -353,29 +347,6 @@ func (b *Progress) drawChorusMarkers(p *ui.Painter, r ui.Rect, segs []model.Chor
 		}
 	}
 
-	paintDot := func(tx float32, hovered, snapped bool, unplayedCol, playedCol s.Color) {
-		d := float32(5)
-		if snapped {
-			d = 8
-		} else if hovered {
-			d = 6
-		}
-		cx := r.X + tx
-		cy := baseY - d/2
-		if snapped {
-			unplayedHi, playedHi := b.chorusColors(true)
-			unplayedHi, playedHi = unplayedHi.Alpha(1), playedHi.Alpha(1)
-			haloD := d + 4
-			haloRect := ui.Rect{X: cx - haloD/2, Y: cy - haloD/2, W: haloD, H: haloD}
-			paintSplit(haloRect, haloD/2, unplayedHi.Alpha(0.30), playedHi.Alpha(0.24))
-			dotRect := ui.Rect{X: cx - d/2, Y: cy - d/2, W: d, H: d}
-			paintSplit(dotRect, d/2, unplayedHi, playedHi)
-			return
-		}
-		dotRect := ui.Rect{X: cx - d/2, Y: cy - d/2, W: d, H: d}
-		paintSplit(dotRect, d/2, unplayedCol, playedCol)
-	}
-
 	for i, seg := range segs {
 		if seg.Start <= 0 || seg.Start >= dur {
 			continue
@@ -387,53 +358,38 @@ func (b *Progress) drawChorusMarkers(p *ui.Painter, r ui.Rect, segs []model.Chor
 			ex = r.W * float32(fractionOf(seg.End, dur))
 		}
 		hovered := chorusSegHovered(pointer, sx, ex)
-		unplayedCol, playedCol := b.chorusColors(hovered)
+		unplayedBase, playedBase := b.chorusColors(hovered)
 
-		minH, maxH := float32(3.0), float32(8.5)
+		railH := float32(3)
+		railAlphaU, railAlphaP := float32(0.32), float32(0.28)
 		if hovered {
-			minH, maxH = 4.0, 11.0
+			railH = 3.5
+			railAlphaU, railAlphaP = 0.78, 0.68
+		}
+		railY := r.Y + r.H - 3.5 - railH
+		railU := unplayedBase.Alpha(railAlphaU)
+		railP := playedBase.Alpha(railAlphaP)
+
+		if hasEnd && ex-sx >= 3 {
+			paintSplit(ui.Rect{X: r.X + sx, Y: railY, W: ex - sx, H: railH}, railH/2, railU, railP)
+		} else {
+			d := float32(4)
+			paintSplit(ui.Rect{X: r.X + sx - d/2, Y: railY + railH/2 - d/2, W: d, H: d}, d/2, railU, railP)
 		}
 
-		// Draw flush-bottom waveform bars between the start and end dots.
-		type bar struct{ x, h float32 }
-		var bars []bar
-		if hasEnd {
-			wsx, wex := sx+dotGap, ex-dotGap
-			span := wex - wsx
-			if span >= step {
-				count := int(span/step) + 1
-				if count < 2 {
-					count = 2
-				}
-				actualStep := span / float32(count-1)
-				for j := range count {
-					u := float32(j) / float32(count-1)
-					env := math.Pow(math.Sin(float64(u)*math.Pi), 0.6)
-					ripple := 0.66 + 0.34*math.Abs(math.Sin(float64(j)*1.18+0.65))
-					bh := minH + (maxH-minH)*float32(env*ripple)
-					bx := r.X + wsx + float32(j)*actualStep - barW/2
-					bars = append(bars, bar{x: bx, h: bh})
-				}
+		// Bloom a crisp soft-glowing anchor dot only on the actively snapped edge.
+		if snap.segIdx == i && (snap.kind == chorusSnapStart || (snap.kind == chorusSnapEnd && hasEnd)) {
+			tx := sx
+			if snap.kind == chorusSnapEnd {
+				tx = ex
 			}
-		}
-
-		if len(bars) > 0 {
-			paintBars := func(col s.Color) {
-				for _, br := range bars {
-					p.Fill(ui.Rect{X: br.x, Y: baseY - br.h, W: barW, H: br.h}, col, barW/2)
-				}
-			}
-			if splitX > r.X {
-				p.Clip(ui.Rect{X: r.X, Y: r.Y, W: splitX - r.X, H: r.H}, 0, func() { paintBars(playedCol) })
-			}
-			if splitX < r.X+r.W {
-				p.Clip(ui.Rect{X: splitX, Y: r.Y, W: r.X + r.W - splitX, H: r.H}, 0, func() { paintBars(unplayedCol) })
-			}
-		}
-
-		paintDot(sx, hovered, snap.kind == chorusSnapStart && snap.segIdx == i, unplayedCol, playedCol)
-		if hasEnd {
-			paintDot(ex, hovered, snap.kind == chorusSnapEnd && snap.segIdx == i, unplayedCol, playedCol)
+			hiU, hiP := b.chorusColors(true)
+			hiU, hiP = hiU.Alpha(1), hiP.Alpha(1)
+			cx := r.X + tx
+			cy := railY + railH/2
+			const d, haloD = float32(7), float32(13)
+			paintSplit(ui.Rect{X: cx - haloD/2, Y: cy - haloD/2, W: haloD, H: haloD}, haloD/2, hiU.Alpha(0.26), hiP.Alpha(0.20))
+			paintSplit(ui.Rect{X: cx - d/2, Y: cy - d/2, W: d, H: d}, d/2, hiU, hiP)
 		}
 	}
 }
