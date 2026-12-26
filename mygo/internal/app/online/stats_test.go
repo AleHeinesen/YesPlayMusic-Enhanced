@@ -123,7 +123,8 @@ export function trackStats({ id }) { return { likes: 50000, comments: 8000 }; }
 		}
 	}
 
-	// Playable on current platform -> uses current platform stats directly.
+	// Playable on current platform -> uses current platform stats directly,
+	// even when AutoBest selected a higher-quality stream from another platform!
 	playable := &model.Track{
 		Source:   "kugou",
 		ID:       "kg_ok",
@@ -131,8 +132,12 @@ export function trackStats({ id }) { return { likes: 50000, comments: 8000 }; }
 		Artists:  []model.ArtistRef{{Name: "周杰伦"}},
 		Duration: 269 * time.Second,
 	}
+	c.AutoBest = func() bool { return true }
+	c.best = map[string]QualityCandidate{
+		c.bestCacheKey(playable): {Source: "netease", TrackID: "ne_1", Option: model.QualityOption{ID: "hires"}},
+	}
 	if got := waitStats(c.TrackStats(playable)); got.Comments != 5 || got.Likes != 12 {
-		t.Fatalf("playable track stats = %+v, want kugou {12 5}", got)
+		t.Fatalf("playable track stats with AutoBest = %+v, want kugou {12 5}", got)
 	}
 
 	// Unavailable on current platform -> queries other platforms and picks NetEase (8000 comments > QQ 2000).
@@ -146,5 +151,20 @@ export function trackStats({ id }) { return { likes: 50000, comments: 8000 }; }
 	}
 	if got := waitStats(c.TrackStats(unavailable)); got.Comments != 8000 || got.Likes != 50000 {
 		t.Fatalf("unavailable track stats = %+v, want netease {50000 8000}", got)
+	}
+
+	// Runtime fallback (current platform failed to play at runtime) -> also ranks other platforms.
+	rtFallback := &model.Track{
+		Source:   "kugou",
+		ID:       "kg_rtfail",
+		Title:    "晴天",
+		Artists:  []model.ArtistRef{{Name: "周杰伦"}},
+		Duration: 269 * time.Second,
+	}
+	c.runtimeFallback = map[string]QualityCandidate{
+		c.bestCacheKey(rtFallback): {Source: "qq", TrackID: "qq_1", Option: model.QualityOption{ID: "high"}},
+	}
+	if got := waitStats(c.TrackStats(rtFallback)); got.Comments != 8000 || got.Likes != 50000 {
+		t.Fatalf("runtime-fallback track stats = %+v, want netease {50000 8000}", got)
 	}
 }

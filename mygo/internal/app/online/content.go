@@ -644,8 +644,9 @@ func (c *Content) TrackStats(t *model.Track) *Result[model.TrackStats] {
 		return nil
 	}
 	pbSrc, pbID := c.PlaybackSource(t)
+	_, _, _, runtimeFallback := c.PeekRuntimeFallback(t)
 	hasCurrentAudio := t.FromPlugin() && !t.Unavailable && t.Fallback == nil &&
-		(pbSrc == "" || pbSrc == t.Source) && c.SourceCan(t.Source, plugin.OpTrackStats)
+		!runtimeFallback && c.SourceCan(t.Source, plugin.OpTrackStats)
 
 	// Collect candidate sources in default plugin order.
 	var candidates []*plugin.Source
@@ -685,7 +686,7 @@ func (c *Content) TrackStats(t *model.Track) *Result[model.TrackStats] {
 		func() (*model.TrackStats, error) {
 			if hasCurrentAudio {
 				if s := c.Plugin(trackCopy.Source); s != nil {
-					if st, err := s.TrackStats(trackCopy.ID); err == nil && st != nil && (st.Comments > 0 || st.Likes > 0) {
+					if st, err := s.TrackStats(trackCopy.ID); err == nil && st != nil {
 						return st, nil
 					}
 				}
