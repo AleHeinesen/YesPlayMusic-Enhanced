@@ -733,5 +733,7 @@
   "chorusEnd": "Refrain-Ende",
   "listSearchPlaceholder": "Titel suchen",
   "actionEnterImmersive": "Immersiver Vollbildmodus",
-  "actionExitImmersive": "Vollbild beenden"
+  "actionExitImmersive": "Vollbild beenden",
+  "commentImage": "Kommentarbild",
+  "commentImagePlaceholder": "[Bild]"
 }

@@ -116,6 +116,7 @@ type TrackPage struct {
 // Comment is a listener's comment on a song.
 type Comment struct {
 	ID, Text                   string
+	Images                     []string // optional image URLs attached to this comment
 	UserID, UserName, UserIcon string
 	Time                       time.Time // zero when unknown
 	Likes                      int
@@ -130,6 +131,7 @@ type Comment struct {
 // CommentQuote is the comment a comment replies to.
 type CommentQuote struct {
 	ID, UserName, Text string
+	Images             []string // optional image URLs attached to the quoted comment
 }
 
 // CommentPage is a page of comments.

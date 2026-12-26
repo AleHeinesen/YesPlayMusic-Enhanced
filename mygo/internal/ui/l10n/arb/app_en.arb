@@ -733,5 +733,7 @@
   "chorusEnd": "Chorus end",
   "listSearchPlaceholder": "Search songs",
   "actionEnterImmersive": "Immersive full screen",
-  "actionExitImmersive": "Exit full screen"
+  "actionExitImmersive": "Exit full screen",
+  "commentImage": "Comment image",
+  "commentImagePlaceholder": "[Image]"
 }

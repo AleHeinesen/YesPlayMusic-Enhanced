@@ -734,5 +734,7 @@
   "chorusEnd": "Einde refrein",
   "listSearchPlaceholder": "Nummers zoeken",
   "actionEnterImmersive": "Volledig scherm",
-  "actionExitImmersive": "Volledig scherm afsluiten"
+  "actionExitImmersive": "Volledig scherm afsluiten",
+  "commentImage": "Reactieafbeelding",
+  "commentImagePlaceholder": "[Afbeelding]"
 }

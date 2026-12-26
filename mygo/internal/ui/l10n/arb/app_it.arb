@@ -734,5 +734,7 @@
   "chorusEnd": "Fine ritornello",
   "listSearchPlaceholder": "Cerca brani",
   "actionEnterImmersive": "Schermo intero immersivo",
-  "actionExitImmersive": "Esci da schermo intero"
+  "actionExitImmersive": "Esci da schermo intero",
+  "commentImage": "Immagine del commento",
+  "commentImagePlaceholder": "[Immagine]"
 }

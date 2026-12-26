@@ -242,12 +242,42 @@ func (s *Source) searchResult(j obj) *model.SearchResult {
 		More: j["more"] == true, Total: intOf(j["total"])}
 }
 
+func commentImages(v any) []string {
+	raw, ok := v.([]any)
+	if !ok || len(raw) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(raw))
+	var out []string
+	for _, item := range raw {
+		var u string
+		switch x := item.(type) {
+		case string:
+			u = imagePath(strings.TrimSpace(x))
+		case map[string]any:
+			for _, key := range []string{"url", "imageUrl", "large", "medium", "small"} {
+				if s := imagePath(strings.TrimSpace(str(x[key]))); s != "" {
+					u = s
+					break
+				}
+			}
+		}
+		if u == "" || seen[u] {
+			continue
+		}
+		seen[u] = true
+		out = append(out, u)
+	}
+	return out
+}
+
 func (s *Source) comment(j obj) *model.Comment {
 	u := asObj(j["user"])
 	icon, _ := imageOf(u)
 	c := &model.Comment{
-		ID: str(j["id"]), Text: str(j["text"]), UserID: str(u["id"]),
-		UserName: str(u["name"]), UserIcon: icon, Likes: intOf(j["likes"]), Liked: j["liked"] == true,
+		ID: str(j["id"]), Text: str(j["text"]), Images: commentImages(j["images"]),
+		UserID: str(u["id"]), UserName: str(u["name"]), UserIcon: icon,
+		Likes: intOf(j["likes"]), Liked: j["liked"] == true,
 		ReplyCount: max(intOf(j["replyCount"]), 0),
 		Location:   str(j["location"]),
 		Context:    str(j["context"]),
@@ -260,7 +290,12 @@ func (s *Source) comment(j obj) *model.Comment {
 		if name == nil {
 			name = r["userName"]
 		}
-		c.ReplyTo = &model.CommentQuote{ID: str(r["id"]), UserName: str(name), Text: str(r["text"])}
+		c.ReplyTo = &model.CommentQuote{
+			ID:       str(r["id"]),
+			UserName: str(name),
+			Text:     str(r["text"]),
+			Images:   commentImages(r["images"]),
+		}
 	}
 	for _, sub := range objs(j["replies"]) {
 		c.Replies = append(c.Replies, s.comment(sub))

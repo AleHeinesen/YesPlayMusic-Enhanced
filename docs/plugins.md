@@ -692,9 +692,10 @@ type Profile = {
   playlists?: Playlist[];                     // Playlists created by this user
 };
 
-type Comment = { id: string; text: string; user?: { id?: string; name?: string; imageUrl?: string; images?: Images };
+type Comment = { id: string; text: string; images?: string[];
+                 user?: { id?: string; name?: string; imageUrl?: string; images?: Images };
                  time?: number; likes?: number; liked?: boolean;
-                 replyTo?: { id?: string; user?: { name: string }; text: string } };
+                 replyTo?: { id?: string; user?: { name: string }; text: string; images?: string[] } };
 type CommentPage = { comments: Comment[]; total?: number; more?: boolean };
 
 type MenuEntry = { id: string; title: string; icon?: string; danger?: boolean };

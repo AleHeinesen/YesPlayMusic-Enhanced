@@ -559,12 +559,17 @@ func (n *Page) comment(source, trackID string, c *shownComment, canLike bool, re
 				name = l10n.CommentAnonymous()
 			}
 			ui.Text(name).Style(theme.Text(13, 700, theme.Body), s.TextColor(theme.White))
-			ui.Text(c.Text).Selectable().Style(s.MarginTop(4), theme.Text(14, 500, theme.Body), s.SingleLine(false), s.LineHeight(1.57), s.TextColor(white(0.85)), s.SelectionColor(white(0.25)))
+			if strings.TrimSpace(c.Text) != "" {
+				ui.Text(c.Text).Selectable().Style(s.MarginTop(4), theme.Text(14, 500, theme.Body), s.SingleLine(false), s.LineHeight(1.57), s.TextColor(white(0.85)), s.SelectionColor(white(0.25)))
+			}
+			widget.CommentImages(n.Artwork, c.Images, 120, 92, 10, n.PreviewCover, name)
 			if q := c.ReplyTo; q != nil {
-				ui.Row().Style(s.MarginTop(8), s.Align(s.Stretch)).Children(func() {
-					ui.Box().Style(s.Width(2), s.Radius(1), s.Background(white(0.2)), s.NoShrink(true))
-					quoteText(q.UserName, q.Text, 13)
-				})
+				if qt := widget.CommentQuoteDisplay(q.Text, q.Images); qt != "" || q.UserName != "" {
+					ui.Row().Style(s.MarginTop(8), s.Align(s.Stretch)).Children(func() {
+						ui.Box().Style(s.Width(2), s.Radius(1), s.Background(white(0.2)), s.NoShrink(true))
+						quoteText(q.UserName, qt, 13)
+					})
+				}
 			}
 			ui.Row().Style(s.MarginTop(8), s.Align(s.Center)).Children(func() {
 				ui.Text(commentMetaTime(c.Comment)).Style(s.Grow(1), theme.Text(12, 500, theme.Body), s.TextColor(white(0.45)))
@@ -664,7 +669,7 @@ func (n *Page) commentRepliesSection(source, trackID string, parent *shownCommen
 				// Collapsed view: show inline preview replies (if any) + expand trigger.
 				if len(parent.Replies) > 0 {
 					for _, preview := range parent.Replies[:min(2, len(parent.Replies))] {
-						quoteText(preview.UserName, preview.Text, 12)
+						quoteText(preview.UserName, widget.CommentQuoteDisplay(preview.Text, preview.Images), 12)
 					}
 				}
 				label := func() string { return l10n.CommentViewReplies(max(parent.repliesTotal.Get(), len(parent.Replies))) }
@@ -704,12 +709,17 @@ func (n *Page) floorReplyRow(source, trackID string, parent *model.Comment, r *s
 					ui.Text("▸ @"+r.ReplyTo.UserName).Style(theme.Text(12, 600, theme.Body), s.TextColor(white(0.55)))
 				}
 			})
-			ui.Text(r.Text).Selectable().Style(s.MarginTop(3), theme.Text(13, 500, theme.Body), s.SingleLine(false), s.LineHeight(1.5), s.TextColor(white(0.85)), s.SelectionColor(white(0.25)))
-			if nestedReply && r.ReplyTo.Text != "" {
-				ui.Row().Style(s.MarginTop(5), s.Align(s.Stretch)).Children(func() {
-					ui.Box().Style(s.Width(2), s.Radius(1), s.Background(white(0.18)), s.NoShrink(true))
-					quoteText(r.ReplyTo.UserName, r.ReplyTo.Text, 12)
-				})
+			if strings.TrimSpace(r.Text) != "" {
+				ui.Text(r.Text).Selectable().Style(s.MarginTop(3), theme.Text(13, 500, theme.Body), s.SingleLine(false), s.LineHeight(1.5), s.TextColor(white(0.85)), s.SelectionColor(white(0.25)))
+			}
+			widget.CommentImages(n.Artwork, r.Images, 92, 76, 8, n.PreviewCover, name)
+			if nestedReply {
+				if qt := widget.CommentQuoteDisplay(r.ReplyTo.Text, r.ReplyTo.Images); qt != "" {
+					ui.Row().Style(s.MarginTop(5), s.Align(s.Stretch)).Children(func() {
+						ui.Box().Style(s.Width(2), s.Radius(1), s.Background(white(0.18)), s.NoShrink(true))
+						quoteText(r.ReplyTo.UserName, qt, 12)
+					})
+				}
 			}
 			ui.Row().Style(s.MarginTop(5), s.Align(s.Center)).Children(func() {
 				ui.Text(commentMetaTime(r.Comment)).Style(s.Grow(1), theme.Text(11, 500, theme.Body), s.TextColor(white(0.42)))

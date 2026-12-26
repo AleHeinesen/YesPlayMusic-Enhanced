@@ -733,5 +733,7 @@
   "chorusEnd": "하이라이트 끝",
   "listSearchPlaceholder": "곡 검색",
   "actionEnterImmersive": "전체 화면 몰입 모드",
-  "actionExitImmersive": "전체 화면 종료"
+  "actionExitImmersive": "전체 화면 종료",
+  "commentImage": "댓글 이미지",
+  "commentImagePlaceholder": "[이미지]"
 }

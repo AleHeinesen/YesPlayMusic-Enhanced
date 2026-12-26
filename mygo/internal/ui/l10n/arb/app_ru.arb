@@ -733,5 +733,7 @@
   "chorusEnd": "Конец припева",
   "listSearchPlaceholder": "Поиск треков",
   "actionEnterImmersive": "Полноэкранный режим",
-  "actionExitImmersive": "Выйти из полноэкранного режима"
+  "actionExitImmersive": "Выйти из полноэкранного режима",
+  "commentImage": "Изображение комментария",
+  "commentImagePlaceholder": "[Изображение]"
 }

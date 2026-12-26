@@ -734,5 +734,7 @@
   "chorusEnd": "Nakarat sonu",
   "listSearchPlaceholder": "Şarkı ara",
   "actionEnterImmersive": "Tam ekran odak modu",
-  "actionExitImmersive": "Tam ekrandan çık"
+  "actionExitImmersive": "Tam ekrandan çık",
+  "commentImage": "Yorum görseli",
+  "commentImagePlaceholder": "[Görsel]"
 }

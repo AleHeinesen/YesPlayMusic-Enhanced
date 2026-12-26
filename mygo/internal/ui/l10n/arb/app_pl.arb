@@ -734,5 +734,7 @@
   "chorusEnd": "Koniec refrenu",
   "listSearchPlaceholder": "Szukaj utworów",
   "actionEnterImmersive": "Tryb pełnoekranowy",
-  "actionExitImmersive": "Zakończ pełny ekran"
+  "actionExitImmersive": "Zakończ pełny ekran",
+  "commentImage": "Obraz w komentarzu",
+  "commentImagePlaceholder": "[Obraz]"
 }

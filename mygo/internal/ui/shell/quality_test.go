@@ -1068,6 +1068,7 @@ export function comments({ id, sort }) {
       id: "c1",
       user: { name: "热评用户" },
       text: "这是一条热评",
+      images: ["https://p1.music.126.net/comment-test.jpg"],
       likes: 122576,
       replyCount: 352,
       time: 1700000000000
@@ -1155,10 +1156,27 @@ export function trackStats({ id }) {
 	}
 	w.step(500 * time.Millisecond)
 	w.until(func() bool {
-		return w.HasText("这是一条热评") && w.HasText("12 万") && w.HasText("推荐") &&
+		_, hasImg := w.shown("评论图片")
+		return w.HasText("这是一条热评") && hasImg && w.HasText("12 万") && w.HasText("推荐") &&
 			w.HasText("展开 352 条回复") && w.HasText("网易云音乐") && w.HasText("酷狗音乐 Lite")
 	})
 	w.step(400 * time.Millisecond)
+
+	// Clicking a comment image thumbnail opens the full-size preview lightbox.
+	if err := w.Click("评论图片"); err != nil {
+		t.Fatalf("click comment image: %v", err)
+	}
+	w.until(func() bool {
+		_, open := w.shown("封面预览")
+		return open
+	})
+	if err := w.Click("关闭"); err != nil {
+		t.Fatalf("close comment image preview: %v", err)
+	}
+	w.until(func() bool {
+		_, open := w.shown("封面预览")
+		return !open
+	})
 
 	// Expand floor replies -> both level-1 reply and nested reply-to-reply ("▸ @回复者A") appear.
 	if err := w.Click("展开 352 条回复"); err != nil {
