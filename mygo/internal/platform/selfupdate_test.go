@@ -43,7 +43,7 @@ func TestFetchLatestReleaseFromAndExtractZip(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{
 			"tag_name": "v3.2.1",
-			"html_url": "https://github.com/AleHeinesen/YesPlayMusic/releases/tag/v3.2.1",
+			"html_url": "https://github.com/AleHeinesen/YesPlayMusic-Enhanced/releases/tag/v3.2.1",
 			"assets": [
 				{"name": "YesPlayMusic-3.2.1-windows-x64-portable.zip", "browser_download_url": "https://dl/win.zip"}
 			]
@@ -67,8 +67,8 @@ func TestFetchLatestReleaseFromAndExtractZip(t *testing.T) {
 	var webSrv *httptest.Server
 	webSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/AleHeinesen/YesPlayMusic/releases/latest":
-			w.Header().Set("Location", webSrv.URL+"/AleHeinesen/YesPlayMusic/releases/tag/v3.2.5")
+		case "/AleHeinesen/YesPlayMusic-Enhanced/releases/latest":
+			w.Header().Set("Location", webSrv.URL+"/AleHeinesen/YesPlayMusic-Enhanced/releases/tag/v3.2.5")
 			w.WriteHeader(http.StatusFound)
 		case "/AleHeinesen/Empty/releases/latest":
 			w.Header().Set("Location", webSrv.URL+"/AleHeinesen/Empty/releases")
@@ -79,11 +79,11 @@ func TestFetchLatestReleaseFromAndExtractZip(t *testing.T) {
 	}))
 	defer webSrv.Close()
 
-	fb, found, err := fetchLatestReleaseFrom(context.Background(), rateLimited.URL, webSrv.URL+"/AleHeinesen/YesPlayMusic/releases/latest", "3.2.0", "darwin", "arm64")
+	fb, found, err := fetchLatestReleaseFrom(context.Background(), rateLimited.URL, webSrv.URL+"/AleHeinesen/YesPlayMusic-Enhanced/releases/latest", "3.2.0", "darwin", "arm64")
 	if err != nil || !found {
 		t.Fatalf("302 fallback: found=%v err=%v", found, err)
 	}
-	wantDL := webSrv.URL + "/AleHeinesen/YesPlayMusic/releases/download/v3.2.5/YesPlayMusic-3.2.5-macos.zip"
+	wantDL := webSrv.URL + "/AleHeinesen/YesPlayMusic-Enhanced/releases/download/v3.2.5/YesPlayMusic-3.2.5-macos.zip"
 	if fb.Version != "3.2.5" || fb.AssetURL != wantDL {
 		t.Fatalf("302 fallback got %+v, want version=3.2.5 asset=%q", fb, wantDL)
 	}
