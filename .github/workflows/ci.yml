@@ -87,6 +87,36 @@ jobs:
       - name: go test -race
         run: go test -race -skip 'TestTurningAnOrderRoundMovesNothing/ru' ./...
 
+  scope:
+    name: Determine CI scope
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: .
+    outputs:
+      skip_macos_package: ${{ steps.check.outputs.skip_macos_package }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: check
+        run: |
+          skip=false
+          if [ "${{ github.event_name }}" = "push" ]; then
+            if [ -n "$(git tag --points-at HEAD 'v*')" ]; then
+              skip=true
+            elif git log -1 --pretty=%s | grep -qE '^chore\(release\):'; then
+              skip=true
+            else
+              changed=$(git diff --name-only HEAD^1 HEAD 2>/dev/null || true)
+              if [ -n "$changed" ] && [ -z "$(printf '%s\n' "$changed" | grep -vE '^(CHANGELOG\.md|README(\.[^/]+)?\.md|docs/|mygo/system\.go)$')" ]; then
+                skip=true
+              fi
+            fi
+          fi
+          echo "skip_macos_package=$skip" >> "$GITHUB_OUTPUT"
+          echo "skip_macos_package=$skip"
+
   # The release packages, unsigned and without the updater: what
   # release.yml builds, minus the keys.
   package:
@@ -96,8 +126,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: macos-arm64, arch: arm64, runner: macos-15 }
-          - { target: macos-x64, arch: x64, runner: macos-15-intel }
           - { target: windows-x64, arch: x64, runner: ubuntu-24.04 }
           - { target: windows-arm64, arch: arm64, runner: ubuntu-24.04 }
           - { target: linux-x64, arch: x64, runner: ubuntu-24.04 }
@@ -113,20 +141,48 @@ jobs:
           cache-dependency-path: mygo/go.sum
       - if: startsWith(matrix.target, 'windows-')
         run: sudo apt-get update && sudo apt-get install -y libarchive-tools
+      - run: scripts/package.sh ${{ matrix.target }} "$RUNNER_TEMP/dist"
+      - if: matrix.target == 'windows-x64'
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-x64-files
+          path: ${{ runner.temp }}/dist/YesPlayMusic-*-windows-x64/
+          retention-days: 1
+
+  # macOS packages are skipped on release bump / tagged commits (where
+  # release.yml already builds both architectures) to avoid contending for
+  # macOS runner concurrency.
+  package-macos:
+    name: Package (${{ matrix.target }})
+    needs: scope
+    if: needs.scope.outputs.skip_macos_package != 'true'
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: macos-arm64, arch: arm64, runner: macos-15 }
+          - { target: macos-x64, arch: x64, runner: macos-15-intel }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: mygo/go.mod
+          cache-dependency-path: mygo/go.sum
       - id: mpv-cache
         name: Cache macOS libmpv
-        if: startsWith(matrix.target, 'macos-')
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/mpv-cache
           key: macos-libmpv-v1-${{ matrix.arch }}-${{ hashFiles('mygo/packaging/macos/mpv/**') }}
-      - if: startsWith(matrix.target, 'macos-') && steps.mpv-cache.outputs.cache-hit != 'true'
+      - if: steps.mpv-cache.outputs.cache-hit != 'true'
         run: packaging/macos/mpv/ci-tools.sh
       - env:
-          MPV_CACHE_DIR: ${{ startsWith(matrix.target, 'macos-') && format('{0}/mpv-cache', runner.temp) || '' }}
+          MPV_CACHE_DIR: ${{ runner.temp }}/mpv-cache
         run: scripts/package.sh ${{ matrix.target }} "$RUNNER_TEMP/dist"
       - name: Verify the packaged libmpv at the app's actual load path
-        if: startsWith(matrix.target, 'macos-')
         run: |
           mkdir -p "$RUNNER_TEMP/mpv-smoke/Contents/MacOS"
           ln -s "$RUNNER_TEMP/dist/${{ matrix.target }}/YesPlayMusic.app/Contents/Frameworks" "$RUNNER_TEMP/mpv-smoke/Contents/Frameworks"
@@ -134,7 +190,7 @@ jobs:
           YPM_TEST_BUNDLED_MPV=1 "$RUNNER_TEMP/mpv-smoke/Contents/MacOS/player.test" -test.v -test.timeout=2m -test.run '^(TestBundledMPVStereo|TestEqualizerIsHeard|TestStreamsSendTheirHeaders)$'
       # Only engine changes need downloadable device-test builds.
       - name: Check for audio engine changes
-        if: startsWith(matrix.target, 'macos-') && github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request'
         id: audio
         run: |
           if ! git diff --quiet HEAD^1 HEAD -- packaging/macos/mpv/; then
@@ -149,12 +205,6 @@ jobs:
             ${{ runner.temp }}/dist/*-macos-libmpv-source.tar
           if-no-files-found: error
           retention-days: 7
-      - if: matrix.target == 'windows-x64'
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: windows-x64-files
-          path: ${{ runner.temp }}/dist/YesPlayMusic-*-windows-x64/
-          retention-days: 1
 
   installer:
     name: Package (Windows installer)
