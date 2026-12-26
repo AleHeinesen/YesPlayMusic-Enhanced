@@ -80,7 +80,7 @@ type SmartTransport struct {
 func NewSmartTransport(opts SmartTransportOptions) *SmartTransport {
 	proxyFunc := opts.ProxyFunc
 	if proxyFunc == nil {
-		proxyFunc = http.ProxyFromEnvironment
+		proxyFunc = DynamicSystemProxyFunc()
 	}
 	probeTimeout := opts.ProbeTimeout
 	if probeTimeout <= 0 {
