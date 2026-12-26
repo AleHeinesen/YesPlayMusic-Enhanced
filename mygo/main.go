@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"time"
 
@@ -74,8 +75,9 @@ func run() error {
 	}
 	mygo.App.SetName(l10n.AppName)
 	// One instance runs, as Flutter's: a second launch brings its window
-	// back instead.
-	if singleInstance && !mygo.App.RequestSingleInstanceLock() {
+	// back instead. When relaunched by the in-app updater (--relaunch), wait
+	// briefly for the exiting instance to release the lock.
+	if singleInstance && !acquireSingleInstanceLock(os.Args[1:], 10*time.Second, 100*time.Millisecond, mygo.App.RequestSingleInstanceLock) {
 		return nil
 	}
 	platform.CleanupOldBinary()
@@ -740,4 +742,24 @@ func migrateLegacyQuality(live *settings.Live, s *plugin.Source) string {
 		return legacy
 	}
 	return ""
+}
+
+// acquireSingleInstanceLock tries to take the single-instance lock once for
+// normal launches, or retries up to timeout when launched with --relaunch by
+// the in-app updater while the previous instance is still shutting down.
+func acquireSingleInstanceLock(args []string, timeout, interval time.Duration, tryLock func() bool) bool {
+	if tryLock() {
+		return true
+	}
+	if !slices.Contains(args, "--relaunch") {
+		return false
+	}
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		time.Sleep(interval)
+		if tryLock() {
+			return true
+		}
+	}
+	return false
 }

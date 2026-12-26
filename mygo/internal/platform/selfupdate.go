@@ -94,6 +94,39 @@ func DownloadAndInstallRelease(ctx context.Context, info ReleaseInfo, appVersion
 	return DownloadAndInstallReleaseWithProgress(ctx, info, appVersion, nil)
 }
 
+var startupExePath = captureStartupExe()
+
+func captureStartupExe() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		return resolved
+	}
+	return exe
+}
+
+func cleanExecutablePath(exe string) string {
+	exe = strings.TrimSuffix(exe, " (deleted)")
+	exe = strings.TrimSuffix(exe, ".old")
+	return exe
+}
+
+func currentExecutablePath() (string, error) {
+	if startupExePath != "" {
+		return cleanExecutablePath(startupExePath), nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	return cleanExecutablePath(exe), nil
+}
+
 // DownloadAndInstallReleaseWithProgress downloads a GitHub release package,
 // reporting live download progress and throughput to onProgress, then installs
 // it in place.
@@ -101,12 +134,9 @@ func DownloadAndInstallReleaseWithProgress(ctx context.Context, info ReleaseInfo
 	if info.AssetURL == "" {
 		return errors.New("no release package for this platform")
 	}
-	exe, err := os.Executable()
+	exe, err := currentExecutablePath()
 	if err != nil {
 		return err
-	}
-	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
-		exe = resolved
 	}
 
 	// On Windows, installs under Program Files are not writable without UAC.
@@ -594,24 +624,27 @@ func copyFileMode(src, dst string, perm fs.FileMode) error {
 	return cerr
 }
 
-// RelaunchApp spawns a fresh instance of the currently installed app so an
-// updated binary takes effect immediately.
+// macAppBundleDir returns the enclosing *.app directory if exe lives at
+// <bundle>.app/Contents/MacOS/<bin>, or "" otherwise.
+func macAppBundleDir(exe string) string {
+	macDir := filepath.Dir(exe)
+	contentsDir := filepath.Dir(macDir)
+	bundleDir := filepath.Dir(contentsDir)
+	if filepath.Base(macDir) == "MacOS" && filepath.Base(contentsDir) == "Contents" && strings.HasSuffix(bundleDir, ".app") {
+		return bundleDir
+	}
+	return ""
+}
+
+// RelaunchApp schedules a detached fresh instance of the currently installed
+// app to start once this process exits, avoiding single-instance lock races on
+// Windows, macOS, and Linux.
 func RelaunchApp() error {
-	exe, err := os.Executable()
+	exe, err := currentExecutablePath()
 	if err != nil {
 		return err
 	}
-	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
-		exe = resolved
-	}
-	if runtime.GOOS == "darwin" {
-		macDir := filepath.Dir(exe)
-		contentsDir := filepath.Dir(macDir)
-		bundleDir := filepath.Dir(contentsDir)
-		if filepath.Base(macDir) == "MacOS" && filepath.Base(contentsDir) == "Contents" && strings.HasSuffix(bundleDir, ".app") {
-			cmd := exec.Command("/bin/sh", "-c", `sleep 0.4; open -n "$1"`, "ypm-relaunch", bundleDir)
-			return cmd.Start()
-		}
-	}
-	return exec.Command(exe).Start()
+	pid := os.Getpid()
+	log.Printf("updater: scheduling relaunch exe=%s after pid=%d exits", exe, pid)
+	return relaunchAfterExit(exe, pid)
 }
