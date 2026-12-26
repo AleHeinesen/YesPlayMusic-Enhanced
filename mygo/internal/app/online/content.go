@@ -65,6 +65,10 @@ type Content struct {
 	coverMu       sync.RWMutex
 	coverMem      map[string]CoverMeta
 	coverInFlight map[string]bool
+
+	// OnPlaylistChange is notified on playlist creation / track addition for
+	// lightweight local backup history.
+	OnPlaylistChange func(action, source, playlistID, playlistName, summary string, tracks []*model.Track)
 }
 
 // SetLanguage tells the language sources answer in from now on: what they
@@ -1379,7 +1383,34 @@ func (c *Content) AddTrackToSourcePlaylist(targetSource, playlist string, t *mod
 				err = s.AddExternalToPlaylist(playlist, []*model.Track{t})
 			}
 		}
-		c.Post(func() { done(err) })
+		c.Post(func() {
+			if err == nil && c.OnPlaylistChange != nil && t != nil {
+				c.OnPlaylistChange("add", targetSource, playlist, "", t.Title, []*model.Track{t})
+			}
+			done(err)
+		})
+	}()
+}
+
+// CreatePlaylist makes an empty playlist in source, and tells done on the main
+// thread.
+func (c *Content) CreatePlaylist(source, name string, done func(*model.Playlist, error)) {
+	go func() {
+		var pl *model.Playlist
+		err := error(&model.SourceMissing{ID: source})
+		if s := c.Plugin(source); s != nil {
+			pl, err = s.CreatePlaylist(name)
+		}
+		c.Post(func() {
+			if err == nil && c.OnPlaylistChange != nil {
+				pid := ""
+				if pl != nil {
+					pid = pl.ID
+				}
+				c.OnPlaylistChange("create", source, pid, name, "created playlist", nil)
+			}
+			done(pl, err)
+		})
 	}()
 }
 
@@ -1387,14 +1418,23 @@ func (c *Content) AddTrackToSourcePlaylist(targetSource, playlist string, t *mod
 // done how it went on the main thread.
 func (c *Content) CreatePlaylistWith(t *model.Track, name string, done func(error)) {
 	go func() {
+		var pl *model.Playlist
 		err := error(&model.SourceMissing{ID: t.Source})
 		if s := c.Plugin(t.Source); s != nil {
-			var pl *model.Playlist
 			if pl, err = s.CreatePlaylist(name); err == nil && pl != nil && s.Can(plugin.OpAddToPlaylist) {
 				err = s.AddToPlaylist(pl.ID, []string{t.ID})
 			}
 		}
-		c.Post(func() { done(err) })
+		c.Post(func() {
+			if err == nil && c.OnPlaylistChange != nil {
+				pid := ""
+				if pl != nil {
+					pid = pl.ID
+				}
+				c.OnPlaylistChange("create", t.Source, pid, name, "created with "+t.Title, []*model.Track{t})
+			}
+			done(err)
+		})
 	}()
 }
 

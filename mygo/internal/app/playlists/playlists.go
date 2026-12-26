@@ -34,12 +34,38 @@ const defaultDetailFresh = 10 * time.Minute
 type Op string
 
 const (
-	OpRename Op = "renamePlaylist"
-	OpDelete Op = "deletePlaylist"
-	OpRemove Op = "removeFromPlaylist"
-	OpMove   Op = "movePlaylistTrack"
-	OpSave   Op = "savePlaylist"
+	OpRename      Op = "renamePlaylist"
+	OpUpdate      Op = "updatePlaylist"
+	OpUpdateCover Op = "updatePlaylistCover"
+	OpDelete      Op = "deletePlaylist"
+	OpRemove      Op = "removeFromPlaylist"
+	OpMove        Op = "movePlaylistTrack"
+	OpSave        Op = "savePlaylist"
 )
+
+// Updater is an optional extension of Source for editing playlist metadata
+// (name, description, tags) in one call.
+type Updater interface {
+	Update(ctx context.Context, id, name, description string, tags []string) error
+}
+
+// CoverUpdater is an optional extension of Source for updating a playlist's
+// cover image. It returns the new cover URL (or empty string if unchanged /
+// should be refetched).
+type CoverUpdater interface {
+	UpdateCover(ctx context.Context, id string, data []byte, mimeType, fileName string) (string, error)
+}
+
+// ChangeEvent describes a playlist mutation, used for lightweight local backup
+// history.
+type ChangeEvent struct {
+	Action       string // "rename", "update", "updateCover", "delete", "remove", "move"
+	Source       string
+	PlaylistID   string
+	PlaylistName string
+	Summary      string
+	Tracks       []*model.Track
+}
 
 // Source keeps playlists. Its methods run off the main thread.
 type Source interface {
@@ -82,6 +108,8 @@ type Playlists struct {
 	saving map[key]bool
 	// SavedChanged is told which playlist the user saved or took out.
 	SavedChanged func(source, id string)
+	// OnChange is told whenever a playlist is modified (for lightweight backup).
+	OnChange func(ChangeEvent)
 	// Cache, if set, persists playlist lists and details on disk.
 	Cache Cache
 	// DetailFresh is how long an in-memory detail stays fresh before a
@@ -296,6 +324,7 @@ func (p *Playlists) Load() {
 }
 
 func (p *Playlists) applyList(source string, list []model.Playlist) {
+	list = p.inheritCovers(source, list)
 	if !reflect.DeepEqual(list, p.list.Peek()) {
 		p.list.Set(list)
 	}
@@ -308,6 +337,85 @@ func (p *Playlists) applyList(source string, list []model.Playlist) {
 			}
 		}
 	})
+}
+
+func fillMissingCover(d *model.PlaylistDetail) {
+	if d == nil || strings.TrimSpace(d.Cover) != "" {
+		return
+	}
+	for _, r := range d.Rows {
+		if r.Track != nil && strings.TrimSpace(r.Track.Cover) != "" {
+			d.Cover = strings.TrimSpace(r.Track.Cover)
+			return
+		}
+	}
+}
+
+func (p *Playlists) inheritCovers(source string, list []model.Playlist) []model.Playlist {
+	var out []model.Playlist
+	for i, pl := range list {
+		if strings.TrimSpace(pl.Cover) != "" {
+			continue
+		}
+		var cover string
+		k := key{source, pl.ID}
+		if d, ok := p.details[k]; ok && d.value.Peek() != nil {
+			v := *d.value.Peek()
+			fillMissingCover(&v)
+			cover = v.Cover
+		}
+		if cover == "" && p.Cache != nil {
+			if cached, _, ok := p.Cache.ReadDetail(source, pl.ID); ok && cached != nil {
+				v := *cached
+				fillMissingCover(&v)
+				cover = v.Cover
+			}
+		}
+		if cover == "" {
+			continue
+		}
+		if out == nil {
+			out = slices.Clone(list)
+		}
+		out[i].Cover = cover
+	}
+	if out != nil {
+		return out
+	}
+	return list
+}
+
+func (p *Playlists) propagateCover(k key, cover string) {
+	cover = strings.TrimSpace(cover)
+	if cover == "" {
+		return
+	}
+	if k.source == p.shown {
+		list := p.list.Peek()
+		for i := range list {
+			if list[i].ID == k.id && strings.TrimSpace(list[i].Cover) == "" {
+				next := slices.Clone(list)
+				next[i].Cover = cover
+				p.list.Set(next)
+				if p.Cache != nil {
+					p.Cache.WriteList(k.source, next)
+				}
+				return
+			}
+		}
+	} else if list := p.others[k.source]; len(list) > 0 {
+		for i := range list {
+			if list[i].ID == k.id && strings.TrimSpace(list[i].Cover) == "" {
+				next := slices.Clone(list)
+				next[i].Cover = cover
+				p.others[k.source] = next
+				if p.Cache != nil {
+					p.Cache.WriteList(k.source, next)
+				}
+				return
+			}
+		}
+	}
 }
 
 // keep is the playlists saved from now on: saved with a change.
@@ -329,12 +437,15 @@ func (p *Playlists) Detail(source, id string) *Detail {
 		p.details[k] = d
 		if p.Cache != nil {
 			if cached, fresh, hit := p.Cache.ReadDetail(k.source, k.id); hit && cached != nil {
-				d.value.Set(cached)
+				v := *cached
+				fillMissingCover(&v)
+				d.value.Set(&v)
+				p.propagateCover(k, v.Cover)
 				if fresh {
 					d.at = time.Now()
 				}
 				if !p.saving[k] {
-					p.mark(k, cached.Saved)
+					p.mark(k, v.Saved)
 				}
 				if !fresh {
 					p.read(k, d, nil)
@@ -381,6 +492,7 @@ func (p *Playlists) read(k key, d *Detail, done func(*model.PlaylistDetail, erro
 				return
 			}
 			if err == nil {
+				fillMissingCover(&v)
 				d.at = time.Now()
 				if p.Cache != nil {
 					p.Cache.WriteDetail(k.source, k.id, &v)
@@ -391,6 +503,7 @@ func (p *Playlists) read(k key, d *Detail, done func(*model.PlaylistDetail, erro
 						d.value.Set(&v)
 					}
 				}
+				p.propagateCover(k, v.Cover)
 				if !p.saving[k] {
 					p.mark(k, v.Saved)
 				}
@@ -414,17 +527,20 @@ func (p *Playlists) Fetch(source, id string, done func(*model.PlaylistDetail, er
 		p.details[k] = d
 		if p.Cache != nil {
 			if cached, fresh, hit := p.Cache.ReadDetail(k.source, k.id); hit && cached != nil {
-				d.value.Set(cached)
+				v := *cached
+				fillMissingCover(&v)
+				d.value.Set(&v)
+				p.propagateCover(k, v.Cover)
 				if fresh {
 					d.at = time.Now()
 				}
 				if !p.saving[k] {
-					p.mark(k, cached.Saved)
+					p.mark(k, v.Saved)
 				}
 				if !fresh {
 					p.read(k, d, nil)
 				}
-				done(cached, nil)
+				done(&v, nil)
 				return
 			}
 		}
@@ -502,6 +618,31 @@ func (p *Playlists) ToggleSave(pl model.Playlist, done func(on bool, err error))
 	})
 }
 
+func (p *Playlists) playlistName(k key) string {
+	if at, ok := p.details[k]; ok && at.value.Peek() != nil && at.value.Peek().Name != "" {
+		return at.value.Peek().Name
+	}
+	if k.source == p.shown {
+		for _, pl := range p.list.Peek() {
+			if pl.ID == k.id {
+				return pl.Name
+			}
+		}
+	}
+	for _, pl := range p.others[k.source] {
+		if pl.ID == k.id {
+			return pl.Name
+		}
+	}
+	return k.id
+}
+
+func (p *Playlists) notifyChange(ev ChangeEvent) {
+	if p.OnChange != nil {
+		p.OnChange(ev)
+	}
+}
+
 // Rename renames a playlist, and tells done whether it did.
 func (p *Playlists) Rename(source, id, name string, done func(error)) {
 	name = strings.TrimSpace(name)
@@ -509,13 +650,113 @@ func (p *Playlists) Rename(source, id, name string, done func(error)) {
 		return
 	}
 	k, src := p.key(source, id), p.at(source)
+	oldName := p.playlistName(k)
 	p.run(func(ctx context.Context) func() {
 		err := src.Rename(ctx, id, name)
 		return func() {
 			if err == nil {
 				p.edit(k, func(pl *model.Playlist) { pl.Name = name }, nil)
+				p.notifyChange(ChangeEvent{
+					Action:       "rename",
+					Source:       k.source,
+					PlaylistID:   k.id,
+					PlaylistName: name,
+					Summary:      oldName + " -> " + name,
+				})
 			}
 			done(err)
+		}
+	})
+}
+
+// Update changes a playlist's name, description and tags.
+func (p *Playlists) Update(source, id, name, description string, tags []string, done func(error)) {
+	name = strings.TrimSpace(name)
+	description = strings.TrimSpace(description)
+	if !p.Can(source, OpUpdate) || name == "" {
+		return
+	}
+	k, src := p.key(source, id), p.at(source)
+	updater, ok := src.(Updater)
+	if !ok {
+		return
+	}
+	cleanTags := make([]string, 0, len(tags))
+	for _, tag := range tags {
+		tag = strings.TrimSpace(tag)
+		if tag != "" && !slices.Contains(cleanTags, tag) {
+			cleanTags = append(cleanTags, tag)
+		}
+	}
+	oldName := p.playlistName(k)
+	p.run(func(ctx context.Context) func() {
+		err := updater.Update(ctx, id, name, description, cleanTags)
+		return func() {
+			if err == nil {
+				p.edit(k, func(pl *model.Playlist) {
+					pl.Name = name
+					pl.Description = description
+					if len(cleanTags) == 0 {
+						pl.Tags = nil
+					} else {
+						prev := map[string]int{}
+						for _, t := range pl.Tags {
+							prev[t.Name] = t.Count
+						}
+						nextTags := make([]model.Tag, len(cleanTags))
+						for i, t := range cleanTags {
+							nextTags[i] = model.Tag{Name: t, Count: prev[t]}
+						}
+						pl.Tags = nextTags
+					}
+				}, nil)
+				summary := "updated metadata"
+				if oldName != "" && oldName != name {
+					summary = oldName + " -> " + name
+				}
+				p.notifyChange(ChangeEvent{
+					Action:       "update",
+					Source:       k.source,
+					PlaylistID:   k.id,
+					PlaylistName: name,
+					Summary:      summary,
+				})
+			}
+			done(err)
+		}
+	})
+}
+
+// UpdateCover uploads a new cover image for a playlist.
+func (p *Playlists) UpdateCover(source, id string, data []byte, mimeType, fileName string, done func(cover string, err error)) {
+	if !p.Can(source, OpUpdateCover) || len(data) == 0 {
+		return
+	}
+	k, src := p.key(source, id), p.at(source)
+	updater, ok := src.(CoverUpdater)
+	if !ok {
+		return
+	}
+	name := p.playlistName(k)
+	p.run(func(ctx context.Context) func() {
+		cover, err := updater.UpdateCover(ctx, id, data, mimeType, fileName)
+		return func() {
+			if err == nil {
+				cover = strings.TrimSpace(cover)
+				if cover != "" {
+					p.edit(k, func(pl *model.Playlist) { pl.Cover = cover }, nil)
+				} else {
+					p.Changed(k.source, k.id)
+				}
+				p.notifyChange(ChangeEvent{
+					Action:       "updateCover",
+					Source:       k.source,
+					PlaylistID:   k.id,
+					PlaylistName: name,
+					Summary:      fileName,
+				})
+			}
+			done(cover, err)
 		}
 	})
 }
@@ -526,10 +767,51 @@ func (p *Playlists) Delete(source, id string, done func(error)) {
 		return
 	}
 	k, src := p.key(source, id), p.at(source)
+	name := p.playlistName(k)
+	var cachedTracks []*model.Track
+	if at, ok := p.details[k]; ok && at.value.Peek() != nil {
+		for _, r := range at.value.Peek().Rows {
+			if r.Track != nil {
+				cachedTracks = append(cachedTracks, r.Track)
+			}
+		}
+	} else if p.Cache != nil {
+		if cached, _, hit := p.Cache.ReadDetail(k.source, k.id); hit && cached != nil {
+			if cached.Name != "" {
+				name = cached.Name
+			}
+			for _, r := range cached.Rows {
+				if r.Track != nil {
+					cachedTracks = append(cachedTracks, r.Track)
+				}
+			}
+		}
+	}
 	p.run(func(ctx context.Context) func() {
+		tracks := cachedTracks
+		if len(tracks) == 0 && p.OnChange != nil {
+			if detail, err := src.Playlist(ctx, id); err == nil {
+				if detail.Name != "" {
+					name = detail.Name
+				}
+				for _, r := range detail.Rows {
+					if r.Track != nil {
+						tracks = append(tracks, r.Track)
+					}
+				}
+			}
+		}
 		err := src.Delete(ctx, id)
 		return func() {
 			if err == nil {
+				p.notifyChange(ChangeEvent{
+					Action:       "delete",
+					Source:       k.source,
+					PlaylistID:   k.id,
+					PlaylistName: name,
+					Summary:      "deleted playlist",
+					Tracks:       tracks,
+				})
 				if k.source == p.of.Chosen() {
 					list := slices.DeleteFunc(slices.Clone(p.list.Peek()), func(pl model.Playlist) bool { return pl.ID == id })
 					p.list.Set(list)
@@ -555,12 +837,21 @@ func (p *Playlists) Remove(source, id string, t *model.Track, done func(error)) 
 		return
 	}
 	k, src := p.key(source, id), p.at(source)
+	name := p.playlistName(k)
 	p.run(func(ctx context.Context) func() {
 		err := src.Remove(ctx, id, []string{t.ID})
 		return func() {
 			if err == nil {
 				p.edit(k, nil, func(rows []model.PlaylistRow) []model.PlaylistRow {
 					return slices.DeleteFunc(rows, func(r model.PlaylistRow) bool { return r.Track.Key() == t.Key() })
+				})
+				p.notifyChange(ChangeEvent{
+					Action:       "remove",
+					Source:       k.source,
+					PlaylistID:   k.id,
+					PlaylistName: name,
+					Summary:      t.Title,
+					Tracks:       []*model.Track{t},
 				})
 			}
 			done(err)

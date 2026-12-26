@@ -158,9 +158,19 @@ func (l *Library) header() {
 					},
 						l.shelfSort.Get, l.shelfSort.Set)
 				case navigation.Playlists:
-					widget.TextTabs(func() []widget.TextTab {
-						return []widget.TextTab{{Label: l10n.ActionAll()}, {Label: l10n.LibraryCreatedByMe()}, {Label: l10n.LibraryCollected()}}
-					}, l.playlistTab.Get, l.playlistTab.Set)
+					ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+						ui.Show(func() bool {
+							src := l.mineOf()
+							return remoteSource(src) && l.Content != nil && l.Content.SourceCan(src, "createPlaylist")
+						}, func() {
+							widget.IconButton("plus", l10n.MenuCreatePlaylist(), 34, func() {
+								l.newList.askEmpty(ui.Untrack(l.mineOf))
+							})
+						})
+						widget.TextTabs(func() []widget.TextTab {
+							return []widget.TextTab{{Label: l10n.ActionAll()}, {Label: l10n.LibraryCreatedByMe()}, {Label: l10n.LibraryCollected()}}
+						}, l.playlistTab.Get, l.playlistTab.Set)
+					})
 				}
 			})
 		})

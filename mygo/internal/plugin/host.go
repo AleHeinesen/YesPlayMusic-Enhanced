@@ -767,7 +767,21 @@ func (r *Runtime) spawn(a args) (any, error) {
 			list = append(list, str(x))
 		}
 	}
-	pr, err := startProcess(p, list)
+	var extraEnv []string
+	if r.opts.DataDir != "" {
+		tmpDir := filepath.Join(r.opts.DataDir, ".tmp")
+		_ = os.MkdirAll(tmpDir, 0o700)
+		extraEnv = append(extraEnv,
+			"YPM_PLUGIN_DATA_DIR="+r.opts.DataDir,
+			"TMPDIR="+tmpDir,
+			"TEMP="+tmpDir,
+			"TMP="+tmpDir,
+		)
+		if parent := filepath.Dir(r.opts.DataDir); strings.EqualFold(filepath.Base(parent), "plugin-data") {
+			extraEnv = append(extraEnv, "YPM_DATA_DIR="+filepath.Dir(parent))
+		}
+	}
+	pr, err := startProcess(p, list, extraEnv...)
 	if err != nil {
 		return nil, hostErrorf("%s: %v", p, err)
 	}

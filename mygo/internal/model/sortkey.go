@@ -132,3 +132,50 @@ func SortByText[T any](items []T, key func(T) string, descending bool) {
 		items[i] = all[i].item
 	}
 }
+
+// MatchesQuery reports whether text matches query, either by case-insensitive
+// substring or (for ASCII queries of at least 2 letters/digits against Chinese
+// text) by full Pinyin or Pinyin initials (e.g. "zjl" or "qingtian").
+func MatchesQuery(text, query string) bool {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return true
+	}
+	low := strings.ToLower(text)
+	if strings.Contains(low, q) {
+		return true
+	}
+	compactQ := compactASCIIQuery(q)
+	if len(compactQ) < 2 || !slices.ContainsFunc([]rune(text), isHan) {
+		return false
+	}
+	sk := SortKey(text)
+	if sk == "" {
+		return false
+	}
+	// Full pinyin without spaces (e.g. "zhoujielun", "qingtian").
+	compactSK := strings.ReplaceAll(sk, " ", "")
+	if strings.Contains(compactSK, compactQ) {
+		return true
+	}
+	// Pinyin initials (first byte of each whitespace-separated syllable, e.g. "zjl", "qt").
+	var initials strings.Builder
+	for _, field := range strings.Fields(sk) {
+		if field != "" {
+			initials.WriteByte(field[0])
+		}
+	}
+	return strings.Contains(initials.String(), compactQ)
+}
+
+func compactASCIIQuery(q string) string {
+	var b strings.Builder
+	for _, r := range q {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else if !unicode.IsSpace(r) {
+			return ""
+		}
+	}
+	return b.String()
+}

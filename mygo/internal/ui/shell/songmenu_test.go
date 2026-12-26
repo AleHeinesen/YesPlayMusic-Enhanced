@@ -33,7 +33,7 @@ func TestSongsOutsideThePagesHaveTheirMenu(t *testing.T) {
 	w.playback.Enqueue(song("3", "第三首"))
 	w.step(time.Second)
 
-	want := []string{"播放", "下一首播放", "加入播放队列", "喜欢", "查看专辑", "查看艺人", "播放相似歌曲"}
+	want := []string{"播放", "下一首播放", "加入播放队列", "喜欢", "查看专辑", "查看艺人", "播放相似歌曲", "分享"}
 	check := func(what string, at ui.Point) {
 		t.Helper()
 		w.RightClickAt(at)

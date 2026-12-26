@@ -31,7 +31,7 @@ const (
 	coverProbeTimeout   = 4 * time.Second
 	coverProbeMaxBytes  = 64 << 10
 	coverMissTTL        = 6 * time.Hour
-	coverMaxConcurrency = 4
+	coverMaxConcurrency = 8
 )
 
 // CoverMeta is the persistently cached cross-platform cover resolution result
@@ -110,17 +110,78 @@ func (c *Content) CoverOf(t *model.Track) string {
 			return ""
 		}
 	}
+	// Synchronous fast-path: hydrate from persistent disk cache immediately so
+	// previously resolved covers appear on frame 1 with zero flash/delay.
+	if c.Data != nil {
+		if raw, _, ok := c.Data.Peek(c.coverCacheKey(key), PolicyCover); ok {
+			var disk CoverMeta
+			if json.Unmarshal(raw, &disk) == nil {
+				c.storeCoverMem(key, disk)
+				if disk.Cover != "" {
+					applyCoverToTrack(t, disk)
+					return disk.Cover
+				}
+				if disk.MissedAt > 0 && time.Since(time.Unix(disk.MissedAt, 0)) < coverMissTTL {
+					return ""
+				}
+			}
+		}
+	}
 	c.requestCoverAsync(t, key)
 	return ""
+}
+
+// PrefetchMissingCovers synchronously hydrates disk-cached covers for all
+// coverless tracks in a list (e.g. when opening a playlist) and eagerly kicks
+// off background cross-platform cover resolution for the first batch of
+// remaining coverless tracks so covers are ready even before scrolling.
+func (c *Content) PrefetchMissingCovers(tracks []*model.Track) {
+	if c == nil || (c.Sources == nil && c.Data == nil) {
+		return
+	}
+	const eagerLimit = 24
+	queued := 0
+	for _, t := range tracks {
+		if t == nil || t.Cover != "" || !t.FromPlugin() || strings.TrimSpace(t.Title) == "" {
+			continue
+		}
+		key := t.Key()
+		c.coverMu.RLock()
+		meta, cached := c.coverMem[key]
+		c.coverMu.RUnlock()
+		if cached {
+			if meta.Cover != "" {
+				applyCoverToTrack(t, meta)
+			}
+			continue
+		}
+		if c.Data != nil {
+			if raw, _, ok := c.Data.Peek(c.coverCacheKey(key), PolicyCover); ok {
+				var disk CoverMeta
+				if json.Unmarshal(raw, &disk) == nil {
+					c.storeCoverMem(key, disk)
+					if disk.Cover != "" {
+						applyCoverToTrack(t, disk)
+						continue
+					}
+					if disk.MissedAt > 0 && time.Since(time.Unix(disk.MissedAt, 0)) < coverMissTTL {
+						continue
+					}
+				}
+			}
+		}
+		if queued < eagerLimit {
+			c.requestCoverAsync(t, key)
+			queued++
+		}
+	}
 }
 
 func applyCoverToTrack(t *model.Track, meta CoverMeta) {
 	if t == nil || meta.Cover == "" {
 		return
 	}
-	if t.Cover == "" {
-		t.Cover = meta.Cover
-	}
+	t.Cover = meta.Cover
 	if t.Album.Name == "" && meta.Album != "" {
 		t.Album.Name = meta.Album
 	}
@@ -171,11 +232,46 @@ func (c *Content) requestCoverAsync(t *model.Track, trackKey string) {
 		}
 
 		// 2. Acquire a worker slot and resolve across all other enabled plugins.
+		// If resolution takes longer than 250ms (e.g. a slow secondary platform
+		// or slow image-header probe), show the first exact-match cover right
+		// away and seamlessly upgrade if a higher-resolution cover wins.
 		sem := c.coverWorkers()
 		sem <- struct{}{}
 		defer func() { <-sem }()
 
-		meta, found := c.ResolveBestCover(&snapshot)
+		var earlyMu sync.Mutex
+		var earlyCover string
+		var earlyTimer *time.Timer
+		doneResolving := false
+		meta, found := c.resolveBestCover(&snapshot, func(first CoverMeta) {
+			if first.Cover == "" {
+				return
+			}
+			earlyMu.Lock()
+			if doneResolving || earlyTimer != nil {
+				earlyMu.Unlock()
+				return
+			}
+			earlyTimer = time.AfterFunc(250*time.Millisecond, func() {
+				earlyMu.Lock()
+				if doneResolving {
+					earlyMu.Unlock()
+					return
+				}
+				earlyCover = first.Cover
+				earlyMu.Unlock()
+				c.finishCover(t, trackKey, first)
+			})
+			earlyMu.Unlock()
+		})
+		earlyMu.Lock()
+		doneResolving = true
+		if earlyTimer != nil {
+			earlyTimer.Stop()
+		}
+		shown := earlyCover
+		earlyMu.Unlock()
+
 		if !found {
 			meta = CoverMeta{MissedAt: time.Now().Unix()}
 		}
@@ -183,7 +279,11 @@ func (c *Content) requestCoverAsync(t *model.Track, trackKey string) {
 			c.Data.Put(cacheKey, PolicyCover, meta)
 		}
 		if meta.Cover != "" {
-			c.finishCover(t, trackKey, meta)
+			if meta.Cover != shown {
+				c.finishCover(t, trackKey, meta)
+			} else {
+				c.storeCoverMem(trackKey, meta)
+			}
 		} else {
 			c.storeCoverMem(trackKey, meta)
 		}
@@ -216,6 +316,10 @@ func (c *Content) finishCover(t *model.Track, trackKey string, meta CoverMeta) {
 // probes each matched platform's high-resolution cover when multiple platforms
 // have cover art, and returns the highest-quality cover. Off the main thread.
 func (c *Content) ResolveBestCover(t *model.Track) (CoverMeta, bool) {
+	return c.resolveBestCover(t, nil)
+}
+
+func (c *Content) resolveBestCover(t *model.Track, onFirst func(CoverMeta)) (CoverMeta, bool) {
 	if c == nil || t == nil || !t.FromPlugin() || strings.TrimSpace(t.Title) == "" || c.Sources == nil {
 		return CoverMeta{}, false
 	}
@@ -254,6 +358,14 @@ func (c *Content) ResolveBestCover(t *model.Track) (CoverMeta, bool) {
 						Album:       m.Album,
 						AlbumID:     m.AlbumID,
 						Approximate: m.Approximate,
+					}
+					if onFirst != nil && !m.Approximate {
+						onFirst(CoverMeta{
+							Cover:   cover,
+							Album:   m.Album,
+							AlbumID: m.AlbumID,
+							Source:  src.ID(),
+						})
 					}
 					return
 				}

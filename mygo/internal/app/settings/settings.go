@@ -69,6 +69,43 @@ func (s *Settings) SetCacheLimit(n int64) {
 	s.change(func(p *platform.Prefs) { p.CacheLimitBytes = &n })
 }
 
+// BackupIntervalHours is how many hours between periodic full playlist backups
+// (0 disables periodic backups).
+func (s *Settings) BackupIntervalHours() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if n := s.prefs.BackupIntervalHours; n != nil && *n >= 0 {
+		return *n
+	}
+	return platform.DefaultBackupIntervalHours
+}
+
+// SetBackupIntervalHours persists the periodic playlist backup interval.
+func (s *Settings) SetBackupIntervalHours(hours int) {
+	if hours < 0 {
+		hours = 0
+	}
+	s.change(func(p *platform.Prefs) { p.BackupIntervalHours = &hours })
+}
+
+// BackupMaxBytes is the combined byte size cap across all playlist backup files.
+func (s *Settings) BackupMaxBytes() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if n := s.prefs.BackupMaxBytes; n != nil && *n > 0 {
+		return *n
+	}
+	return platform.DefaultBackupMaxBytes
+}
+
+// SetBackupMaxBytes persists the combined byte size cap for playlist backups.
+func (s *Settings) SetBackupMaxBytes(maxBytes int64) {
+	if maxBytes <= 0 {
+		maxBytes = platform.DefaultBackupMaxBytes
+	}
+	s.change(func(p *platform.Prefs) { p.BackupMaxBytes = &maxBytes })
+}
+
 // Source is the music source chosen.
 func (s *Settings) Source() string {
 	s.mu.Lock()

@@ -41,6 +41,7 @@ import (
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/agent"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/assets"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/l10n"
+	"github.com/qier222/YesPlayMusic/mygo/internal/ui/pages"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/shell"
 )
 
@@ -300,6 +301,82 @@ func run() error {
 	lists = playlists.NewOf(playlists.FromPlugins(extensions.Chosen, extensions.Plugin), post)
 	lists.Cache = content.PlaylistCache()
 	lists.SavedChanged = content.PlaylistChanged
+	backupMgr := platform.NewBackupManager(filepath.Join(dirs.Data, "backups"))
+	lists.OnChange = func(ev playlists.ChangeEvent) {
+		go func() {
+			if _, err := backupMgr.RecordChange(ev.Action, ev.Source, ev.PlaylistID, ev.PlaylistName, ev.Summary, ev.Tracks, prefs.BackupMaxBytes()); err != nil {
+				log.Printf("backup change: %v", err)
+			}
+		}()
+	}
+	content.OnPlaylistChange = func(action, src, pid, pname, summary string, tracks []*models.Track) {
+		go func() {
+			if _, err := backupMgr.RecordChange(action, src, pid, pname, summary, tracks, prefs.BackupMaxBytes()); err != nil {
+				log.Printf("backup change: %v", err)
+			}
+		}()
+	}
+	runSnapshot := func() error {
+		var snaps []platform.BackupPlaylist
+		for _, src := range extensions.Running() {
+			if !src.Can(plugin.OpPlaylists) || !src.Can(plugin.OpPlaylist) {
+				continue
+			}
+			pls, err := src.Playlists()
+			if err != nil {
+				continue
+			}
+			for _, pl := range pls {
+				if pl == nil || !pl.Mine {
+					continue
+				}
+				var tracks []*models.Track
+				if detail, derr := src.Playlist(pl.ID); derr == nil && detail != nil {
+					for _, r := range detail.Rows {
+						if r.Track != nil {
+							tracks = append(tracks, r.Track)
+						}
+					}
+				}
+				snaps = append(snaps, platform.BackupPlaylist{
+					Source: src.ID(),
+					ID:     pl.ID,
+					Name:   pl.Name,
+					Tracks: tracks,
+				})
+			}
+		}
+		if len(snaps) == 0 {
+			return nil
+		}
+		_, err := backupMgr.WriteSnapshot(snaps, prefs.BackupMaxBytes())
+		return err
+	}
+	go func() {
+		select {
+		case <-time.After(12 * time.Second):
+		case <-stopUpdates:
+			return
+		}
+		checkPeriodic := func() {
+			if backupMgr.ShouldRunPeriodic(prefs.BackupIntervalHours(), time.Now()) {
+				if err := runSnapshot(); err != nil {
+					log.Printf("backup snapshot: %v", err)
+				}
+			}
+		}
+		checkPeriodic()
+		tick := time.NewTicker(30 * time.Minute)
+		defer tick.Stop()
+		for {
+			select {
+			case <-tick.C:
+				checkPeriodic()
+			case <-stopUpdates:
+				return
+			}
+		}
+	}()
 	folders := chosen.MusicFolders
 	if folders == nil {
 		folders = files.DefaultFolders(dirs.Home)
@@ -388,6 +465,49 @@ func run() error {
 			lists.ClearCache()
 			content.Forgot()
 		}, prefs, dirs.Cache),
+		DataRoot: func() pages.DataRoot {
+			activeRoot := dirs.Data
+			activeCustom := dirs.Custom
+			return pages.DataRoot{
+				Path:   func() string { return activeRoot },
+				Custom: func() bool { return activeCustom },
+				Move: func(dir string, done func(string, error)) {
+					from := activeRoot
+					go func() {
+						prefs.Flush()
+						next, err := platform.SetCustomDataRoot(from, dir)
+						post(func() {
+							if err == nil {
+								activeRoot = next
+								activeCustom = dir != "" && filepath.Clean(next) != filepath.Clean(dirs.Default)
+							}
+							done(next, err)
+						})
+					}()
+				},
+			}
+		}(),
+		Backups: pages.Backups{
+			Status: func(done func(string, int64, int, time.Time)) {
+				go func() {
+					st := backupMgr.Status()
+					post(func() { done(st.Dir, st.TotalBytes, st.FileCount, st.LastPeriodic) })
+				}()
+			},
+			IntervalHours:    prefs.BackupIntervalHours,
+			SetIntervalHours: prefs.SetBackupIntervalHours,
+			MaxBytes:         prefs.BackupMaxBytes,
+			SetMaxBytes: func(n int64) {
+				prefs.SetBackupMaxBytes(n)
+				go backupMgr.EnforceSizeCap(n)
+			},
+			BackupNow: func(done func(error)) {
+				go func() {
+					err := runSnapshot()
+					post(func() { done(err) })
+				}()
+			},
+		},
 	}
 	shellApp.ShowMainWindow = func() { showWindow(window) }
 	shellApp.Island = newIsland(platform.IslandOptions{

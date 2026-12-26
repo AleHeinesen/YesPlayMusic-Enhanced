@@ -82,3 +82,25 @@ func TestSortInitial(t *testing.T) {
 		}
 	}
 }
+
+func TestMatchesQuery(t *testing.T) {
+	cases := []struct {
+		text, query string
+		want        bool
+	}{
+		{"晴天", "", true},
+		{"晴天", "晴", true},
+		{"晴天", "qt", true},
+		{"晴天", "qingtian", true},
+		{"周杰伦", "zjl", true},
+		{"周杰伦", "zhoujielun", true},
+		{"安静", "a", false}, // single ASCII letter does not trigger pinyin
+		{"Apple", "a", true},
+		{"晴天", "yx", false},
+	}
+	for _, c := range cases {
+		if got := MatchesQuery(c.text, c.query); got != c.want {
+			t.Errorf("MatchesQuery(%q, %q) = %v, want %v", c.text, c.query, got, c.want)
+		}
+	}
+}

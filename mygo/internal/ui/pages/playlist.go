@@ -19,12 +19,14 @@ import (
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/widget"
 )
 
-// The orders of a playlist's songs: as the source keeps them, by title, by
-// album.
+// The orders of a playlist's songs: as the source keeps them, by title,
+// artist, album, or added time.
 const (
 	playlistOwnOrder = iota
 	playlistByTitle
+	playlistByArtist
 	playlistByAlbum
+	playlistByAdded
 )
 
 const (
@@ -53,20 +55,53 @@ func playlistEntries(rows []model.PlaylistRow) []playlistEntry {
 
 // orderPlaylist is the songs that match query, in an order.
 func orderPlaylist(entries []playlistEntry, query string, order int, descending bool) []playlistEntry {
-	q := strings.ToLower(strings.TrimSpace(query))
+	q := strings.TrimSpace(query)
 	var out []playlistEntry
 	for _, e := range entries {
 		t := e.row.Track
-		if q == "" || strings.Contains(strings.ToLower(t.Title), q) ||
-			strings.Contains(strings.ToLower(t.ArtistNames()), q) || strings.Contains(strings.ToLower(t.Album.Name), q) {
+		if q == "" || model.MatchesQuery(t.Title, q) ||
+			model.MatchesQuery(t.ArtistNames(), q) || model.MatchesQuery(t.Album.Name, q) {
 			out = append(out, e)
 		}
 	}
 	if order == playlistOwnOrder {
 		return out
 	}
+	if order == playlistByAdded {
+		slices.SortStableFunc(out, func(a, b playlistEntry) int {
+			ta, tb := a.row.Added, b.row.Added
+			if ta.IsZero() && tb.IsZero() {
+				return 0
+			}
+			if ta.IsZero() {
+				return 1
+			}
+			if tb.IsZero() {
+				return -1
+			}
+			if ta.Equal(tb) {
+				return 0
+			}
+			if descending {
+				// Oldest first when toggled.
+				if ta.Before(tb) {
+					return -1
+				}
+				return 1
+			}
+			// Newest first by default.
+			if ta.After(tb) {
+				return -1
+			}
+			return 1
+		})
+		return out
+	}
 	by := func(e playlistEntry) string { return e.row.Track.Title }
-	if order == playlistByAlbum {
+	switch order {
+	case playlistByArtist:
+		by = func(e playlistEntry) string { return e.row.Track.ArtistNames() }
+	case playlistByAlbum:
 		by = func(e playlistEntry) string { return e.row.Track.Album.Name }
 	}
 	slices.SortStableFunc(out, func(a, b playlistEntry) int {
@@ -94,7 +129,11 @@ func (p *Pages) playlist(source, id string) {
 			return
 		}
 		pp := &playlistPage{Pages: p, source: source, id: id, detail: detail.Value(), query: ui.NewSignal(""), order: ui.NewSignal(0), descending: ui.NewSignal(false)}
-		p.Likes.Check(pp.songs().Tracks...)
+		tracks := pp.songs().Tracks
+		p.Likes.Check(tracks...)
+		if p.Content != nil {
+			p.Content.PrefetchMissingCovers(tracks)
+		}
 		pp.view()
 	})
 }
@@ -107,6 +146,8 @@ type playlistPage struct {
 	query      *ui.Signal[string]
 	order      *ui.Signal[int]
 	descending *ui.Signal[bool]
+	entries    *ui.Memo[[]playlistEntry]
+	shown      *ui.Memo[[]playlistEntry]
 }
 
 func (pp *playlistPage) info() model.Playlist {
@@ -129,6 +170,10 @@ func (pp *playlistPage) songs() playback.Songs {
 }
 
 func (pp *playlistPage) view() {
+	pp.entries = ui.NewMemoFunc(func() []playlistEntry { return playlistEntries(pp.detail.Get().Rows) }, nil)
+	pp.shown = ui.NewMemoFunc(func() []playlistEntry {
+		return orderPlaylist(pp.entries.Get(), pp.query.Get(), pp.order.Get(), pp.descending.Get())
+	}, nil)
 	ui.Box().Style(s.Size(s.Fill), s.MinHeight(0)).Children(func() {
 		widget.BackButton(pp.Navigation.Back).Style(s.Position(s.Absolute), s.Left(40), s.Top(20))
 		panel := ui.Box().Style(s.Position(s.Absolute), s.Left(40), s.Top(84))
@@ -147,20 +192,21 @@ func (pp *playlistPage) view() {
 // panel is the card of the cover, the name and the buttons, on the cover's
 // color.
 func (pp *playlistPage) panel() {
-	info := ui.Untrack(pp.info)
-	cover := info.Cover
-	deep := func() s.Color { return colorsOf(pp.Palettes.Of(cover)).deep }
+	cover := func() string { return pp.info().Cover }
+	deep := func() s.Color { return colorsOf(pp.Palettes.Of(cover())).deep }
 	ui.Column().Style(
 		s.Width(340), s.MinHeight(600), s.Padding(20), s.Radius(32), s.Background(deep), s.Align(s.Stretch),
 	).Children(func() {
-		coverBox := ui.Box().Style(
-			s.Size(300), s.Radius(16),
-			s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Spread: -8, Color: s.RGBA(0, 0, 0, 0.33)}),
-		)
-		if pp.PreviewCover != nil && cover != "" {
-			widget.OnLongPress(coverBox, func() { pp.PreviewCover(cover, info.Name) })
-		}
-		coverBox.Children(func() { widget.Cover(pp.Artwork, cover, 300, 16) })
+		ui.DynamicOn(cover, func(c string) {
+			coverBox := ui.Box().Style(
+				s.Size(300), s.Radius(16),
+				s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Spread: -8, Color: s.RGBA(0, 0, 0, 0.33)}),
+			)
+			if pp.PreviewCover != nil && c != "" {
+				widget.OnLongPress(coverBox, func() { pp.PreviewCover(c, ui.Untrack(pp.info).Name) })
+			}
+			coverBox.Children(func() { widget.Cover(pp.Artwork, c, 300, 16) })
+		})
 		ui.Column().Style(s.Grow(1), s.PaddingX(4), s.Align(s.Start)).Children(func() {
 			label := l10n.TabPlaylists()
 			if pp.folder {
@@ -289,16 +335,21 @@ func (pp *playlistPage) menu() menu {
 
 // tools are the search of the songs and their orders.
 func (pp *playlistPage) tools() {
-	ui.Row().Style(s.Height(40), s.Align(s.Center), s.Justify(s.SpaceBetween), s.NoShrink(true)).Children(func() {
+	ui.Row().Style(s.Height(40), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12), s.NoShrink(true)).Children(func() {
 		field := ui.Row().Group()
 		field.Style(
-			s.Width(240), s.Height(40), s.PaddingX(16), s.Gap(10), s.Radius(20), s.Align(s.Center),
+			s.Width(260), s.Height(40), s.PaddingX(16), s.Gap(8), s.Radius(20), s.Align(s.Center),
 			s.Background(theme.White.Alpha(0.08)), s.GroupFocusWithin(s.Background(theme.White.Alpha(0.12))), theme.FadeColors,
 		).Children(func() {
 			widget.Icon("search", 16, theme.Faint)
 			ui.TextInputBase(pp.query).Placeholder(l10n.PlaylistSearchHint()).Label(l10n.PlaylistSearchHint()).Style(
 				s.Grow(1), s.MinWidth(0), theme.Text(14, 600, theme.Body), theme.Field, s.TextColor(theme.Ink),
 			)
+			ui.Show(func() bool { return strings.TrimSpace(pp.query.Get()) != "" }, func() {
+				ui.Text(func() string {
+					return strconv.Itoa(len(pp.shown.Get())) + "/" + strconv.Itoa(len(pp.entries.Get()))
+				}).Style(theme.Text(11, 600, theme.Body), theme.Digits, s.TextColor(theme.Faint), s.NoShrink(true))
+			})
 			ui.Show(func() bool { return pp.query.Get() != "" }, func() {
 				ui.ButtonBase().Label(l10n.ActionClear()).OnClick(func() { pp.query.Set("") }).Group().Children(func() {
 					ui.Icon(assets.Icon("close", 16)).Style(
@@ -312,7 +363,9 @@ func (pp *playlistPage) tools() {
 			return []widget.TextTab{
 				{Label: l10n.SortDefault()},
 				alphaTab(l10n.SortTitleAZ(), l10n.SortTitleZA(), turned(playlistByTitle)),
+				alphaTab(l10n.SortArtistAZ(), l10n.SortArtistZA(), turned(playlistByArtist)),
 				alphaTab(l10n.SortAlbumAZ(), l10n.SortAlbumZA(), turned(playlistByAlbum)),
+				{Label: l10n.SortAdded()},
 			}
 		}, pp.order.Get, func(i int) {
 			if i != playlistOwnOrder && i == pp.order.Peek() {
@@ -352,10 +405,7 @@ func (pp *playlistPage) canReorder() bool {
 }
 
 func (pp *playlistPage) tracks() {
-	entries := ui.NewMemoFunc(func() []playlistEntry { return playlistEntries(pp.detail.Get().Rows) }, nil)
-	shown := ui.NewMemoFunc(func() []playlistEntry {
-		return orderPlaylist(entries.Get(), pp.query.Get(), pp.order.Get(), pp.descending.Get())
-	}, nil)
+	shown := pp.shown
 	ui.Box().Style(s.Grow(1), s.MinHeight(0), s.MarginX(-8)).Children(func() {
 		ui.Show(func() bool { return len(shown.Get()) == 0 }, func() {
 			ui.Text(func() string {
@@ -461,7 +511,7 @@ func (pp *playlistPage) trackList(shown *ui.Memo[[]playlistEntry], reorder bool)
 		})
 	}
 	list.TrackScroll(scroll).Scrollbars(false)
-	list.Style(s.Size(s.Fill), s.PaddingTop(11))
+	list.Style(s.Size(s.Fill), s.PaddingTop(11), s.PaddingRight(18))
 	ui.Current().Post(func() {
 		opening = false
 		if autoIdx >= 0 {
@@ -469,6 +519,7 @@ func (pp *playlistPage) trackList(shown *ui.Memo[[]playlistEntry], reorder bool)
 		}
 	})
 	trackFade(scroll)
+	widget.VerticalScrollbar(scroll, 12, barInset+16)
 	currentIdx := func() int {
 		cur := pp.Playback.Current().Get()
 		if cur == nil {
@@ -476,7 +527,7 @@ func (pp *playlistPage) trackList(shown *ui.Memo[[]playlistEntry], reorder bool)
 		}
 		return findPlaylistEntryIndex(shown.Get(), cur.Key())
 	}
-	locateCurrentButton(func() bool { return currentIdx() >= 0 }, 16, barInset+20, func() {
+	locateCurrentButton(func() bool { return currentIdx() >= 0 }, 30, barInset+20, func() {
 		if idx := ui.Untrack(currentIdx); idx >= 0 {
 			list.ScrollTo(idx, s.Center, locateScrollAnim)
 		}
@@ -516,7 +567,13 @@ func (pp *playlistPage) track(e playlistEntry, index func() int, reorder bool) {
 			s.Background(theme.Clear(theme.Surface)), s.Hover(s.Background(theme.Surface)), s.When(held, s.Background(theme.Surface)), s.When(current, s.Background(theme.Surface)),
 		).Children(func() {
 			ui.DynamicOn(index, func(i int) { rowIndex(pp.Playback, i+1, 32, s.Start, theme.Faint, current, held, play) })
-			widget.Cover(pp.Artwork, t.Cover, 40, 6)
+			if pp.Content != nil {
+				ui.DynamicOn(func() string { return pp.Content.CoverOf(t) }, func(path string) {
+					widget.Cover(pp.Artwork, path, 40, 6)
+				})
+			} else {
+				widget.Cover(pp.Artwork, t.Cover, 40, 6)
+			}
 			ui.Column().Style(s.MarginLeft(12), s.Width(272), s.NoShrink(true), s.Gap(5), s.Align(s.Start)).Children(func() {
 				widget.RatedTitle(t.Title, t.ContentRating,
 					theme.Text(15, 700, theme.Body), s.MaxWidth(272), s.TextColor(theme.Ink), s.When(t.Unavailable, s.TextColor(theme.Faint)), s.When(current, s.TextColor(theme.Accent)),

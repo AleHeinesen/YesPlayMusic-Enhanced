@@ -2228,5 +2228,165 @@
         "type": "String"
       }
     }
+  },
+  "menuEditPlaylist": "编辑歌单",
+  "@menuEditPlaylist": {
+    "description": "Menu item and dialog title to edit playlist name, description, tags, and cover"
+  },
+  "playlistDescriptionHint": "歌单简介（选填）",
+  "@playlistDescriptionHint": {
+    "description": "Placeholder for playlist description input"
+  },
+  "playlistTagsHint": "标签，用逗号分隔（如：华语, 流行）",
+  "@playlistTagsHint": {
+    "description": "Placeholder for comma-separated playlist tags input"
+  },
+  "playlistChangeCover": "更换封面",
+  "@playlistChangeCover": {
+    "description": "Button to choose a new cover image for a playlist"
+  },
+  "playlistCoverPicked": "已选择：{name}",
+  "@playlistCoverPicked": {
+    "description": "Label showing the filename of the selected playlist cover image"
+  },
+  "playlistCoverTooLarge": "图片不能超过 10 MB",
+  "@playlistCoverTooLarge": {
+    "description": "Toast shown when selected playlist cover exceeds 10 MB"
+  },
+  "playlistUpdated": "已更新歌单「{name}」",
+  "@playlistUpdated": {
+    "description": "Toast shown after updating playlist metadata"
+  },
+  "updatePlaylistFail": "更新歌单失败",
+  "@updatePlaylistFail": {
+    "description": "Fallback toast when updating a playlist fails"
+  },
+  "playlistCoverUpdated": "歌单封面已更新",
+  "@playlistCoverUpdated": {
+    "description": "Toast shown after updating a playlist cover"
+  },
+  "updatePlaylistCoverFail": "更换封面失败",
+  "@updatePlaylistCoverFail": {
+    "description": "Fallback toast when uploading a playlist cover fails"
+  },
+  "actionCreate": "创建",
+  "@actionCreate": {
+    "description": "Confirm button label to create a new empty playlist"
+  },
+  "menuShare": "分享",
+  "@menuShare": {
+    "description": "Submenu title to share a track"
+  },
+  "shareCopyLink": "复制歌曲链接",
+  "@shareCopyLink": {
+    "description": "Share option to copy canonical song URL"
+  },
+  "shareCopyText": "复制分享文案",
+  "@shareCopyText": {
+    "description": "Share option to copy formatted share text"
+  },
+  "shareQRCode": "分享二维码",
+  "@shareQRCode": {
+    "description": "Share option to show scannable QR code dialog"
+  },
+  "shareSaveCard": "保存分享卡片",
+  "@shareSaveCard": {
+    "description": "Share option to generate and save a PNG share poster"
+  },
+  "shareQRDialogTitle": "扫码收听",
+  "@shareQRDialogTitle": {
+    "description": "Title of the QR code sharing dialog"
+  },
+  "shareQRHint": "使用手机扫描二维码即可打开歌曲页面",
+  "@shareQRHint": {
+    "description": "Helper text under the share QR code"
+  },
+  "shareLinkCopied": "已复制歌曲链接",
+  "@shareLinkCopied": {
+    "description": "Toast shown when song link is copied"
+  },
+  "shareTextCopied": "已复制分享文案",
+  "@shareTextCopied": {
+    "description": "Toast shown when share text is copied"
+  },
+  "shareCardSaved": "分享卡片已保存至 {path}",
+  "@shareCardSaved": {
+    "description": "Toast shown when a share card PNG is saved"
+  },
+  "shareCardFailed": "生成分享卡片失败",
+  "@shareCardFailed": {
+    "description": "Fallback toast when generating or saving a share card fails"
+  },
+  "storageDataFolder": "数据与插件目录",
+  "@storageDataFolder": {
+    "description": "Settings row title for the consolidated app data directory"
+  },
+  "storageDataFolderHint": "配置、插件、插件数据、歌单备份、缓存与日志均保存在此目录",
+  "@storageDataFolderHint": {
+    "description": "Subtitle explaining what files are stored in the app data directory"
+  },
+  "storageDataFolderChanged": "数据目录已迁移，重启应用后生效",
+  "@storageDataFolderChanged": {
+    "description": "Toast shown after migrating the app data directory"
+  },
+  "storageDataFolderError": "目录不可写或迁移失败：{reason}",
+  "@storageDataFolderError": {
+    "description": "Toast shown when target directory is not writable or migration fails"
+  },
+  "storageBackupSection": "歌单轻量化备份",
+  "@storageBackupSection": {
+    "description": "Settings row title for lightweight playlist backups"
+  },
+  "storageBackupSummary": "已用 {size} · 共 {count} 份记录",
+  "@storageBackupSummary": {
+    "description": "Summary showing total backup size and file count"
+  },
+  "storageBackupLast": "上次全量备份：{when}",
+  "@storageBackupLast": {
+    "description": "Label showing the time of the last periodic full playlist backup"
+  },
+  "storageBackupNever": "尚未备份",
+  "@storageBackupNever": {
+    "description": "Shown when no periodic playlist backup has been run yet"
+  },
+  "storageBackupInterval": "定时全量歌单备份间隔",
+  "@storageBackupInterval": {
+    "description": "Settings row title for periodic playlist backup interval"
+  },
+  "storageBackupOff": "关闭",
+  "@storageBackupOff": {
+    "description": "Option label disabling periodic backups"
+  },
+  "storageBackupHours": "每 {n} 小时",
+  "@storageBackupHours": {
+    "description": "Option label for periodic backup interval in hours"
+  },
+  "storageBackupDays": "每 {n} 天",
+  "@storageBackupDays": {
+    "description": "Option label for periodic backup interval in days"
+  },
+  "storageBackupMaxSize": "备份总容量上限",
+  "@storageBackupMaxSize": {
+    "description": "Settings row title for combined backup byte size cap"
+  },
+  "storageBackupMaxSizeHint": "变更记录与定时全量备份共用此上限，超出时自动清理最旧记录",
+  "@storageBackupMaxSizeHint": {
+    "description": "Explanation that change logs and periodic snapshots share the size cap"
+  },
+  "storageBackupNow": "立即备份",
+  "@storageBackupNow": {
+    "description": "Button to trigger an immediate full playlist backup"
+  },
+  "storageBackingUp": "正在备份…",
+  "@storageBackingUp": {
+    "description": "Button label while a playlist backup is running"
+  },
+  "storageBackupDone": "歌单备份已完成",
+  "@storageBackupDone": {
+    "description": "Toast shown after a manual playlist backup succeeds"
+  },
+  "storageBackupFailed": "歌单备份失败",
+  "@storageBackupFailed": {
+    "description": "Fallback toast when a playlist backup fails"
   }
 }

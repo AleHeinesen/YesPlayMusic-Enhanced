@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"log"
@@ -52,6 +53,8 @@ const (
 	OpSavePlaylist        Op = "savePlaylist"
 	OpCreatePlaylist      Op = "createPlaylist"
 	OpRenamePlaylist      Op = "renamePlaylist"
+	OpUpdatePlaylist      Op = "updatePlaylist"
+	OpUpdatePlaylistCover Op = "updatePlaylistCover"
 	OpDeletePlaylist      Op = "deletePlaylist"
 	OpAddToPlaylist       Op = "addToPlaylist"
 	OpRemoveFromPlaylist  Op = "removeFromPlaylist"
@@ -84,7 +87,7 @@ const (
 var KnownOps = []Op{OpSignIn, OpSignOut, OpAccount, OpTestConnection, OpProfile, OpHome, OpBrowse,
 	OpSearch, OpHotSearches, OpSuggest, OpLibrary, OpRecent, OpPlayed, OpLiked, OpIsLiked, OpLike,
 	OpAlbum, OpArtist, OpArtistSongs, OpSaveAlbum, OpFollowedArtists, OpFollowArtist, OpSavedAlbums, OpPlaylists, OpPlaylist,
-	OpSavePlaylist, OpCreatePlaylist, OpRenamePlaylist, OpDeletePlaylist, OpAddToPlaylist,
+	OpSavePlaylist, OpCreatePlaylist, OpRenamePlaylist, OpUpdatePlaylist, OpUpdatePlaylistCover, OpDeletePlaylist, OpAddToPlaylist,
 	OpRemoveFromPlaylist, OpMovePlaylistTrack, OpLyrics, OpLookupLyrics, OpQualities, OpStream, OpSimilar, OpStation, OpDislike,
 	OpTrackMenu, OpMenuAction, OpComments, OpCommentReplies, OpAlbumComments, OpAlbumCommentReplies, OpPostComment, OpLikeComment, OpTrackStats, OpChorus, OpNowPlaying, OpScrobble,
 	OpPlayEnded, OpPlayback, OpLyricsChanged}
@@ -785,6 +788,45 @@ func (s *Source) CreatePlaylist(name string) (*model.Playlist, error) {
 func (s *Source) RenamePlaylist(id, name string) error {
 	_, err := s.call(OpRenamePlaylist, map[string]any{"id": id, "name": name})
 	return err
+}
+
+// UpdatePlaylist updates a playlist's name, description, and tags.
+func (s *Source) UpdatePlaylist(id, name, description string, tags []string) error {
+	args := map[string]any{
+		"id":          id,
+		"name":        name,
+		"description": description,
+		"tags":        tags,
+	}
+	_, err := s.call(OpUpdatePlaylist, args)
+	return err
+}
+
+// UpdatePlaylistCover uploads a new cover image for a playlist and returns the
+// new cover URL (empty if the plugin does not return one).
+func (s *Source) UpdatePlaylistCover(id string, data []byte, mimeType, fileName string) (string, error) {
+	args := map[string]any{
+		"id":         id,
+		"dataBase64": base64.StdEncoding.EncodeToString(data),
+		"mimeType":   mimeType,
+		"fileName":   fileName,
+	}
+	v, err := s.call(OpUpdatePlaylistCover, args)
+	if err != nil {
+		return "", err
+	}
+	if obj := asObj(v); obj != nil {
+		if u := str(obj["imageUrl"]); u != "" {
+			return u, nil
+		}
+		if u := str(obj["cover"]); u != "" {
+			return u, nil
+		}
+		if u := str(obj["url"]); u != "" {
+			return u, nil
+		}
+	}
+	return "", nil
 }
 
 // DeletePlaylist deletes a playlist.
