@@ -27,7 +27,7 @@ import (
 
 // appVersion is the version of the app, the one place it is written:
 // plugins are checked against it and scripts/package.sh reads it from here.
-const appVersion = "3.2.11"
+const appVersion = "3.2.12"
 
 // pick asks for a folder, or a .zip file. The e2e build answers without a
 // dialog.
