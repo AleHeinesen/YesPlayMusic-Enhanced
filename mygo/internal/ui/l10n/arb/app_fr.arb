@@ -743,5 +743,21 @@
   "playlistReorderFixed": "Fixe",
   "playlistReorderSave": "Enregistrer l'ordre",
   "playlistReordered": "Ordre des playlists synchronisé",
-  "playlistReorderFail": "Impossible de réorganiser les playlists"
+  "playlistReorderFail": "Impossible de réorganiser les playlists",
+  "storagePlugin": "Cache des plugins {size}",
+  "storageLogs": "Journaux {size}",
+  "storageCategoryPlugin": "Cache et journaux des plugins",
+  "storageCategoryLogs": "Journaux de l'application",
+  "pluginSectionData": "Données et cache",
+  "pluginCacheLimit": "Limite de cache",
+  "pluginCacheLimitHint": "Les fichiers les plus anciens sont supprimés en cas de dépassement ; les journaux sont conservés 3 jours",
+  "pluginCacheLimitFollow": "Suivre la limite globale",
+  "pluginClearCache": "Vider le cache",
+  "pluginClearCacheDetail": "Utilisé {size} · Efface le cache temporaire et les journaux du plugin en conservant la session et les réglages",
+  "pluginCacheCleared": "Cache de {name} vidé",
+  "pluginClearUserData": "Effacer les données",
+  "pluginClearUserDataDetail": "Utilisé {size} · Inclut la connexion, les réglages du plugin et les données importées",
+  "pluginClearUserDataTitle": "Effacer les données de {name}",
+  "pluginClearUserDataMessage": "Déconnecte le plugin et supprime tous les réglages, données importées et caches.",
+  "pluginUserDataCleared": "Données utilisateur de {name} réinitialisées"
 }

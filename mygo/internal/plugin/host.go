@@ -81,7 +81,7 @@ func (r *Runtime) host(op, raw string) (any, error) {
 	switch op {
 	case "info":
 		return map[string]any{"platform": runtime.GOOS, "arch": runtime.GOARCH, "dir": r.opts.Dir,
-			"dataDir": r.opts.DataDir, "pid": os.Getpid()}, nil
+			"dataDir": r.opts.DataDir, "cacheDir": PluginCacheDir(r.opts.DataDir), "pid": os.Getpid()}, nil
 	case "log":
 		r.log(str(a["level"]), str(a["message"]))
 		return nil, nil
@@ -126,6 +126,26 @@ func (r *Runtime) host(op, raw string) (any, error) {
 		return nil, r.storeSet(a.str("key"), nil)
 	case "cache.invalidate":
 		return nil, r.cacheInvalidate(a)
+	case "cache.write":
+		return r.cacheFileWrite(a)
+	case "cache.read":
+		return r.cacheFileRead(a)
+	case "cache.remove":
+		p, err := r.cacheFile(a)
+		if err != nil {
+			return nil, err
+		}
+		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, hostErrorf("cache: can't remove %s: %v", a["name"], err)
+		}
+		return nil, nil
+	case "cache.clear":
+		if err := ClearPluginCacheDir(r.opts.DataDir); err != nil {
+			return nil, hostErrorf("cache: can't clear: %v", err)
+		}
+		return nil, nil
+	case "cache.appendLog":
+		return nil, r.cacheAppendLog(a)
 	case "files.write":
 		return r.fileWrite(a)
 	case "files.read":
@@ -553,6 +573,103 @@ func (r *Runtime) fileRead(a args) (any, error) {
 		return strings.ToValidUTF8(string(b), "�"), nil
 	}
 	return base64.StdEncoding.EncodeToString(b), nil
+}
+
+// ── Unified Plugin Cache: dataDir/cache/ ──
+
+// SetCacheLimit updates this runtime's per-plugin cache cap (0 = unlimited)
+// and immediately trims the plugin's cache directory if over limit.
+func (r *Runtime) SetCacheLimit(maxBytes int64) {
+	if maxBytes < 0 {
+		maxBytes = 0
+	}
+	r.cacheLimit.Store(maxBytes)
+	if maxBytes > 0 {
+		TrimPluginCache(PluginCacheDir(r.opts.DataDir), maxBytes)
+	}
+}
+
+// CacheLimit returns this runtime's per-plugin cache cap in bytes (0 = none).
+func (r *Runtime) CacheLimit() int64 { return r.cacheLimit.Load() }
+
+func (r *Runtime) cacheFile(a args) (string, error) {
+	name := str(a["name"])
+	parts := nameSeparators.Split(name, -1)
+	if name == "" || strings.Contains(name, ":") || filepath.IsAbs(name) ||
+		slices.ContainsFunc(parts, func(s string) bool { return s == "" || s == "." || s == ".." }) {
+		return "", hostErrorf("cache: invalid name: %s", name)
+	}
+	return filepath.Join(append([]string{PluginCacheDir(r.opts.DataDir)}, parts...)...), nil
+}
+
+func (r *Runtime) cacheFileWrite(a args) (any, error) {
+	p, err := r.cacheFile(a)
+	if err != nil {
+		return nil, err
+	}
+	var b []byte
+	if s, ok := a["base64"].(string); ok {
+		if b, err = base64.StdEncoding.DecodeString(s); err != nil {
+			return nil, err
+		}
+	} else {
+		b = []byte(str(a["text"]))
+	}
+	if len(b) > r.opts.MaxBody {
+		return nil, hostErrorf("cache: %s is larger than %d MB", a["name"], r.opts.MaxBody>>20)
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return nil, hostErrorf("cache: can't write %s: %v", a["name"], err)
+	}
+	if err := os.WriteFile(p+".tmp", b, 0o644); err != nil {
+		return nil, hostErrorf("cache: can't write %s: %v", a["name"], err)
+	}
+	if err := os.Rename(p+".tmp", p); err != nil {
+		return nil, hostErrorf("cache: can't write %s: %v", a["name"], err)
+	}
+	if limit := r.cacheLimit.Load(); limit > 0 {
+		TrimPluginCache(PluginCacheDir(r.opts.DataDir), limit)
+	}
+	if r.opts.OnCacheGrow != nil {
+		r.opts.OnCacheGrow()
+	}
+	return model.FileURL(p), nil
+}
+
+func (r *Runtime) cacheFileRead(a args) (any, error) {
+	p, err := r.cacheFile(a)
+	if err != nil {
+		return nil, err
+	}
+	b, err := os.ReadFile(p)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, hostErrorf("cache: can't read %s: %v", a["name"], err)
+	}
+	if a["as"] == "text" {
+		return strings.ToValidUTF8(string(b), "\uFFFD"), nil
+	}
+	return base64.StdEncoding.EncodeToString(b), nil
+}
+
+func (r *Runtime) cacheAppendLog(a args) error {
+	name := str(a["name"])
+	if name == "" || strings.ContainsAny(name, `/\:`) || name == "." || name == ".." {
+		return hostErrorf("cache: invalid log name: %s", name)
+	}
+	text := str(a["text"])
+	if err := AppendPluginLog(r.opts.DataDir, name, text, time.Now()); err != nil {
+		return err
+	}
+	if limit := r.cacheLimit.Load(); limit > 0 {
+		TrimPluginCache(PluginCacheDir(r.opts.DataDir), limit)
+	}
+	if r.opts.OnCacheGrow != nil {
+		r.opts.OnCacheGrow()
+	}
+	return nil
 }
 
 func (r *Runtime) translate(text string) string {

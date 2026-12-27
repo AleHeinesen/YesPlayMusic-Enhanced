@@ -97,7 +97,9 @@ func run() error {
 		return err
 	}
 	logDir := ""
+	var appLog *platform.AppLog
 	if l, err := platform.OpenLog(filepath.Join(dirs.Data, "logs")); err == nil {
+		appLog = l
 		log.SetFlags(0)
 		log.SetOutput(logOutput(l, os.Stderr))
 		logDir = l.Dir()
@@ -283,8 +285,9 @@ func run() error {
 			content.Forgot()
 			post(func() { lists.Forget(id) })
 		},
-		Dropped: host.Dropped,
-		Event:   stats.Event,
+		Dropped:     host.Dropped,
+		OnCacheGrow: space.TrimSoon,
+		Event:       stats.Event,
 	})
 	stopUpdates := make(chan struct{})
 	live.OnLang = append(live.OnLang, func(code string) {
@@ -468,10 +471,9 @@ func run() error {
 		Likes:     liked,
 		Ahead:     ahead.Follow,
 		Content:   content,
-		Caches: caches(post, space, colors, content.Data, func() {
+		Caches: caches(post, space, colors, content.Data, appLog, extensions, func() {
 			lists.ClearCache()
 			content.Forgot()
-			extensions.ClearCaches()
 		}, prefs, dirs.Cache),
 		DataRoot: func() pages.DataRoot {
 			activeRoot := dirs.Data

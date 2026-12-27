@@ -2464,5 +2464,104 @@
   "playlistReorderFail": "调整歌单顺序失败",
   "@playlistReorderFail": {
     "description": "Fallback error message when saving playlist order to the cloud fails"
+  },
+  "storagePlugin": "插件缓存 {size}",
+  "@storagePlugin": {
+    "description": "Legend entry showing plugin cache and log usage",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "storageLogs": "应用日志 {size}",
+  "@storageLogs": {
+    "description": "Legend entry showing app log usage",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "storageCategoryPlugin": "插件缓存与日志",
+  "@storageCategoryPlugin": {
+    "description": "Checkbox label for clearing plugin caches and logs"
+  },
+  "storageCategoryLogs": "应用日志",
+  "@storageCategoryLogs": {
+    "description": "Checkbox label for clearing app logs"
+  },
+  "pluginSectionData": "数据与缓存",
+  "@pluginSectionData": {
+    "description": "Section title for plugin data and cache controls in plugin settings"
+  },
+  "pluginCacheLimit": "缓存上限",
+  "@pluginCacheLimit": {
+    "description": "Setting label for a plugin's cache size limit"
+  },
+  "pluginCacheLimitHint": "超出上限时自动清理最旧缓存与日志；日志默认保留 3 天，计入应用总缓存上限",
+  "@pluginCacheLimitHint": {
+    "description": "Description of how plugin cache limits and 3-day log retention work"
+  },
+  "pluginCacheLimitFollow": "跟随总上限",
+  "@pluginCacheLimitFollow": {
+    "description": "Option meaning follow the app's overall cache limit"
+  },
+  "pluginClearCache": "清理缓存",
+  "@pluginClearCache": {
+    "description": "Button and row label to clear a plugin's cache and logs"
+  },
+  "pluginClearCacheDetail": "当前占用 {size} · 清理临时缓存、选路记录与插件日志，保留登录态和设置",
+  "@pluginClearCacheDetail": {
+    "description": "Detail text showing current plugin cache size and what is cleared",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginCacheCleared": "已清理 {name} 的缓存",
+  "@pluginCacheCleared": {
+    "description": "Toast shown after clearing a plugin's cache",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginClearUserData": "清理用户数据",
+  "@pluginClearUserData": {
+    "description": "Button and row label to reset a plugin's user data"
+  },
+  "pluginClearUserDataDetail": "当前占用 {size} · 包含账号登录、插件设置与已导入的本地数据",
+  "@pluginClearUserDataDetail": {
+    "description": "Detail text showing current plugin user data size",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginClearUserDataTitle": "清理 {name} 的用户数据",
+  "@pluginClearUserDataTitle": {
+    "description": "Confirmation dialog title before clearing plugin user data",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginClearUserDataMessage": "这将退出该插件的账号登录，并删除所有插件设置、已导入数据与缓存，恢复到刚安装时的状态。",
+  "@pluginClearUserDataMessage": {
+    "description": "Confirmation dialog warning before clearing plugin user data"
+  },
+  "pluginUserDataCleared": "已重置 {name} 的用户数据",
+  "@pluginUserDataCleared": {
+    "description": "Toast shown after clearing a plugin's user data",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
   }
 }

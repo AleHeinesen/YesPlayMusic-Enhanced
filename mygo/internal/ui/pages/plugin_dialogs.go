@@ -3,6 +3,7 @@ package pages
 import (
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -348,6 +349,20 @@ func (p *Pages) settingsDialog() {
 			auto := ui.NewSignal(slices.Contains(m.AutoUpdates(), c.ID))
 			hasForm := control || len(c.Settings) > 0 || len(c.Perms.Process) > 0 || c.CanCheckUpdate
 			syncing := ui.NewSignal(false)
+			cacheLimit := ui.NewSignal(m.CacheLimit(c.ID))
+			cacheSize := ui.NewSignal(m.PluginCacheSize(c.ID))
+			userDataSize := ui.NewSignal(m.PluginUserDataSize(c.ID))
+			clearingCache := ui.NewSignal(false)
+			refreshSizes := func() {
+				var cs, us int64
+				m.Background(func() {
+					cs = m.PluginCacheSize(c.ID)
+					us = m.PluginUserDataSize(c.ID)
+				}, func() {
+					cacheSize.Set(cs)
+					userDataSize.Set(us)
+				})
+			}
 			save := func() {
 				if saving.Peek() {
 					return
@@ -494,6 +509,52 @@ func (p *Pages) settingsDialog() {
 							})
 						})
 					}
+					ui.Box().Style(s.Height(28))
+					sectionLabel(l10n.PluginSectionData())
+					ui.Box().Style(s.Height(12))
+					ui.Row().Style(s.Align(s.Center), s.Gap(16), s.Width(s.Fill)).Children(func() {
+						ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+							permRow("database", l10n.PluginCacheLimit(), l10n.PluginCacheLimitHint(), "", s.Color{})
+						})
+						pluginCacheLimitPick(cacheLimit, func(n int64) {
+							cacheLimit.Set(n)
+							m.Background(func() { m.SetCacheLimit(c.ID, n) }, refreshSizes)
+						})
+					})
+					ui.Box().Style(s.Height(16))
+					ui.Row().Style(s.Align(s.Center), s.Gap(16), s.Width(s.Fill)).Children(func() {
+						ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+							ui.Dynamic(func() {
+								permRow("trash", l10n.PluginClearCache(), l10n.PluginClearCacheDetail(l10n.Bytes(cacheSize.Get())), "", s.Color{})
+							})
+						})
+						ui.DynamicOn(clearingCache.Get, func(busy bool) {
+							label := l10n.PluginClearCache()
+							if busy {
+								label = l10n.StorageClearing()
+							}
+							widget.Btn(label, "", widget.BtnS, widget.Secondary, func() bool { return !clearingCache.Get() }, false, func() {
+								clearingCache.Set(true)
+								m.Background(func() { m.ClearPluginCache(c.ID, c.Dir) }, func() {
+									clearingCache.Set(false)
+									p.Notify(l10n.PluginCacheCleared(c.Name))
+									refreshSizes()
+								})
+							})
+						})
+					})
+					ui.Box().Style(s.Height(16))
+					ui.Row().Style(s.Align(s.Center), s.Gap(16), s.Width(s.Fill)).Children(func() {
+						ui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+							ui.Dynamic(func() {
+								permRow("warning", l10n.PluginClearUserData(), l10n.PluginClearUserDataDetail(l10n.Bytes(userDataSize.Get())), "", theme.Error)
+							})
+						})
+						widget.Btn(l10n.PluginClearUserData(), "", widget.BtnS, widget.Danger, nil, false, func() {
+							close()
+							p.confirmClearPluginUserData(c.ID, c.Name)
+						})
+					})
 					if !running {
 						ui.Box().Style(s.Height(20))
 						cardText(l10n.PluginDisabledHint(), 12, 500, theme.Faint)
@@ -708,5 +769,42 @@ func eye(shows func() bool, show func(bool)) {
 		ui.ButtonBase().Label(tip).OnClick(func() { show(!on) }).Group().Style(s.NoShrink(true), s.MarginLeft(8)).Children(func() {
 			widget.Icon(icon, 16, theme.Muted).Style(s.GroupHover(s.TextColor(theme.Ink)))
 		})
+	})
+}
+
+var pluginCacheLimits = []int64{50 << 20, 100 << 20, 200 << 20, 500 << 20, 1 << 30, 0}
+
+func pluginCacheLimitLabel(n int64) string {
+	if n <= 0 {
+		return l10n.PluginCacheLimitFollow()
+	}
+	if n%(1<<30) == 0 {
+		return strconv.FormatInt(n>>30, 10) + " GB"
+	}
+	if n%(1<<20) == 0 {
+		return strconv.FormatInt(n>>20, 10) + " MB"
+	}
+	return l10n.Bytes(n)
+}
+
+func pluginCacheLimitPick(limit ui.Reader[int64], set func(int64)) {
+	pick(l10n.PluginCacheLimit(), func() string { return pluginCacheLimitLabel(limit.Get()) }, func() []widget.Option {
+		var items []widget.Option
+		for _, n := range pluginCacheLimits {
+			val := n
+			items = append(items, widget.Option{Label: pluginCacheLimitLabel(val), Chosen: val == limit.Peek(), Choose: func() { set(val) }})
+		}
+		return items
+	})
+}
+
+func (p *Pages) confirmClearPluginUserData(id, name string) {
+	p.confirm(confirmSpec{
+		icon: "warning", title: l10n.PluginClearUserDataTitle(name), message: l10n.PluginClearUserDataMessage(),
+		action: l10n.PluginClearUserData(), danger: true,
+		do: func() {
+			m := p.Plugins
+			m.Background(func() { m.ClearPluginUserData(id) }, func() { p.Notify(l10n.PluginUserDataCleared(name)) })
+		},
 	})
 }

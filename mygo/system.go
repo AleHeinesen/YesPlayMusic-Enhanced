@@ -17,6 +17,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/online"
+	"github.com/qier222/YesPlayMusic/mygo/internal/app/plugins"
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/settings"
 	"github.com/qier222/YesPlayMusic/mygo/internal/cache"
 	models "github.com/qier222/YesPlayMusic/mygo/internal/model"
@@ -294,9 +295,21 @@ func sameDir(a, b string, caseInsensitive bool) bool {
 	return a == b
 }
 
-func caches(post func(func()), space *cache.Space, colors *cache.Colors, data *online.Data, onClearAPI func(), prefs *settings.Settings, def string) pages.Caches {
+func caches(post func(func()), space *cache.Space, colors *cache.Colors, data *online.Data, appLog *platform.AppLog, extensions *plugins.Manager, onClearAPI func(), prefs *settings.Settings, def string) pages.Caches {
 	audio, thumbs := space.Audio, space.Thumbs
-	space.Others = data.Size
+	space.Others = func() int64 {
+		return data.Size() + colors.Size() + appLog.Size() + extensions.AllPluginCachesSize()
+	}
+	space.ExtraEvict = func(needBytes int64) int64 {
+		freed := extensions.EvictOldestCaches(needBytes)
+		if freed < needBytes {
+			freed += appLog.EvictOldest(needBytes - freed)
+		}
+		return freed
+	}
+	if appLog != nil {
+		appLog.SetOnGrow(space.TrimSoon)
+	}
 	space.TrimSoon()
 	c := pages.Caches{
 		Limit: prefs.CacheLimit,
@@ -309,6 +322,8 @@ func caches(post func(func()), space *cache.Space, colors *cache.Colors, data *o
 				c := models.CacheSizes{
 					models.CacheImages: thumbs.Size(), models.CacheAudio: audio.Size(),
 					models.CacheAPI: data.Size(), models.CacheColors: colors.Size(),
+					models.CachePlugin: extensions.AllPluginCachesSize(),
+					models.CacheLogs:   appLog.Size(),
 				}
 				post(func() { done(c) })
 			}()
@@ -328,6 +343,14 @@ func caches(post func(func()), space *cache.Space, colors *cache.Colors, data *o
 						}
 					case models.CacheColors:
 						_ = colors.Clear()
+					case models.CachePlugin:
+						if extensions != nil {
+							extensions.ClearCaches()
+						}
+					case models.CacheLogs:
+						if appLog != nil {
+							_ = appLog.Clear()
+						}
 					}
 				}
 				post(done)

@@ -405,3 +405,24 @@ func PlaylistReorderFixed() string { return t("playlistReorderFixed") }
 func PlaylistReorderSave() string  { return t("playlistReorderSave") }
 func PlaylistReordered() string    { return t("playlistReordered") }
 func PlaylistReorderFail() string  { return t("playlistReorderFail") }
+
+func StoragePlugin(size string) string { return f("storagePlugin", "size", size) }
+func StorageLogs(size string) string   { return f("storageLogs", "size", size) }
+func StorageCategoryPlugin() string    { return t("storageCategoryPlugin") }
+func StorageCategoryLogs() string      { return t("storageCategoryLogs") }
+func PluginSectionData() string        { return t("pluginSectionData") }
+func PluginCacheLimit() string         { return t("pluginCacheLimit") }
+func PluginCacheLimitHint() string     { return t("pluginCacheLimitHint") }
+func PluginCacheLimitFollow() string   { return t("pluginCacheLimitFollow") }
+func PluginClearCache() string         { return t("pluginClearCache") }
+func PluginClearCacheDetail(size string) string {
+	return f("pluginClearCacheDetail", "size", size)
+}
+func PluginCacheCleared(name string) string { return f("pluginCacheCleared", "name", name) }
+func PluginClearUserData() string           { return t("pluginClearUserData") }
+func PluginClearUserDataDetail(size string) string {
+	return f("pluginClearUserDataDetail", "size", size)
+}
+func PluginClearUserDataTitle(name string) string { return f("pluginClearUserDataTitle", "name", name) }
+func PluginClearUserDataMessage() string          { return t("pluginClearUserDataMessage") }
+func PluginUserDataCleared(name string) string    { return f("pluginUserDataCleared", "name", name) }

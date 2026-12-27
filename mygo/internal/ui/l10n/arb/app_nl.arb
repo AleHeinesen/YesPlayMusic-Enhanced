@@ -744,5 +744,21 @@
   "playlistReorderFixed": "Vast",
   "playlistReorderSave": "Volgorde opslaan",
   "playlistReordered": "Volgorde van afspeellijsten gesynchroniseerd",
-  "playlistReorderFail": "Kon afspeellijsten niet herschikken"
+  "playlistReorderFail": "Kon afspeellijsten niet herschikken",
+  "storagePlugin": "Plug-incache {size}",
+  "storageLogs": "App-logboeken {size}",
+  "storageCategoryPlugin": "Plug-incache en logboeken",
+  "storageCategoryLogs": "App-logboeken",
+  "pluginSectionData": "Gegevens en cache",
+  "pluginCacheLimit": "Cachelimiet",
+  "pluginCacheLimitHint": "Oudste cache- en logbestanden worden verwijderd bij overschrijding; logboeken blijven 3 dagen bewaard",
+  "pluginCacheLimitFollow": "Volg app-limiet",
+  "pluginClearCache": "Cache wissen",
+  "pluginClearCacheDetail": "In gebruik {size} · Wist tijdelijke cache en logboeken, behoudt aanmelding en instellingen",
+  "pluginCacheCleared": "Cache van {name} gewist",
+  "pluginClearUserData": "Gebruikersgegevens wissen",
+  "pluginClearUserDataDetail": "In gebruik {size} · Bevat accountgegevens, instellingen en geïmporteerde lokale data",
+  "pluginClearUserDataTitle": "Gebruikersgegevens van {name} wissen",
+  "pluginClearUserDataMessage": "Meldt de plug-in af en verwijdert alle instellingen, geïmporteerde gegevens en cache.",
+  "pluginUserDataCleared": "Gebruikersgegevens van {name} gereset"
 }

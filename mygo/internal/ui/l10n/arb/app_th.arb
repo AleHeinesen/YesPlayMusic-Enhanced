@@ -744,5 +744,21 @@
   "playlistReorderFixed": "ปักหมุด",
   "playlistReorderSave": "บันทึกลำดับ",
   "playlistReordered": "ซิงก์ลำดับเพลย์ลิสต์แล้ว",
-  "playlistReorderFail": "ไม่สามารถจัดลำดับเพลย์ลิสต์ได้"
+  "playlistReorderFail": "ไม่สามารถจัดลำดับเพลย์ลิสต์ได้",
+  "storagePlugin": "แคชปลั๊กอิน {size}",
+  "storageLogs": "บันทึกแอป {size}",
+  "storageCategoryPlugin": "แคชและบันทึกปลั๊กอิน",
+  "storageCategoryLogs": "บันทึกแอปพลิเคชัน",
+  "pluginSectionData": "ข้อมูลและแคช",
+  "pluginCacheLimit": "ขีดจำกัดแคช",
+  "pluginCacheLimitHint": "ลบแคชและบันทึกเก่าสุดอัตโนมัติเมื่อเกินขีดจำกัด เก็บบันทึกไว้ 3 วันและนับรวมในขีดจำกัดแคชแอป",
+  "pluginCacheLimitFollow": "ตามขีดจำกัดแอป",
+  "pluginClearCache": "ล้างแคช",
+  "pluginClearCacheDetail": "ใช้ไป {size} · ล้างแคชชั่วคราวและบันทึกปลั๊กอิน โดยยังคงบัญชีและการตั้งค่าไว้",
+  "pluginCacheCleared": "ล้างแคชของ {name} แล้ว",
+  "pluginClearUserData": "ล้างข้อมูลผู้ใช้",
+  "pluginClearUserDataDetail": "ใช้ไป {size} · รวมบัญชีผู้ใช้ การตั้งค่าปลั๊กอิน และข้อมูลที่นำเข้า",
+  "pluginClearUserDataTitle": "ล้างข้อมูลผู้ใช้ของ {name}",
+  "pluginClearUserDataMessage": "จะออกจากระบบบัญชีปลั๊กอินและลบการตั้งค่า ข้อมูลที่นำเข้า และแคชทั้งหมดเพื่อรีเซ็ตเป็นค่าเริ่มต้น",
+  "pluginUserDataCleared": "รีเซ็ตข้อมูลผู้ใช้ของ {name} แล้ว"
 }

@@ -743,5 +743,21 @@
   "playlistReorderFixed": "固定",
   "playlistReorderSave": "並び順を保存",
   "playlistReordered": "プレイリストの並び順を同期しました",
-  "playlistReorderFail": "プレイリストの並べ替えに失敗しました"
+  "playlistReorderFail": "プレイリストの並べ替えに失敗しました",
+  "storagePlugin": "プラグインキャッシュ {size}",
+  "storageLogs": "アプリログ {size}",
+  "storageCategoryPlugin": "プラグインのキャッシュとログ",
+  "storageCategoryLogs": "アプリログ",
+  "pluginSectionData": "データとキャッシュ",
+  "pluginCacheLimit": "キャッシュ上限",
+  "pluginCacheLimitHint": "上限を超えると古いキャッシュとログから自動削除されます。ログは3日間保持され全体のキャッシュ上限に含まれます",
+  "pluginCacheLimitFollow": "アプリ上限に従う",
+  "pluginClearCache": "キャッシュを削除",
+  "pluginClearCacheDetail": "使用中 {size} · ログイン状態と設定を残し、一時キャッシュやログを削除します",
+  "pluginCacheCleared": "{name} のキャッシュを削除しました",
+  "pluginClearUserData": "ユーザーデータを削除",
+  "pluginClearUserDataDetail": "使用中 {size} · アカウント情報・設定・インポート済みデータを含みます",
+  "pluginClearUserDataTitle": "{name} のユーザーデータを削除",
+  "pluginClearUserDataMessage": "プラグインからサインアウトし、設定・インポート済みデータ・キャッシュをすべて削除して初期状態に戻します。",
+  "pluginUserDataCleared": "{name} のユーザーデータを初期化しました"
 }

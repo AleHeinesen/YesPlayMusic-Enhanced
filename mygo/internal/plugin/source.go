@@ -116,6 +116,8 @@ type SourceOptions struct {
 	Slice         time.Duration                                // how long JS may run at once; 0 is the default
 	Client        *http.Client                                 // HTTP client for plugin fetch calls; nil uses default
 	LogFor        func(dir string) func(level, message string) // StartAll's Log per plugin
+	CacheLimitFor func(id string) *int64                       // per-plugin cache cap; nil uses default
+	OnCacheGrow   func()                                       // called when a plugin writes cache/log files
 	Ask           func(s *Source, op string, args map[string]any) (any, error)
 	// Closing is told when a plugin closes or fails to load, so what it asked
 	// of the app can be dropped.
@@ -162,9 +164,14 @@ func StartSource(dir string, o SourceOptions) (*Source, error) {
 		}
 	}
 	maps.Copy(s.settings, readSettings(s.dataDir))
+	var cacheLimit *int64
+	if o.CacheLimitFor != nil {
+		cacheLimit = o.CacheLimitFor(m.ID())
+	}
 	opts := Options{
 		Manifest: m, Dir: dir, DataDir: s.dataDir, Settings: s.settings, Language: o.Language,
 		Log: o.Log, Slice: o.Slice, Client: o.Client, AllowPrograms: o.AllowPrograms && len(m.Process) > 0,
+		CacheLimit: cacheLimit, OnCacheGrow: o.OnCacheGrow,
 		OnBroken: func(why *Error) { s.stop(why) },
 	}
 	if o.Ask != nil {
@@ -892,10 +899,17 @@ func (s *Source) ReorderPlaylists(ids []string, mine bool) error {
 }
 
 // ClearCache asks the plugin to clear any persistent caches it maintains
-// (called when the user clears the app's API cache in Settings -> Storage).
+// (called when the user clears plugin cache in Settings).
 func (s *Source) ClearCache() error {
 	_, err := s.call(OpClearCache, nil)
 	return err
+}
+
+// SetCacheLimit updates this plugin runtime's per-plugin cache cap in bytes.
+func (s *Source) SetCacheLimit(maxBytes int64) {
+	if s != nil && s.rt != nil {
+		s.rt.SetCacheLimit(maxBytes)
+	}
 }
 
 // Lyrics are a song's lyrics.

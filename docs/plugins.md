@@ -206,9 +206,12 @@ Available globals:
 | `host.arch` | `arm64`, `amd64`, etc. |
 | `host.dir` | Absolute plugin directory path. |
 | `host.dataDir` | Absolute plugin data directory path. |
+| `host.cacheDir` | Absolute plugin unified cache directory path (`<dataDir>/cache`). |
 | `host.pid` | The app's process ID. |
-| `host.storage.get(key)` / `.set(key, value)` / `.remove(key)` | Synchronous key-value store for JSON values, saved in `storage.json` (8 MB total). Useful for login state and cached data. |
+| `host.storage.get(key)` / `.set(key, value)` / `.remove(key)` | Synchronous key-value store for JSON values, saved in `storage.json` (8 MB total). Useful for login state and user configuration. |
 | `host.cache.invalidate(paths?)` | Invalidates this plugin's cached data (never another source's): no argument for everything, a string or an array of strings for specific logical paths. See [Caching](#caching). |
+| `host.cache.write(name, data)` / `.read(name)` / `.readText(name)` / `.remove(name)` / `.clear()` | Reads, writes, removes, or clears temporary cache files inside `<dataDir>/cache/<name>`. Files here are separated from user config/credentials, subject to the plugin's cache limit and the app's unified cache limit, and cleared when the user clears plugin cache. |
+| `host.cache.appendLog(name, text)` | Appends text to `<dataDir>/cache/logs/<name>.log` with automatic daily archiving (`<name>-YYYY-MM-DD.log`), 3-day retention, and no per-session write cap. |
 | `host.files.write(name, data)` | Writes `data` (a UTF-8 string, `Uint8Array` or `ArrayBuffer`) to `files/<name>` under the plugin data directory, returning a `file://` URL for use as an `imageUrl` or `AudioStream.url`. Use a relative `name`; subdirectories are allowed (e.g. `covers/1.jpg`), but not `..`, `:`, empty segments or a leading `/`. Maximum 32 MB per file. Useful for cover art and data too large for `storage`. |
 | `host.files.read(name)` / `.readText(name)` | Reads `files/<name>` as a `Uint8Array` or string, or returns `null` if missing. |
 | `host.files.url(name)` | Returns the file's `file://` URL if it exists, otherwise `null`. |
@@ -468,7 +471,7 @@ Use ES module `export` to expose functions by operation name. The app only calls
 | `reorderPlaylists` | `{ ids, mine }` | |
 | `clearCache` | | |
 
-For `clearCache`, plugins that persist their own routing or lookup caches can clear them when the user clears API cache in Settings → Storage.
+For `clearCache`, plugins that keep in-memory or persistent caches can reset them when the user clears plugin cache in Settings → Storage or in the plugin's Settings dialog. The host also clears `<dataDir>/cache/` automatically.
 
 For `movePlaylistTrack`, `to` is the final zero-based position of the moved item after removing the item at `from`.
 

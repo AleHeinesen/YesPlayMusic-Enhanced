@@ -156,6 +156,7 @@ func (s *Settings) Plugins() platform.PluginPrefs {
 	p.AutoUpdatePlugins = slices.Clone(p.AutoUpdatePlugins)
 	p.PluginOrigins = maps.Clone(p.PluginOrigins)
 	p.PluginLocalSources = maps.Clone(p.PluginLocalSources)
+	p.PluginCacheLimits = maps.Clone(p.PluginCacheLimits)
 	return p
 }
 
