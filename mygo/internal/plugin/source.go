@@ -82,6 +82,7 @@ const (
 	OpPlayEnded           Op = "playEnded"
 	OpPlayback            Op = "playback"
 	OpLyricsChanged       Op = "lyricsChanged"
+	OpClearCache          Op = "clearCache"
 )
 
 // KnownOps are the ops the app uses; other exports are the plugin's own.
@@ -91,7 +92,7 @@ var KnownOps = []Op{OpSignIn, OpSignOut, OpAccount, OpTestConnection, OpProfile,
 	OpSavePlaylist, OpCreatePlaylist, OpRenamePlaylist, OpUpdatePlaylist, OpUpdatePlaylistCover, OpDeletePlaylist, OpAddToPlaylist,
 	OpRemoveFromPlaylist, OpMovePlaylistTrack, OpReorderPlaylists, OpLyrics, OpLookupLyrics, OpQualities, OpStream, OpSimilar, OpStation, OpDislike,
 	OpTrackMenu, OpMenuAction, OpComments, OpCommentReplies, OpAlbumComments, OpAlbumCommentReplies, OpPostComment, OpLikeComment, OpTrackStats, OpChorus, OpNowPlaying, OpScrobble,
-	OpPlayEnded, OpPlayback, OpLyricsChanged}
+	OpPlayEnded, OpPlayback, OpLyricsChanged, OpClearCache}
 
 // CallTrace is one call for the diagnostics page: never its arguments or
 // what it returned.
@@ -887,6 +888,13 @@ func (s *Source) MovePlaylistTrack(id string, from, to int) error {
 // group (mine=true for created playlists, mine=false for collected playlists).
 func (s *Source) ReorderPlaylists(ids []string, mine bool) error {
 	_, err := s.call(OpReorderPlaylists, map[string]any{"ids": ids, "mine": mine})
+	return err
+}
+
+// ClearCache asks the plugin to clear any persistent caches it maintains
+// (called when the user clears the app's API cache in Settings -> Storage).
+func (s *Source) ClearCache() error {
+	_, err := s.call(OpClearCache, nil)
 	return err
 }
 

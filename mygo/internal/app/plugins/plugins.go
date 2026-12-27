@@ -748,6 +748,24 @@ func (m *Manager) Sync(id, dir string) (SyncResult, error) {
 	return SyncResult{Status: Synced, Version: p.Manifest.Info.Version}, nil
 }
 
+// ClearCaches asks every loaded plugin that exports clearCache to wipe its
+// persistent caches (invoked when the user clears API cache in Settings).
+func (m *Manager) ClearCaches() {
+	m.mu.Lock()
+	list := slices.Clone(m.st.Plugins)
+	m.mu.Unlock()
+	for _, s := range list {
+		if s == nil || !s.Can(plugin.OpClearCache) {
+			continue
+		}
+		go func(src *plugin.Source) {
+			if err := src.ClearCache(); err != nil {
+				log.Printf("plugins: clearCache %s: %v", src.ID(), err)
+			}
+		}(s)
+	}
+}
+
 // Uninstall deletes a plugin's folder and data. A plugin that failed to
 // load may have no id: only its folder goes.
 func (m *Manager) Uninstall(id, dir string) {

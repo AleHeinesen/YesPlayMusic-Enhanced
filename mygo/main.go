@@ -464,6 +464,7 @@ func run() error {
 		Caches: caches(post, space, colors, content.Data, func() {
 			lists.ClearCache()
 			content.Forgot()
+			extensions.ClearCaches()
 		}, prefs, dirs.Cache),
 		DataRoot: func() pages.DataRoot {
 			activeRoot := dirs.Data
