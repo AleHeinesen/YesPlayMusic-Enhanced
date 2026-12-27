@@ -21,9 +21,21 @@ func newHTTPClient() *http.Client {
 	return &http.Client{Transport: t}
 }
 
-// maxFetches is how many requests of a plugin run at once; more wait. With
-// MaxBody it bounds what Go holds of bodies being read.
-const maxFetches = 8
+// maxFetches is how many external requests of a plugin run at once; more wait.
+// Loopback requests (e.g. a plugin's own local helper console) bypass this cap
+// so stalled third-party endpoints can never starve local health checks.
+const maxFetches = 16
+
+func isLoopbackHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		return true
+	}
+	if ip := net.ParseIP(h); ip != nil && ip.IsLoopback() {
+		return true
+	}
+	return false
+}
 
 var credentialHeaders = map[string]bool{"authorization": true, "cookie": true, "proxy-authorization": true}
 
@@ -54,14 +66,18 @@ func (r *Runtime) fetchStart(a args) error {
 	r.fetchMu.Lock()
 	r.fetches[id] = cancel
 	r.fetchMu.Unlock()
+	slots := r.fetchSlots
+	if isLoopbackHost(u.Hostname()) {
+		slots = r.loopbackSlots
+	}
 	go func() {
 		var meta map[string]any
 		var body []byte
 		var err error
 		select {
-		case r.fetchSlots <- struct{}{}:
+		case slots <- struct{}{}:
 			meta, body, err = r.fetch(ctx, u, a)
-			<-r.fetchSlots
+			<-slots
 		case <-ctx.Done():
 			err = ctx.Err()
 		}
