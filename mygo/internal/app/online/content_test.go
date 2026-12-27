@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
 	"github.com/qier222/YesPlayMusic/mygo/internal/plugin"
@@ -315,5 +316,91 @@ export function album({ id }) {
 	enriched := c.EnrichTrackFromCache(stale)
 	if len(enriched.Artists) != 1 || enriched.Artists[0].ID != "32977699" {
 		t.Fatalf("EnrichTrackFromCache = %+v, want artist ID 32977699", enriched.Artists)
+	}
+}
+
+func TestEnrichPlaylistDetailRecoversCrossDevicePlaceholderByMD5(t *testing.T) {
+	neDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(neDir, "plugin.json"), []byte(`{"id":"netease","name":"NetEase","version":"1.0.0","main":"index.js"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(neDir, "index.js"), []byte(`
+export function search({ query }) {
+  return {
+    tracks: [
+      {
+        id: "1951069525",
+        name: "精卫",
+        artists: [{ id: "32099752", name: "30年前，50年后" }],
+        album: { id: "137950781", name: "丧失年轻，勿失年华", imageUrl: "https://p2.music.126.net/cover.jpg" },
+        duration: 176181,
+      },
+    ],
+  };
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ne, err := plugin.StartSource(neDir, plugin.SourceOptions{DataRoot: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ne.Close()
+
+	c := &Content{
+		Data: &Data{Dir: t.TempDir()},
+		Plugin: func(id string) *plugin.Source {
+			if id == "netease" {
+				return ne
+			}
+			return nil
+		},
+		Sources: func() []*plugin.Source { return []*plugin.Source{ne} },
+		Post:    func(fn func()) { fn() },
+	}
+	// Simulates Windows opening a Kugou playlist containing a track force-added
+	// on macOS: no local storage.json externalTracks, Fallback == nil, ID has
+	// md5("netease:1951069525") = c929bc1b72e5fb974f2ffe149b1b0f29 with |0|0|.
+	placeholder := &model.Track{
+		Source:      "kugou-lite",
+		ID:          "c929bc1b72e5fb974f2ffe149b1b0f29|0|0|176",
+		Title:       "精卫",
+		Artists:     []model.ArtistRef{{ID: "", Name: "30年前，50年后"}},
+		Album:       model.AlbumRef{ID: "", Name: ""},
+		Duration:    176 * time.Second,
+		Unavailable: true,
+	}
+	detail := &model.PlaylistDetail{
+		Playlist: model.Playlist{ID: "pl-huayu", Tracks: []*model.Track{placeholder}},
+		Rows:     []model.PlaylistRow{{Track: placeholder}},
+	}
+	if !NeedsFallbackEnrich(detail) {
+		t.Fatal("expected NeedsFallbackEnrich = true for cross-device placeholder")
+	}
+	c.EnrichPlaylistDetail(detail)
+	if placeholder.Unavailable {
+		t.Fatal("expected recovered placeholder to become playable")
+	}
+	if placeholder.Fallback == nil || placeholder.Fallback.Source != "netease" || placeholder.Fallback.ID != "1951069525" {
+		t.Fatalf("unexpected recovered fallback: %+v", placeholder.Fallback)
+	}
+	if len(placeholder.Artists) != 1 || placeholder.Artists[0].ID != "32099752" {
+		t.Fatalf("unexpected recovered artists: %+v", placeholder.Artists)
+	}
+	if placeholder.Album.ID != "137950781" || placeholder.Album.Name != "丧失年轻，勿失年华" {
+		t.Fatalf("unexpected recovered album: %+v", placeholder.Album)
+	}
+
+	// Subsequent cache-only enrichment recovers a restored queue track instantly.
+	restored := &model.Track{
+		Source:      "kugou-lite",
+		ID:          "c929bc1b72e5fb974f2ffe149b1b0f29|0|0|176",
+		Title:       "精卫",
+		Artists:     []model.ArtistRef{{ID: "", Name: "30年前，50年后"}},
+		Unavailable: true,
+	}
+	fromCache := c.EnrichTrackFromCache(restored)
+	if fromCache.Fallback == nil || fromCache.Fallback.Source != "netease" || len(fromCache.Artists) != 1 || fromCache.Artists[0].ID != "32099752" {
+		t.Fatalf("EnrichTrackFromCache failed for cross-device placeholder: %+v", fromCache)
 	}
 }

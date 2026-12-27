@@ -498,20 +498,30 @@ func NeedsFallbackEnrich(d *model.PlaylistDetail) bool {
 		if trackNeedsFallbackArtistIDs(t) {
 			return true
 		}
+		if _, ok := syntheticPlaceholderHash(t); ok {
+			return true
+		}
 	}
 	for _, r := range d.Rows {
 		if trackNeedsFallbackArtistIDs(r.Track) {
+			return true
+		}
+		if _, ok := syntheticPlaceholderHash(r.Track); ok {
 			return true
 		}
 	}
 	return false
 }
 
-// EnrichTrackFromCache returns a shallow copy of t with missing Fallback
-// Artist IDs filled from the local disk album cache (no network I/O).
-// Returns t unchanged if no enrichment is needed or the album is not cached.
+// EnrichTrackFromCache returns a shallow copy of t with cross-device placeholder
+// metadata or missing Fallback Artist IDs filled from the local disk cache
+// (no network I/O). Returns t unchanged if no enrichment is cached.
 func (c *Content) EnrichTrackFromCache(t *model.Track) *model.Track {
-	if c == nil || c.Data == nil || !trackNeedsFallbackArtistIDs(t) {
+	if c == nil || c.Data == nil || t == nil {
+		return t
+	}
+	t = c.recoverPlaceholderFromCache(t)
+	if !trackNeedsFallbackArtistIDs(t) {
 		return t
 	}
 	raw, _, ok := c.Data.Peek(c.key(t.Fallback.Source, "album/"+url.PathEscape(t.Album.ID)), PolicyAlbum)
@@ -572,21 +582,29 @@ func (c *Content) EnrichPlaylistDetail(d *model.PlaylistDetail) {
 	if c == nil || d == nil {
 		return
 	}
-	type albumKey struct{ source, id string }
-	var targets []*model.Track
-	seenPtr := map[*model.Track]bool{}
-	add := func(t *model.Track) {
-		if t == nil || seenPtr[t] || !trackNeedsFallbackArtistIDs(t) {
+	var allTracks []*model.Track
+	seenAll := map[*model.Track]bool{}
+	collect := func(t *model.Track) {
+		if t == nil || seenAll[t] {
 			return
 		}
-		seenPtr[t] = true
-		targets = append(targets, t)
+		seenAll[t] = true
+		allTracks = append(allTracks, t)
 	}
 	for _, t := range d.Tracks {
-		add(t)
+		collect(t)
 	}
 	for _, r := range d.Rows {
-		add(r.Track)
+		collect(r.Track)
+	}
+	c.recoverCrossDevicePlaceholders(allTracks)
+
+	type albumKey struct{ source, id string }
+	var targets []*model.Track
+	for _, t := range allTracks {
+		if trackNeedsFallbackArtistIDs(t) {
+			targets = append(targets, t)
+		}
 	}
 	if len(targets) == 0 {
 		return
