@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+## [3.2.13] - 2026-12-27
+
+- 优化网络智能传输（SmartTransport）切源速度：将直连/代理探测超时由 1800ms 降至 800ms，并在遇到 TLS/x509 证书错误时立即快速失败，避免在直连与代理之间重复空等。 / Accelerated SmartTransport source switching by reducing direct/proxy probe timeout from 1800ms to 800ms and failing fast on TLS/x509 certificate validation errors without redundant proxy-vs-direct retries.
+- 升级日志与插件缓存统一管理体系：
+  - 主程序与插件日志均改为**按日归档、默认保留 3 天、不设单次运行上限**，全部计入应用统一缓存上限（默认 5 GB），并在「设置 → 存储」中新增「插件缓存与日志」「应用日志」的占用统计与独立清理勾选。
+  - 新增插件统一缓存目录（`plugin-data/<id>/cache/`）与 `host.cache.{write,read,readText,remove,clear,appendLog}` 接口，将插件临时缓存与日志与账号/设置/导入脚本彻底物理隔离。
+  - 每个插件卡片的「设置」弹窗内新增「数据与缓存」区块（不放进 `⋯` 快捷菜单防误触），支持按插件配置缓存上限（默认 200 MB，可随总上限）、一键「清理缓存」（保留登录态与设置）以及带二次确认的「清理用户数据」（重置插件至初始状态）。
+  / Unified 3-day daily logging and plugin cache management: removed per-session log caps in favor of daily archiving with 3-day retention counted toward the unified 5 GB cache limit; added `plugin-data/<id>/cache/` and `host.cache.*` APIs separating plugin caches/logs from user credentials and settings; added Storage breakdown/clear checkboxes for Plugin Cache and App Logs, plus a dedicated Data & Cache section inside each plugin's Settings dialog (per-plugin cache limit defaulting to 200 MB, Clear Cache, and Clear User Data with confirmation).
+
 ## [3.2.12] - 2026-12-27
 
 - 新增歌单列表云端排序与置顶：在音乐库「创建的歌单」和「收藏的歌单」分组标题栏新增排序按钮，并支持歌单右键「置顶歌单」与「调整歌单顺序」拖拽弹窗，直接同步平台云端顺序（配合酷狗、网易云、林爱乐新版插件生效；酷狗与网易云支持自建与收藏歌单，QQ 音乐支持自建歌单，不支持的分组自动隐藏入口）。 / Added cloud playlist-list reordering and Pin to Top: reorder controls in Library's Created and Collected playlist headers plus right-click "Pin to top" and drag-and-drop reorder dialog that sync directly to each platform's cloud order (with updated Kugou, NetEase, and Multisource plugins; supports both created and collected on Kugou/NetEase and created playlists on QQ Music, hiding the entry where unsupported).
