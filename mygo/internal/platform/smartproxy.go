@@ -3,6 +3,8 @@ package platform
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
+	"errors"
 	"log"
 	"maps"
 	"net"
@@ -34,7 +36,7 @@ type probeCall struct {
 }
 
 const (
-	defaultProbeTimeout = 1800 * time.Millisecond
+	defaultProbeTimeout = 800 * time.Millisecond
 	defaultRouteTTL     = 10 * time.Minute
 )
 
@@ -224,7 +226,7 @@ func (t *SmartTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		if err == nil {
 			return resp, nil
 		}
-		if req.Context().Err() != nil || !canRetry(req, wrote) {
+		if req.Context().Err() != nil || isTLSValidationError(err) || !canRetry(req, wrote) {
 			return nil, err
 		}
 		retryReq, ok := rewindRequest(req)
@@ -245,7 +247,7 @@ func (t *SmartTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err == nil {
 		return resp, nil
 	}
-	if req.Context().Err() != nil || !canRetry(req, wrote) {
+	if req.Context().Err() != nil || isTLSValidationError(err) || !canRetry(req, wrote) {
 		return nil, err
 	}
 	retryReq, ok := rewindRequest(req)
@@ -363,6 +365,22 @@ func tracedRoundTrip(rt http.RoundTripper, req *http.Request) (*http.Response, b
 	traced := req.WithContext(httptrace.WithClientTrace(req.Context(), trace))
 	resp, err := rt.RoundTrip(traced)
 	return resp, wrote.Load(), err
+}
+
+func isTLSValidationError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var certVerify *tls.CertificateVerificationError
+	var certInvalid x509.CertificateInvalidError
+	var hostErr x509.HostnameError
+	var unknownAuth x509.UnknownAuthorityError
+	var sysRoots x509.SystemRootsError
+	return errors.As(err, &certVerify) ||
+		errors.As(err, &certInvalid) ||
+		errors.As(err, &hostErr) ||
+		errors.As(err, &unknownAuth) ||
+		errors.As(err, &sysRoots)
 }
 
 func canRetry(req *http.Request, wrote bool) bool {
