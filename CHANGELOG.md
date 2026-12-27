@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+## [3.2.14] - 2026-12-27
+
+- 修复强行加入其他平台歌单的跨源曲目（带 `Fallback`）专辑与歌手跳转错误及歌手不可点的问题：
+  - 统一歌单列表、正在播放页、右下角 `⋯` 菜单与右键菜单的路由源判定（`Links.TrackSource`），专辑与歌手跳转一律走 `Fallback.Source`，目标插件未启用时不再回落到当前歌单音源导致跨平台 ID 撞号。
+  - 强行加歌（`AddExternalToPlaylist`）新增传递完整 `artistItems`（含歌手 ID），配合酷狗插件 `v1.4.8` 持久化并强制覆盖占位符元数据。
+  - 对歌单和旧播放队列中已存在的历史外源曲目，自动从原平台专辑缓存补全缺失的歌手 ID，无需删歌重加即可恢复歌单歌手可点击与 `⋯`「查看歌手」。
+  / Fixed album/artist navigation and unclickable artists for cross-source tracks force-added to another platform's playlist: unified `Links.TrackSource` across playlist rows, Now Playing, and track `⋯` / context menus so album and artist links always route to `Fallback.Source` (never colliding IDs on the host playlist's source); passed `artistItems` (including artist IDs) in `AddExternalToPlaylist` for Kugou plugin `v1.4.8`; and automatically backfilled missing artist IDs for existing playlist and restored queue entries from the fallback source's cached album detail.
+
 ## [3.2.13] - 2026-12-27
 
 - 优化网络智能传输（SmartTransport）切源速度：将直连/代理探测超时由 1800ms 降至 800ms，并在遇到 TLS/x509 证书错误时立即快速失败，避免在直连与代理之间重复空等。 / Accelerated SmartTransport source switching by reducing direct/proxy probe timeout from 1800ms to 800ms and failing fast on TLS/x509 certificate validation errors without redundant proxy-vs-direct retries.
