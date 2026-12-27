@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+## [3.2.12] - 2026-12-27
+
+- 新增歌单列表云端排序与置顶：在音乐库「创建的歌单」和「收藏的歌单」分组标题栏新增排序按钮，并支持歌单右键「置顶歌单」与「调整歌单顺序」拖拽弹窗，直接同步平台云端顺序（配合酷狗、网易云、林爱乐新版插件生效；酷狗与网易云支持自建与收藏歌单，QQ 音乐支持自建歌单，不支持的分组自动隐藏入口）。 / Added cloud playlist-list reordering and Pin to Top: reorder controls in Library's Created and Collected playlist headers plus right-click "Pin to top" and drag-and-drop reorder dialog that sync directly to each platform's cloud order (with updated Kugou, NetEase, and Multisource plugins; supports both created and collected on Kugou/NetEase and created playlists on QQ Music, hiding the entry where unsupported).
+- 升级跨平台曲目匹配引擎（通用歌曲指纹 + 三阶段召回漏斗）：综合歌名核心公共文本块重叠、歌手、专辑、时长与版本标签（原唱 / Inst / Cover / Live 等）计算匹配度，并按「直接搜索 → 专辑曲目表兜底 → 跨语种/边缘短语回退」三级提前终止，显著提升跨平台双语标题与副标题歌曲的无损匹配成功率。 / Upgraded cross-platform track matching with universal track fingerprints and a 3-stage early-stopping recall funnel (direct search → album tracklist lookup → cross-script/edge-phrase fallback) scoring core-title overlap, artist, album, duration, and version qualifiers (Original/Inst/Cover/Live).
+- 优化播放队列与曲目定位交互：播放队列右侧新增精简垂直滚动条，并将队列、歌单、专辑、歌手与音乐库歌曲页的「定位当前播放歌曲」按钮统一收进顶部工具栏，不再遮挡右侧歌曲时长。 / Refined playback queue and track-locate UX: added a slim vertical scrollbar to the playback queue and moved all "Locate current track" buttons inline into list headers and toolbars so they no longer overlap track durations.
+- 修复插件并发网络请求互相阻塞的问题：将插件外部 HTTP 并发上限提升至 16，并为本机回环地址（`127.0.0.1` / `localhost` / `::1`）拆分独立并发池，避免慢速或卡死的第三方音源饿死插件本地控制台心跳导致误报断连。 / Fixed plugin network starvation by raising the external fetch concurrency cap to 16 and isolating loopback requests (`127.0.0.1` / `localhost` / `::1`) into a dedicated pool so stalled third-party endpoints can no longer starve local plugin consoles.
+- 修复 Windows 静默更新与全平台更新后点击「立即重启」关闭但未自动拉起的问题：改用原生 `mygo.App.Relaunch` 并补齐 Windows 静默安装器 `/RELAUNCH=1` 重启路径与诊断日志。 / Fixed Windows silent updates and in-app "Restart Now" closing without relaunching by switching to native `mygo.App.Relaunch` and adding the `/RELAUNCH=1` relaunch path and diagnostic logging to the Windows installer.
+
 ## [3.2.11] - 2026-12-27
 
 - 修复正在播放页顶部「喜欢数」与「评论数」在当前平台有音源时仍显示其他平台最高数据的问题：当开启自动择优音质（AutoBest）切换到其他平台更高音质音频流时，不再误判为当前平台无音源，依然优先展示当前平台的喜欢数与评论数；仅在当前平台确实无音源（无版权、强行加入跨平台歌曲、播放时回落到其他平台，或本地歌曲）时才触发全平台择优排序。 / Fixed Now Playing likes and comments stats showing another platform's counts when the current platform actually has audio: switching audio streams to another platform for higher quality via AutoBest is no longer misclassified as a missing source, so the track's own platform stats stay preferred and cross-platform ranking only runs for unavailable, force-added fallback, runtime-fallback, or local tracks.
