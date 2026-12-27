@@ -1093,3 +1093,96 @@ export function stream({ id, quality }) { return { url: "https://ne.test/" + id,
 		t.Fatalf("PeekBestTarget = (%q, %q, %q, %v), want cached (kugou-lite, kg1, lossless, true)", pSrc, pID, pQ, pOK)
 	}
 }
+
+func TestResolveBestTargetDelegatesToTrackMatchRecallFunnel(t *testing.T) {
+	makePlugin := func(id, name, js string) *plugin.Source {
+		t.Helper()
+		dir := filepath.Join(t.TempDir(), id)
+		_ = os.MkdirAll(dir, 0o755)
+		manifest := `{"id":"` + id + `","name":"` + name + `","version":"1.0.0","main":"index.js"}`
+		if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "index.js"), []byte(js), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		s, err := plugin.StartSource(dir, plugin.SourceOptions{DataRoot: t.TempDir()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		return s
+	}
+	ne := makePlugin("netease", "网易云音乐", `
+export function search({ query, kind }) {
+  if (kind === "albums") {
+    if (query.toLowerCase().includes("city lights vol.2")) {
+      return { albums: [{ id: "al_cl2", name: "City Lights Vol.2", artists: [{ name: "Azure.Quartet" }] }] };
+    }
+    return { albums: [] };
+  }
+  if (query.includes("月光小夜曲")) {
+    return { tracks: [{ id: "wrong", name: "月光小夜曲", artists: [{ name: "Other Band" }], album: { name: "Other" }, duration: 255000 }] };
+  }
+  if (query === "Midnight Breeze azure.quartet") {
+    return {
+      tracks: [
+        { id: "tr_mb", name: "Midnight Breeze", artists: [{ name: "Azure.Quartet" }], album: { name: "City Lights Vol.2" }, duration: 215000 },
+        { id: "tr_br", name: "breeze", artists: [{ name: "Azure.Quartet" }], album: { name: "City Lights Vol.2" }, duration: 260000 },
+      ],
+    };
+  }
+  return { tracks: [] };
+}
+export function album({ id }) {
+  if (id === "al_cl2") {
+    return {
+      album: { id: "al_cl2", name: "City Lights Vol.2", artists: [{ name: "Azure.Quartet" }] },
+      tracks: [
+        { id: "tr_mb", name: "Midnight Breeze", artists: [{ name: "Azure.Quartet" }], album: { name: "City Lights Vol.2" }, duration: 215000 },
+        { id: "tr_br", name: "breeze", artists: [{ name: "Azure.Quartet" }], album: { name: "City Lights Vol.2" }, duration: 260000 },
+      ],
+    };
+  }
+  return { album: { id }, tracks: [] };
+}
+export function qualities({ id }) { return [{ id: "lossless", size: 28000000, available: true }]; }
+export function stream({ id, quality }) { return { url: "https://ne.test/" + id, type: "flac", quality }; }
+`)
+	kg := makePlugin("kugou-lite", "酷狗音乐 Lite", `
+export function qualities({ id }) { return [{ id: "high", size: 8400000, available: true }]; }
+export function stream({ id, quality }) { return { url: "https://kg.test/" + id, type: "mp3", quality }; }
+`)
+	pluginsMap := map[string]*plugin.Source{"kugou-lite": kg, "netease": ne}
+	c := &Content{
+		Data:     &Data{Dir: t.TempDir()},
+		Plugin:   func(id string) *plugin.Source { return pluginsMap[id] },
+		Sources:  func() []*plugin.Source { return []*plugin.Source{kg, ne} },
+		Chosen:   func() string { return "kugou-lite" },
+		AutoBest: func() bool { return true },
+		Post:     func(f func()) { f() },
+	}
+	// Stage-2 album tracklist lookup via imported trackmatch package.
+	trAlbum := &model.Track{
+		Source:   "kugou-lite",
+		ID:       "kg_mb",
+		Title:    "Midnight Breeze ~月光小夜曲~",
+		Artists:  []model.ArtistRef{{Name: "azure.quartet"}},
+		Album:    model.AlbumRef{Name: "City Lights Vol.2"},
+		Duration: 215 * time.Second,
+	}
+	if src, id, q, ok := c.ResolveBestTarget(trAlbum); !ok || src != "netease" || id != "tr_mb" || q != "lossless" {
+		t.Fatalf("Stage-2 ResolveBestTarget = (%q, %q, %q, %v), want (netease, tr_mb, lossless, true)", src, id, q, ok)
+	}
+	// Stage-3 edge-phrase fallback for album-less same-script prefix via imported trackmatch package.
+	trSingle := &model.Track{
+		Source:   "kugou-lite",
+		ID:       "kg_single",
+		Title:    "warm sunset Midnight Breeze",
+		Artists:  []model.ArtistRef{{Name: "azure.quartet"}},
+		Duration: 215 * time.Second,
+	}
+	if src, id, q, ok := c.ResolveBestTarget(trSingle); !ok || src != "netease" || id != "tr_mb" || q != "lossless" {
+		t.Fatalf("Stage-3 ResolveBestTarget = (%q, %q, %q, %v), want (netease, tr_mb, lossless, true)", src, id, q, ok)
+	}
+}
