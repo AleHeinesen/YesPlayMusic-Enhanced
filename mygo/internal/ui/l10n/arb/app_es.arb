@@ -739,5 +739,21 @@
   "playlistReorderFixed": "Fija",
   "playlistReorderSave": "Guardar orden",
   "playlistReordered": "Orden de listas sincronizado",
-  "playlistReorderFail": "No se pudo reordenar las listas"
+  "playlistReorderFail": "No se pudo reordenar las listas",
+  "storagePlugin": "Caché de plugins {size}",
+  "storageLogs": "Registros {size}",
+  "storageCategoryPlugin": "Caché y registros de plugins",
+  "storageCategoryLogs": "Registros de la aplicación",
+  "pluginSectionData": "Datos y caché",
+  "pluginCacheLimit": "Límite de caché",
+  "pluginCacheLimitHint": "Al superar el límite se borran los archivos más antiguos; los registros se conservan 3 días",
+  "pluginCacheLimitFollow": "Seguir límite general",
+  "pluginClearCache": "Borrar caché",
+  "pluginClearCacheDetail": "En uso {size} · Borra caché temporal y registros del plugin sin afectar la sesión ni los ajustes",
+  "pluginCacheCleared": "Caché de {name} borrada",
+  "pluginClearUserData": "Borrar datos de usuario",
+  "pluginClearUserDataDetail": "En uso {size} · Incluye cuenta, ajustes del plugin y datos importados",
+  "pluginClearUserDataTitle": "Borrar datos de usuario de {name}",
+  "pluginClearUserDataMessage": "Cerrará la sesión del plugin y eliminará todos sus ajustes, datos importados y caché.",
+  "pluginUserDataCleared": "Datos de usuario de {name} restablecidos"
 }

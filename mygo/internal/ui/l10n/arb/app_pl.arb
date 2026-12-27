@@ -739,5 +739,21 @@
   "playlistReorderFixed": "Przypięta",
   "playlistReorderSave": "Zapisz kolejność",
   "playlistReordered": "Kolejność playlist zsynchronizowana",
-  "playlistReorderFail": "Nie udało się zmienić kolejności playlist"
+  "playlistReorderFail": "Nie udało się zmienić kolejności playlist",
+  "storagePlugin": "Pamięć podręczna wtyczek {size}",
+  "storageLogs": "Dzienniki aplikacji {size}",
+  "storageCategoryPlugin": "Pamięć podręczna i dzienniki wtyczek",
+  "storageCategoryLogs": "Dzienniki aplikacji",
+  "pluginSectionData": "Dane i pamięć podręczna",
+  "pluginCacheLimit": "Limit pamięci podręcznej",
+  "pluginCacheLimitHint": "Najstarsze pliki są usuwane po przekroczeniu limitu; dzienniki są przechowywane przez 3 dni",
+  "pluginCacheLimitFollow": "Zgodnie z limitem aplikacji",
+  "pluginClearCache": "Wyczyść pamięć podręczną",
+  "pluginClearCacheDetail": "Zajmuje {size} · Czyści pamięć podręczną i dzienniki wtyczki, zachowując logowanie i ustawienia",
+  "pluginCacheCleared": "Wyczyszczono pamięć podręczną wtyczki {name}",
+  "pluginClearUserData": "Wyczyść dane użytkownika",
+  "pluginClearUserDataDetail": "Zajmuje {size} · Zawiera dane logowania, ustawienia i zaimportowane pliki",
+  "pluginClearUserDataTitle": "Wyczyścić dane użytkownika wtyczki {name}?",
+  "pluginClearUserDataMessage": "Wyloguje wtyczkę i usunie wszystkie ustawienia, zaimportowane dane oraz pamięć podręczną.",
+  "pluginUserDataCleared": "Zresetowano dane użytkownika wtyczki {name}"
 }

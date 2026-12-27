@@ -739,5 +739,21 @@
   "playlistReorderFixed": "Sabit",
   "playlistReorderSave": "Sırayı kaydet",
   "playlistReordered": "Çalma listesi sırası senkronize edildi",
-  "playlistReorderFail": "Çalma listeleri sıralanamadı"
+  "playlistReorderFail": "Çalma listeleri sıralanamadı",
+  "storagePlugin": "Eklenti önbelleği {size}",
+  "storageLogs": "Uygulama günlükleri {size}",
+  "storageCategoryPlugin": "Eklenti önbelleği ve günlükler",
+  "storageCategoryLogs": "Uygulama günlükleri",
+  "pluginSectionData": "Veri ve Önbellek",
+  "pluginCacheLimit": "Önbellek sınırı",
+  "pluginCacheLimitHint": "Sınır aşıldığında en eski önbellek ve günlükler silinir; günlükler 3 gün saklanır",
+  "pluginCacheLimitFollow": "Uygulama sınırını izle",
+  "pluginClearCache": "Önbelleği temizle",
+  "pluginClearCacheDetail": "{size} kullanılıyor · Oturum ve ayarları koruyarak geçici önbellek ve günlükleri temizler",
+  "pluginCacheCleared": "{name} önbelleği temizlendi",
+  "pluginClearUserData": "Kullanıcı verilerini sil",
+  "pluginClearUserDataDetail": "{size} kullanılıyor · Hesap oturumu, eklenti ayarları ve içe aktarılan verileri içerir",
+  "pluginClearUserDataTitle": "{name} kullanıcı verilerini sil",
+  "pluginClearUserDataMessage": "Eklenti oturumunu kapatır ve tüm ayarları, içe aktarılan verileri ve önbelleği silerek sıfırlar.",
+  "pluginUserDataCleared": "{name} kullanıcı verileri sıfırlandı"
 }

@@ -739,5 +739,21 @@
   "playlistReorderFixed": "Закреплён",
   "playlistReorderSave": "Сохранить порядок",
   "playlistReordered": "Порядок плейлистов синхронизирован",
-  "playlistReorderFail": "Не удалось изменить порядок плейлистов"
+  "playlistReorderFail": "Не удалось изменить порядок плейлистов",
+  "storagePlugin": "Кэш плагинов {size}",
+  "storageLogs": "Журналы {size}",
+  "storageCategoryPlugin": "Кэш и журналы плагинов",
+  "storageCategoryLogs": "Журналы приложения",
+  "pluginSectionData": "Данные и кэш",
+  "pluginCacheLimit": "Лимит кэша",
+  "pluginCacheLimitHint": "При превышении удаляются самые старые файлы; журналы хранятся 3 дня и входят в общий лимит",
+  "pluginCacheLimitFollow": "Общий лимит",
+  "pluginClearCache": "Очистить кэш",
+  "pluginClearCacheDetail": "Занято {size} · Очищает временный кэш и журналы плагина, сохраняя вход и настройки",
+  "pluginCacheCleared": "Кэш плагина {name} очищен",
+  "pluginClearUserData": "Сбросить данные",
+  "pluginClearUserDataDetail": "Занято {size} · Включает аккаунт, настройки плагина и импортированные файлы",
+  "pluginClearUserDataTitle": "Сбросить данные плагина {name}",
+  "pluginClearUserDataMessage": "Выполнит выход из аккаунта плагина и удалит все настройки, импортированные данные и кэш.",
+  "pluginUserDataCleared": "Данные плагина {name} сброшены"
 }

@@ -80,6 +80,9 @@ type PluginPrefs struct {
 	PluginOrigins map[string]string `json:"pluginOrigins"`
 	// PluginLocalSources are the folders plugins were copied from.
 	PluginLocalSources map[string]string `json:"pluginLocalSources"`
+	// PluginCacheLimits caps each plugin's unified cache folder in bytes
+	// (missing key = default 200 MB, 0 = no per-plugin cap).
+	PluginCacheLimits map[string]int64 `json:"pluginCacheLimits,omitempty"`
 }
 
 // PrefsFile keeps Prefs on disk.

@@ -739,5 +739,21 @@
   "playlistReorderFixed": "Tetap",
   "playlistReorderSave": "Simpan urutan",
   "playlistReordered": "Urutan playlist disinkronkan",
-  "playlistReorderFail": "Gagal mengurutkan playlist"
+  "playlistReorderFail": "Gagal mengurutkan playlist",
+  "storagePlugin": "Cache plugin {size}",
+  "storageLogs": "Log aplikasi {size}",
+  "storageCategoryPlugin": "Cache & log plugin",
+  "storageCategoryLogs": "Log aplikasi",
+  "pluginSectionData": "Data & Cache",
+  "pluginCacheLimit": "Batas cache",
+  "pluginCacheLimitHint": "Berkas cache dan log terlama dihapus otomatis saat melewati batas; log disimpan 3 hari",
+  "pluginCacheLimitFollow": "Ikuti batas aplikasi",
+  "pluginClearCache": "Bersihkan cache",
+  "pluginClearCacheDetail": "Terpakai {size} · Menghapus cache sementara dan log plugin tanpa menghapus akun dan pengaturan",
+  "pluginCacheCleared": "Cache {name} dibersihkan",
+  "pluginClearUserData": "Hapus data pengguna",
+  "pluginClearUserDataDetail": "Terpakai {size} · Termasuk akun, pengaturan plugin, dan data lokal impor",
+  "pluginClearUserDataTitle": "Hapus data pengguna {name}",
+  "pluginClearUserDataMessage": "Tindakan ini akan keluar dari akun plugin dan menghapus semua pengaturan, data impor, dan cache.",
+  "pluginUserDataCleared": "Data pengguna {name} telah direset"
 }

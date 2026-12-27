@@ -5,9 +5,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func readLog(t *testing.T, dir string) string {
+	t.Helper()
 	b, err := os.ReadFile(filepath.Join(dir, "app.log"))
 	if err != nil {
 		t.Fatal(err)
@@ -15,35 +17,91 @@ func readLog(t *testing.T, dir string) string {
 	return string(b)
 }
 
-func TestABigLogIsRotatedOnStart(t *testing.T) {
+func TestPreviousDayLogIsArchivedAndOldLogsPruned(t *testing.T) {
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "app.log"), []byte(strings.Repeat("x", LogRotateBytes+1)), 0o600)
-	l, err := OpenLog(dir)
+	now := time.Date(2026, 12, 27, 15, 0, 0, 0, time.Local)
+	yesterday := now.AddDate(0, 0, -1)
+	oldFile := filepath.Join(dir, "app-2026-12-23.log")
+	recentFile := filepath.Join(dir, "app-2026-12-25.log")
+	if err := os.WriteFile(oldFile, []byte("ancient\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(recentFile, []byte("recent\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	active := filepath.Join(dir, "app.log")
+	if err := os.WriteFile(active, []byte("yesterday line\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(active, yesterday, yesterday); err != nil {
+		t.Fatal(err)
+	}
+
+	l, err := openLogAt(dir, func() time.Time { return now })
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer l.Close()
-	l.Line("I", "new")
-	if st, err := os.Stat(filepath.Join(dir, "app.1.log")); err != nil || st.Size() != LogRotateBytes+1 {
-		t.Errorf("rotated: %v", err)
+	l.Line("I", "today")
+
+	if _, err := os.Stat(oldFile); !os.IsNotExist(err) {
+		t.Fatalf("expected 4-day-old archive to be pruned, stat err=%v", err)
 	}
-	if got := readLog(t, dir); !strings.HasSuffix(got, " I new\n") || len(got) > 100 {
-		t.Errorf("log %q", got)
+	if _, err := os.Stat(recentFile); err != nil {
+		t.Fatalf("expected 2-day-old archive to remain: %v", err)
+	}
+	archived, err := os.ReadFile(filepath.Join(dir, "app-2026-12-26.log"))
+	if err != nil || string(archived) != "yesterday line\n" {
+		t.Fatalf("expected yesterday log archived, got %q err=%v", string(archived), err)
+	}
+	if got := readLog(t, dir); !strings.HasSuffix(got, " I today\n") || strings.Contains(got, "yesterday") {
+		t.Fatalf("unexpected active log %q", got)
 	}
 }
 
-func TestARunIsCapped(t *testing.T) {
+func TestRunHasNoSessionCapAndRollsAcrossMidnight(t *testing.T) {
 	dir := t.TempDir()
-	l, _ := OpenLog(dir)
+	cur := time.Date(2026, 12, 27, 23, 59, 0, 0, time.Local)
+	l, err := openLogAt(dir, func() time.Time { return cur })
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer l.Close()
+
+	// Write >6 MB in one session; nothing is dropped.
 	big := strings.Repeat("y", 1<<20)
 	for range 6 {
 		l.Line("I", big)
 	}
-	l.Line("I", "after")
+	l.Line("I", "still-logged")
 	text := readLog(t, dir)
-	if len(text) >= LogSessionBytes+200 || !strings.Contains(text, "Log limit reached") || strings.Contains(text, "after") {
-		t.Errorf("%d bytes", len(text))
+	if len(text) < 6<<20 || !strings.Contains(text, "still-logged") {
+		t.Fatalf("expected unbounded session log, got %d bytes", len(text))
+	}
+
+	// Cross midnight: previous day rolls to app-2026-12-27.log.
+	cur = time.Date(2026, 12, 28, 0, 1, 0, 0, time.Local)
+	l.Line("I", "after-midnight")
+	if st, err := os.Stat(filepath.Join(dir, "app-2026-12-27.log")); err != nil || st.Size() < 6<<20 {
+		t.Fatalf("expected rolled log for 2026-12-27, err=%v", err)
+	}
+	if got := readLog(t, dir); !strings.HasSuffix(got, " I after-midnight\n") {
+		t.Fatalf("unexpected active log after midnight: %q", got)
+	}
+
+	// Clear wipes both archived and active logs cleanly and stays writable.
+	if l.Size() < 6<<20 {
+		t.Fatalf("expected Size >= 6MB, got %d", l.Size())
+	}
+	if err := l.Clear(); err != nil {
+		t.Fatal(err)
+	}
+	if l.Size() != 0 {
+		t.Fatalf("expected Size == 0 after Clear, got %d", l.Size())
+	}
+	l.Line("I", "fresh")
+	if got := readLog(t, dir); !strings.HasSuffix(got, " I fresh\n") {
+		t.Fatalf("expected writable after Clear, got %q", got)
 	}
 }
 

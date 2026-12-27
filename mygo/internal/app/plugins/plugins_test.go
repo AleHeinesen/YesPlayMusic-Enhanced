@@ -572,3 +572,66 @@ func TestAFailedReplacementLeavesTheOldPlugin(t *testing.T) {
 		t.Fatalf("left %v", left)
 	}
 }
+
+func TestPluginCacheLimitsClearCacheAndClearUserData(t *testing.T) {
+	e := newEnv(t, nil)
+	writePlugin(t, filepath.Join(e.tmp, "support", "plugins", "demo"), pluginSpec{
+		id: "demo", name: "Demo", version: "1.0.0",
+		body: `
+export async function home() {
+  host.storage.set("token", "secret");
+  host.cache.write("temp.json", "x".repeat(2000));
+  host.cache.appendLog("diagnostics", "line1\n");
+  return { sections: [] };
+}
+export async function clearCache() {
+  host.cache.clear();
+  return { ok: true };
+}
+`,
+	})
+	e.m.Load()
+	s := e.m.Plugin("demo")
+	if s == nil {
+		t.Fatal("expected demo plugin running")
+	}
+	if _, err := s.Home(); err != nil {
+		t.Fatal(err)
+	}
+	if e.m.PluginCacheSize("demo") < 2000 {
+		t.Fatalf("expected cache >= 2000 bytes, got %d", e.m.PluginCacheSize("demo"))
+	}
+	if e.m.PluginUserDataSize("demo") == 0 {
+		t.Fatal("expected non-zero user data size")
+	}
+	if e.m.AllPluginCachesSize() != e.m.PluginCacheSize("demo") {
+		t.Fatalf("AllPluginCachesSize mismatch: %d vs %d", e.m.AllPluginCachesSize(), e.m.PluginCacheSize("demo"))
+	}
+
+	// Lower per-plugin cache limit and verify automatic trim works.
+	e.m.SetCacheLimit("demo", 512)
+	if e.m.CacheLimit("demo") != 512 {
+		t.Fatalf("expected CacheLimit 512, got %d", e.m.CacheLimit("demo"))
+	}
+	if e.m.PluginCacheSize("demo") > 512 {
+		t.Fatalf("expected cache trimmed <= 512, got %d", e.m.PluginCacheSize("demo"))
+	}
+
+	// ClearPluginCache clears cache & logs while preserving user data (token in storage.json).
+	e.m.ClearPluginCache("demo", s.Dir())
+	if e.m.PluginCacheSize("demo") != 0 {
+		t.Fatalf("expected 0 cache size after ClearPluginCache, got %d", e.m.PluginCacheSize("demo"))
+	}
+	if e.m.PluginUserDataSize("demo") == 0 {
+		t.Fatal("expected user data preserved after ClearPluginCache")
+	}
+
+	// ClearPluginUserData wipes everything in plugin-data/demo and reloads plugin cleanly.
+	e.m.ClearPluginUserData("demo")
+	if e.m.PluginUserDataSize("demo") != 0 || e.m.PluginCacheSize("demo") != 0 {
+		t.Fatalf("expected all plugin-data wiped, user=%d cache=%d", e.m.PluginUserDataSize("demo"), e.m.PluginCacheSize("demo"))
+	}
+	if e.m.Plugin("demo") == nil {
+		t.Fatal("expected demo plugin reloaded after ClearPluginUserData")
+	}
+}

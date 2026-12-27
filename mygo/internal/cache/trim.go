@@ -16,7 +16,10 @@ import (
 type Space struct {
 	Audio  *Audio
 	Thumbs *Thumbs
-	Others func() int64 // what else counts, and is trimmed apart
+	Others func() int64 // what else counts toward the unified cache limit
+	// ExtraEvict reclaims additional bytes (archived logs, plugin caches) when
+	// evicting audio and thumbnails alone cannot bring total usage under cap.
+	ExtraEvict func(needBytes int64) int64
 
 	limit atomic.Int64
 	soon  atomic.Bool
@@ -81,6 +84,11 @@ func (s *Space) Trim() {
 		}
 		if k.remove() {
 			total -= k.bytes
+		}
+	}
+	if total > limit/10*9 && s.ExtraEvict != nil {
+		if freed := s.ExtraEvict(total - limit/10*9); freed > 0 {
+			total -= freed
 		}
 	}
 	if total > limit {

@@ -739,5 +739,21 @@
   "playlistReorderFixed": "고정",
   "playlistReorderSave": "순서 저장",
   "playlistReordered": "플레이리스트 순서가 동기화되었습니다",
-  "playlistReorderFail": "플레이리스트 순서를 변경하지 못했습니다"
+  "playlistReorderFail": "플레이리스트 순서를 변경하지 못했습니다",
+  "storagePlugin": "플러그인 캐시 {size}",
+  "storageLogs": "앱 로그 {size}",
+  "storageCategoryPlugin": "플러그인 캐시 및 로그",
+  "storageCategoryLogs": "앱 로그",
+  "pluginSectionData": "데이터 및 캐시",
+  "pluginCacheLimit": "캐시 한도",
+  "pluginCacheLimitHint": "한도 초과 시 오래된 캐시와 로그부터 자동 삭제됩니다. 로그는 3일간 보관되며 전체 캐시 한도에 포함됩니다",
+  "pluginCacheLimitFollow": "전체 한도 따르기",
+  "pluginClearCache": "캐시 지우기",
+  "pluginClearCacheDetail": "{size} 사용 중 · 로그인과 설정은 유지하고 임시 캐시와 플러그인 로그만 삭제합니다",
+  "pluginCacheCleared": "{name} 캐시를 지웠습니다",
+  "pluginClearUserData": "사용자 데이터 삭제",
+  "pluginClearUserDataDetail": "{size} 사용 중 · 계정 로그인, 플러그인 설정 및 가져온 로컬 데이터 포함",
+  "pluginClearUserDataTitle": "{name} 사용자 데이터 삭제",
+  "pluginClearUserDataMessage": "플러그인 계정에서 로그아웃되고 모든 설정, 가져온 데이터 및 캐시가 삭제되어 초기 상태로 돌아갑니다.",
+  "pluginUserDataCleared": "{name} 사용자 데이터를 초기화했습니다"
 }

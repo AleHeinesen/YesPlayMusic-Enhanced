@@ -281,6 +281,8 @@ const (
 	CacheAudio  CacheKind = "audio"
 	CacheAPI    CacheKind = "api"
 	CacheColors CacheKind = "coverColors"
+	CachePlugin CacheKind = "plugin"
+	CacheLogs   CacheKind = "logs"
 )
 
 // CacheSizes are the bytes each kind of cache takes.

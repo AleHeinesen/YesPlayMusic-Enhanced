@@ -739,5 +739,21 @@
   "playlistReorderFixed": "固定",
   "playlistReorderSave": "儲存順序",
   "playlistReordered": "歌單順序已同步",
-  "playlistReorderFail": "調整歌單順序失敗"
+  "playlistReorderFail": "調整歌單順序失敗",
+  "storagePlugin": "外掛快取 {size}",
+  "storageLogs": "應用程式紀錄 {size}",
+  "storageCategoryPlugin": "外掛快取與紀錄",
+  "storageCategoryLogs": "應用程式紀錄",
+  "pluginSectionData": "資料與快取",
+  "pluginCacheLimit": "快取上限",
+  "pluginCacheLimitHint": "超出上限時自動清除最舊快取與紀錄；紀錄預設保留 3 天，計入應用程式總快取上限",
+  "pluginCacheLimitFollow": "跟隨總上限",
+  "pluginClearCache": "清除快取",
+  "pluginClearCacheDetail": "目前佔用 {size} · 清除暫存快取、路由紀錄與外掛紀錄，保留登入狀態與設定",
+  "pluginCacheCleared": "已清除 {name} 的快取",
+  "pluginClearUserData": "清除使用者資料",
+  "pluginClearUserDataDetail": "目前佔用 {size} · 包含帳號登入、外掛設定與已匯入的本機資料",
+  "pluginClearUserDataTitle": "清除 {name} 的使用者資料",
+  "pluginClearUserDataMessage": "這將登出此外掛的帳號，並刪除所有外掛設定、已匯入資料與快取，還原至剛安裝時的狀態。",
+  "pluginUserDataCleared": "已重設 {name} 的使用者資料"
 }

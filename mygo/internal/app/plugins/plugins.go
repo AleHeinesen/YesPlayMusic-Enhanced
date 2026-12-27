@@ -60,6 +60,9 @@ type Options struct {
 	AccountChanged func(id string)
 	// Dropped is told when a plugin's cached content is no longer good.
 	Dropped func(id string)
+	// OnCacheGrow is called when a plugin writes cache/log files so the app's
+	// unified cache space can trim if needed.
+	OnCacheGrow func()
 	// Explain words an error in the user's language; nil in tests, which
 	// get its own text.
 	Explain func(error) string
@@ -281,8 +284,13 @@ func (m *Manager) options() plugin.SourceOptions {
 		LogFor: func(dir string) func(string, string) {
 			return func(level, msg string) { m.Diagnostics(dir).Console(level, msg) }
 		},
-		Ask:     m.ask,
-		Closing: func(s *plugin.Source) { m.Dialogs.ClosePlugin(s); m.closeSignIns(s) },
+		CacheLimitFor: func(id string) *int64 {
+			limit := m.CacheLimit(id)
+			return &limit
+		},
+		OnCacheGrow: m.o.OnCacheGrow,
+		Ask:         m.ask,
+		Closing:     func(s *plugin.Source) { m.Dialogs.ClosePlugin(s); m.closeSignIns(s) },
 	}
 }
 
@@ -748,22 +756,174 @@ func (m *Manager) Sync(id, dir string) (SyncResult, error) {
 	return SyncResult{Status: Synced, Version: p.Manifest.Info.Version}, nil
 }
 
-// ClearCaches asks every loaded plugin that exports clearCache to wipe its
-// persistent caches (invoked when the user clears API cache in Settings).
+// CacheLimit returns the configured per-plugin cache cap in bytes
+// (DefaultPluginCacheLimit if unset; 0 means no per-plugin cap).
+func (m *Manager) CacheLimit(id string) int64 {
+	if id == "" {
+		return plugin.DefaultPluginCacheLimit
+	}
+	if limits := m.o.Prefs.Plugins().PluginCacheLimits; limits != nil {
+		if v, ok := limits[id]; ok {
+			return max(v, 0)
+		}
+	}
+	return plugin.DefaultPluginCacheLimit
+}
+
+// SetCacheLimit updates a plugin's cache cap (0 = no per-plugin cap), trims
+// its cache directory immediately, and notifies the live runtime if running.
+func (m *Manager) SetCacheLimit(id string, maxBytes int64) {
+	if id == "" {
+		return
+	}
+	if maxBytes < 0 {
+		maxBytes = 0
+	}
+	m.o.Prefs.EditPlugins(func(p *platform.PluginPrefs) {
+		if p.PluginCacheLimits == nil {
+			p.PluginCacheLimits = map[string]int64{}
+		}
+		p.PluginCacheLimits[id] = maxBytes
+	})
+	if s := m.Plugin(id); s != nil {
+		s.SetCacheLimit(maxBytes)
+	} else if maxBytes > 0 && m.o.DataRoot != "" {
+		plugin.TrimPluginCache(plugin.PluginCacheDir(filepath.Join(m.o.DataRoot, id)), maxBytes)
+	}
+	m.changed()
+}
+
+// PluginCacheSize returns bytes in plugin-data/<id>/cache (caches & logs).
+func (m *Manager) PluginCacheSize(id string) int64 {
+	if id == "" || m.o.DataRoot == "" {
+		return 0
+	}
+	return plugin.PluginCacheSize(filepath.Join(m.o.DataRoot, id))
+}
+
+// PluginUserDataSize returns bytes in plugin-data/<id> excluding cache/
+// (settings, credentials/storage, imported files).
+func (m *Manager) PluginUserDataSize(id string) int64 {
+	if id == "" || m.o.DataRoot == "" {
+		return 0
+	}
+	return plugin.PluginUserDataSize(filepath.Join(m.o.DataRoot, id))
+}
+
+// AllPluginCachesSize returns total bytes across every plugin's unified cache
+// directory under DataRoot.
+func (m *Manager) AllPluginCachesSize() int64 {
+	if m == nil || m.o.DataRoot == "" {
+		return 0
+	}
+	entries, err := os.ReadDir(m.o.DataRoot)
+	if err != nil {
+		return 0
+	}
+	var total int64
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		total += plugin.PluginCacheSize(filepath.Join(m.o.DataRoot, e.Name()))
+	}
+	return total
+}
+
+// EvictOldestCaches evicts oldest plugin cache/log files across all plugins
+// until at least needBytes have been reclaimed.
+func (m *Manager) EvictOldestCaches(needBytes int64) int64 {
+	if m == nil || m.o.DataRoot == "" || needBytes <= 0 {
+		return 0
+	}
+	entries, err := os.ReadDir(m.o.DataRoot)
+	if err != nil {
+		return 0
+	}
+	var dirs []string
+	for _, e := range entries {
+		if e.IsDir() {
+			dirs = append(dirs, plugin.PluginCacheDir(filepath.Join(m.o.DataRoot, e.Name())))
+		}
+	}
+	return plugin.EvictPluginCacheBytes(dirs, needBytes)
+}
+
+// ClearPluginCache clears one plugin's cache and logs while preserving user
+// settings, credentials, and imported files.
+func (m *Manager) ClearPluginCache(id, dir string) {
+	if s := m.Plugin(id); s != nil {
+		if s.Can(plugin.OpClearCache) {
+			if err := s.ClearCache(); err != nil {
+				log.Printf("plugins: clearCache %s: %v", id, err)
+			}
+		}
+		if dir == "" {
+			dir = s.Dir()
+		}
+	}
+	if id != "" && m.o.DataRoot != "" {
+		if err := plugin.ClearPluginCacheDir(filepath.Join(m.o.DataRoot, id)); err != nil {
+			log.Printf("plugins: clearCacheDir %s: %v", id, err)
+		}
+	}
+	if dir != "" {
+		m.ClearDiagnostics(dir)
+	}
+}
+
+// ClearCaches clears the unified cache directories of all plugins and invokes
+// clearCache on every running plugin that exports it.
 func (m *Manager) ClearCaches() {
 	m.mu.Lock()
 	list := slices.Clone(m.st.Plugins)
 	m.mu.Unlock()
 	for _, s := range list {
-		if s == nil || !s.Can(plugin.OpClearCache) {
+		if s == nil {
 			continue
 		}
-		go func(src *plugin.Source) {
-			if err := src.ClearCache(); err != nil {
-				log.Printf("plugins: clearCache %s: %v", src.ID(), err)
+		if s.Can(plugin.OpClearCache) {
+			if err := s.ClearCache(); err != nil {
+				log.Printf("plugins: clearCache %s: %v", s.ID(), err)
 			}
-		}(s)
+		}
+		m.ClearDiagnostics(s.Dir())
 	}
+	if m.o.DataRoot != "" {
+		if entries, err := os.ReadDir(m.o.DataRoot); err == nil {
+			for _, e := range entries {
+				if e.IsDir() {
+					_ = plugin.ClearPluginCacheDir(filepath.Join(m.o.DataRoot, e.Name()))
+				}
+			}
+		}
+	}
+}
+
+// ClearPluginUserData resets a plugin to a clean installed state by wiping
+// all of plugin-data/<id> (settings, login credentials, imported files, and
+// caches), forgetting its cached account, and reloading plugins.
+func (m *Manager) ClearPluginUserData(id string) {
+	if id == "" {
+		return
+	}
+	m.work.Lock()
+	defer m.work.Unlock()
+	if s := m.Plugin(id); s != nil {
+		m.Dialogs.ClosePlugin(s)
+		m.ClearDiagnostics(s.Dir())
+		s.Close()
+	}
+	if m.o.DataRoot != "" {
+		if err := os.RemoveAll(filepath.Join(m.o.DataRoot, id)); err != nil {
+			log.Printf("plugins: clearUserData %s: %v", id, err)
+		}
+	}
+	m.setAccount(id, nil)
+	if m.o.Dropped != nil {
+		m.o.Dropped(id)
+	}
+	m.load()
 }
 
 // Uninstall deletes a plugin's folder and data. A plugin that failed to
@@ -792,6 +952,7 @@ func (m *Manager) Uninstall(id, dir string) {
 		p.AutoUpdatePlugins = toggle(p.AutoUpdatePlugins, id, false)
 		delete(p.PluginOrigins, id)
 		delete(p.PluginLocalSources, id)
+		delete(p.PluginCacheLimits, id)
 	})
 	m.mu.Lock()
 	delete(m.st.Updates, id)

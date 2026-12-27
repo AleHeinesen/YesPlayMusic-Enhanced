@@ -117,7 +117,13 @@ type Options struct {
 	// going first; 64 MB without one.
 	MaxPendingBodies int
 	// FilesQuota caps the files the plugin keeps, 256 MB without one.
-	FilesQuota  int64
+	FilesQuota int64
+	// CacheLimit caps plugin-data/<id>/cache in bytes (nil = DefaultPluginCacheLimit,
+	// 0 = no per-plugin cap; still counted against the app's unified cache limit).
+	CacheLimit *int64
+	// OnCacheGrow is called when the plugin writes to its cache or logs so the
+	// app's unified cache space can trim if needed.
+	OnCacheGrow func()
 	MemoryLimit int // 128 MB without one
 	Client      *http.Client
 	// AllowPrograms is set when the user let this plugin start programs.
@@ -155,11 +161,12 @@ type Runtime struct {
 	language string
 	exports  []string
 
-	callsMu  sync.Mutex
-	calls    map[int]chan result
-	nextCall atomic.Int64
-	broken   atomic.Pointer[Error]
-	uiClosed atomic.Bool
+	callsMu    sync.Mutex
+	calls      map[int]chan result
+	nextCall   atomic.Int64
+	broken     atomic.Pointer[Error]
+	uiClosed   atomic.Bool
+	cacheLimit atomic.Int64
 
 	// Owned by the VM's goroutine.
 	closed   bool
@@ -228,6 +235,15 @@ func Start(o Options) (*Runtime, error) {
 		fetches: map[int]func(){}, aborted: map[int]bool{},
 		fetchSlots: make(chan struct{}, maxFetches), loopbackSlots: make(chan struct{}, maxFetches),
 		client: o.Client,
+	}
+	limit := DefaultPluginCacheLimit
+	if o.CacheLimit != nil {
+		limit = max(*o.CacheLimit, 0)
+	}
+	r.cacheLimit.Store(limit)
+	PrunePluginLogs(o.DataDir, time.Now())
+	if limit > 0 {
+		TrimPluginCache(PluginCacheDir(o.DataDir), limit)
 	}
 	if r.client == nil {
 		r.client = newHTTPClient()

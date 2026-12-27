@@ -739,5 +739,21 @@
   "playlistReorderFixed": "Pinned",
   "playlistReorderSave": "Save Order",
   "playlistReordered": "Playlist order synced",
-  "playlistReorderFail": "Could not reorder playlists"
+  "playlistReorderFail": "Could not reorder playlists",
+  "storagePlugin": "Plugin cache {size}",
+  "storageLogs": "App logs {size}",
+  "storageCategoryPlugin": "Plugin cache & logs",
+  "storageCategoryLogs": "App logs",
+  "pluginSectionData": "Data & Cache",
+  "pluginCacheLimit": "Cache limit",
+  "pluginCacheLimitHint": "Oldest cache and log files are removed when over limit; logs are kept for 3 days and count toward the app cache cap",
+  "pluginCacheLimitFollow": "Follow app limit",
+  "pluginClearCache": "Clear cache",
+  "pluginClearCacheDetail": "Using {size} · Clears temporary cache, route history, and plugin logs while keeping sign-in and settings",
+  "pluginCacheCleared": "Cleared cache for {name}",
+  "pluginClearUserData": "Clear user data",
+  "pluginClearUserDataDetail": "Using {size} · Includes account sign-in, plugin settings, and imported local data",
+  "pluginClearUserDataTitle": "Clear user data for {name}",
+  "pluginClearUserDataMessage": "This signs out of the plugin and deletes all settings, imported data, and caches, resetting it to a fresh install.",
+  "pluginUserDataCleared": "Reset user data for {name}"
 }

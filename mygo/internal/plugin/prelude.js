@@ -392,6 +392,7 @@ g.host = Object.freeze({
   arch: info.arch,
   dir: info.dir,
   dataDir: info.dataDir,
+  cacheDir: info.cacheDir,
   pid: info.pid,
   storage: Object.freeze({
     get: (key) => sync("storage.get", { key: String(key) }),
@@ -407,6 +408,14 @@ g.host = Object.freeze({
       else throw new TypeError("host.cache.invalidate expects no argument, a string, or an array of strings");
       sync("cache.invalidate", { paths: out });
     },
+    write: (name, data) => sync("cache.write", typeof data === "string"
+      ? { name: String(name), text: data }
+      : { name: String(name), base64: bytesToB64(asBytes(data)) }),
+    read: (name) => { const b = sync("cache.read", { name: String(name) }); return typeof b === "string" ? b64ToBytes(b) : null; },
+    readText: (name) => { const t = sync("cache.read", { name: String(name), as: "text" }); return typeof t === "string" ? t : null; },
+    remove: (name) => { sync("cache.remove", { name: String(name) }); },
+    clear: () => { sync("cache.clear", {}); },
+    appendLog: (name, text) => { sync("cache.appendLog", { name: String(name), text: String(text == null ? "" : text) }); },
   }),
   files: Object.freeze({
     write: (name, data) => sync("files.write", typeof data === "string"

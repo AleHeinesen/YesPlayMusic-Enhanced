@@ -86,9 +86,11 @@ func cacheLimitLabel(n int64) string {
 }
 
 var (
-	cacheAPI   = s.Hex("#2F7DE1")
-	cacheImg   = s.Hex("#6E56CF")
-	cacheAudio = s.Hex("#E0892B")
+	cacheAPI    = s.Hex("#2F7DE1")
+	cacheImg    = s.Hex("#6E56CF")
+	cacheAudio  = s.Hex("#E0892B")
+	cachePlugin = s.Hex("#2FA87E")
+	cacheLogs   = s.Hex("#8E96A4")
 )
 
 // storage is what the caches take, and a button to clear them.
@@ -143,7 +145,13 @@ func (p *Pages) storage() {
 					for _, seg := range []struct {
 						kind  model.CacheKind
 						color s.Color
-					}{{model.CacheAPI, cacheAPI}, {model.CacheAudio, cacheAudio}, {model.CacheImages, cacheImg}} {
+					}{
+						{model.CacheAPI, cacheAPI},
+						{model.CacheAudio, cacheAudio},
+						{model.CacheImages, cacheImg},
+						{model.CachePlugin, cachePlugin},
+						{model.CacheLogs, cacheLogs},
+					} {
 						if f := float32(c[seg.kind]) / float32(bar); f > 0.002 {
 							ui.Box().Style(s.Width(s.Percent(f*100)), s.Height(s.Fill), s.Background(seg.color))
 						}
@@ -159,6 +167,8 @@ func (p *Pages) storage() {
 				legend(cacheAPI, l10n.StorageAPI(l10n.Bytes(c[model.CacheAPI])))
 				legend(cacheAudio, l10n.StorageAudio(l10n.Bytes(c[model.CacheAudio])))
 				legend(cacheImg, l10n.StorageImage(l10n.Bytes(c[model.CacheImages])))
+				legend(cachePlugin, l10n.StoragePlugin(l10n.Bytes(c[model.CachePlugin])))
+				legend(cacheLogs, l10n.StorageLogs(l10n.Bytes(c[model.CacheLogs])))
 			})
 		})
 		ui.Row().Style(s.MarginTop(16)).Children(func() {
@@ -293,8 +303,12 @@ func (p *Pages) clearCacheDialog(open *ui.Signal[bool], sizes ui.Reader[model.Ca
 		kind  model.CacheKind
 		label string
 	}{
-		{model.CacheImages, l10n.StorageCategoryImages()}, {model.CacheAudio, l10n.StorageCategoryAudio()},
-		{model.CacheAPI, l10n.StorageCategoryAPI()}, {model.CacheColors, l10n.StorageCategoryCoverColors()},
+		{model.CacheImages, l10n.StorageCategoryImages()},
+		{model.CacheAudio, l10n.StorageCategoryAudio()},
+		{model.CacheAPI, l10n.StorageCategoryAPI()},
+		{model.CacheColors, l10n.StorageCategoryCoverColors()},
+		{model.CachePlugin, l10n.StorageCategoryPlugin()},
+		{model.CacheLogs, l10n.StorageCategoryLogs()},
 	}
 	chosen := ui.NewSignalFunc(map[model.CacheKind]bool{model.CacheImages: true, model.CacheAudio: true}, nil)
 	widget.DialogCard(open, l10n.StorageClearCache(), 420, func() {
