@@ -736,5 +736,13 @@
   "actionEnterImmersive": "Toàn màn hình đắm chìm",
   "actionExitImmersive": "Thoát toàn màn hình",
   "commentImage": "Ảnh bình luận",
-  "commentImagePlaceholder": "[Hình ảnh]"
+  "commentImagePlaceholder": "[Hình ảnh]",
+  "menuReorderPlaylists": "Sắp xếp danh sách phát",
+  "menuPinPlaylistTop": "Đưa lên đầu",
+  "playlistReorderTitle": "Sắp xếp danh sách phát",
+  "playlistReorderHint": "Kéo để sắp xếp lại, sau đó lưu để đồng bộ lên đám mây",
+  "playlistReorderFixed": "Cố định",
+  "playlistReorderSave": "Lưu thứ tự",
+  "playlistReordered": "Đã đồng bộ thứ tự danh sách phát",
+  "playlistReorderFail": "Không thể sắp xếp danh sách phát"
 }

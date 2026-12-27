@@ -163,6 +163,7 @@ type Playlist struct {
 	Count       int  // of songs, zero when unknown
 	Mine        bool // the user made it
 	Fixed       bool // the source keeps it as it is, as the songs liked
+	NoReorder   bool // true when the source/provider does not support cloud playlist-list reordering
 	Source      string
 	Images      ImageSet
 	Subtitle    string

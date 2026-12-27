@@ -2432,5 +2432,37 @@
   "commentImagePlaceholder": "[图片]",
   "@commentImagePlaceholder": {
     "description": "Short placeholder text shown in quoted or collapsed preview comments that contain only images"
+  },
+  "menuReorderPlaylists": "调整歌单顺序",
+  "@menuReorderPlaylists": {
+    "description": "Menu item and toolbar action that opens the cloud playlist order dialog"
+  },
+  "menuPinPlaylistTop": "置顶歌单",
+  "@menuPinPlaylistTop": {
+    "description": "Action that pins a playlist to the top of its group in the cloud"
+  },
+  "playlistReorderTitle": "调整歌单顺序",
+  "@playlistReorderTitle": {
+    "description": "Title of the dialog for reordering cloud playlists"
+  },
+  "playlistReorderHint": "拖动调整顺序，点击保存后同步到云端",
+  "@playlistReorderHint": {
+    "description": "Helper text in the reorder playlists dialog explaining drag-to-reorder and cloud save"
+  },
+  "playlistReorderFixed": "固定",
+  "@playlistReorderFixed": {
+    "description": "Badge shown on fixed playlists (such as Liked Songs) that cannot be moved"
+  },
+  "playlistReorderSave": "保存顺序",
+  "@playlistReorderSave": {
+    "description": "Primary confirmation button that saves the new playlist order to the cloud"
+  },
+  "playlistReordered": "歌单顺序已同步",
+  "@playlistReordered": {
+    "description": "Toast message shown after playlist order is saved to the cloud"
+  },
+  "playlistReorderFail": "调整歌单顺序失败",
+  "@playlistReorderFail": {
+    "description": "Fallback error message when saving playlist order to the cloud fails"
   }
 }

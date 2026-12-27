@@ -735,5 +735,13 @@
   "actionEnterImmersive": "フルスクリーン没入モード",
   "actionExitImmersive": "フルスクリーンを終了",
   "commentImage": "コメント画像",
-  "commentImagePlaceholder": "[画像]"
+  "commentImagePlaceholder": "[画像]",
+  "menuReorderPlaylists": "プレイリストを並べ替え",
+  "menuPinPlaylistTop": "先頭に移動",
+  "playlistReorderTitle": "プレイリストの並び順",
+  "playlistReorderHint": "ドラッグで並べ替え、保存でクラウドに同期します",
+  "playlistReorderFixed": "固定",
+  "playlistReorderSave": "並び順を保存",
+  "playlistReordered": "プレイリストの並び順を同期しました",
+  "playlistReorderFail": "プレイリストの並べ替えに失敗しました"
 }

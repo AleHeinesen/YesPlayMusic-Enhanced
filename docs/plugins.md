@@ -465,8 +465,11 @@ Use ES module `export` to expose functions by operation name. The app only calls
 | `addToPlaylist` | `{ id, trackIds, externalTracks? }` | |
 | `removeFromPlaylist` | `{ id, trackIds }` | |
 | `movePlaylistTrack` | `{ id, from, to }` | |
+| `reorderPlaylists` | `{ ids, mine }` | |
 
 For `movePlaylistTrack`, `to` is the final zero-based position of the moved item after removing the item at `from`.
+
+For `reorderPlaylists`, `ids` is the ordered array of movable playlist IDs within the group (`mine: true` for user-created playlists, `mine: false` for collected playlists). Plugins that export `reorderPlaylists` for only some sub-accounts may set `canReorder: false` on individual `Playlist` objects returned by `playlists()` to hide cloud reordering for those accounts.
 
 ### Playback
 

@@ -59,6 +59,7 @@ const (
 	OpAddToPlaylist       Op = "addToPlaylist"
 	OpRemoveFromPlaylist  Op = "removeFromPlaylist"
 	OpMovePlaylistTrack   Op = "movePlaylistTrack"
+	OpReorderPlaylists    Op = "reorderPlaylists"
 	OpLookupLyrics        Op = "lookupLyrics"
 	OpLyrics              Op = "lyrics"
 	OpQualities           Op = "qualities"
@@ -88,7 +89,7 @@ var KnownOps = []Op{OpSignIn, OpSignOut, OpAccount, OpTestConnection, OpProfile,
 	OpSearch, OpHotSearches, OpSuggest, OpLibrary, OpRecent, OpPlayed, OpLiked, OpIsLiked, OpLike,
 	OpAlbum, OpArtist, OpArtistSongs, OpSaveAlbum, OpFollowedArtists, OpFollowArtist, OpSavedAlbums, OpPlaylists, OpPlaylist,
 	OpSavePlaylist, OpCreatePlaylist, OpRenamePlaylist, OpUpdatePlaylist, OpUpdatePlaylistCover, OpDeletePlaylist, OpAddToPlaylist,
-	OpRemoveFromPlaylist, OpMovePlaylistTrack, OpLyrics, OpLookupLyrics, OpQualities, OpStream, OpSimilar, OpStation, OpDislike,
+	OpRemoveFromPlaylist, OpMovePlaylistTrack, OpReorderPlaylists, OpLyrics, OpLookupLyrics, OpQualities, OpStream, OpSimilar, OpStation, OpDislike,
 	OpTrackMenu, OpMenuAction, OpComments, OpCommentReplies, OpAlbumComments, OpAlbumCommentReplies, OpPostComment, OpLikeComment, OpTrackStats, OpChorus, OpNowPlaying, OpScrobble,
 	OpPlayEnded, OpPlayback, OpLyricsChanged}
 
@@ -879,6 +880,13 @@ func (s *Source) RemoveFromPlaylist(id string, trackIDs []string) error {
 // MovePlaylistTrack moves a playlist's song from one place to another.
 func (s *Source) MovePlaylistTrack(id string, from, to int) error {
 	_, err := s.call(OpMovePlaylistTrack, map[string]any{"id": id, "from": from, "to": to})
+	return err
+}
+
+// ReorderPlaylists updates the cloud order of the user's playlists within a
+// group (mine=true for created playlists, mine=false for collected playlists).
+func (s *Source) ReorderPlaylists(ids []string, mine bool) error {
+	_, err := s.call(OpReorderPlaylists, map[string]any{"ids": ids, "mine": mine})
 	return err
 }
 

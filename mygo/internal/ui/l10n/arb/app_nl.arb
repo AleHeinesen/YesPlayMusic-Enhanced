@@ -736,5 +736,13 @@
   "actionEnterImmersive": "Volledig scherm",
   "actionExitImmersive": "Volledig scherm afsluiten",
   "commentImage": "Reactieafbeelding",
-  "commentImagePlaceholder": "[Afbeelding]"
+  "commentImagePlaceholder": "[Afbeelding]",
+  "menuReorderPlaylists": "Afspeellijsten herschikken",
+  "menuPinPlaylistTop": "Naar boven verplaatsen",
+  "playlistReorderTitle": "Afspeellijsten herschikken",
+  "playlistReorderHint": "Sleep om te herschikken en sla op om te synchroniseren",
+  "playlistReorderFixed": "Vast",
+  "playlistReorderSave": "Volgorde opslaan",
+  "playlistReordered": "Volgorde van afspeellijsten gesynchroniseerd",
+  "playlistReorderFail": "Kon afspeellijsten niet herschikken"
 }

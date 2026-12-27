@@ -736,5 +736,13 @@
   "actionEnterImmersive": "Tam ekran odak modu",
   "actionExitImmersive": "Tam ekrandan çık",
   "commentImage": "Yorum görseli",
-  "commentImagePlaceholder": "[Görsel]"
+  "commentImagePlaceholder": "[Görsel]",
+  "menuReorderPlaylists": "Çalma listelerini sırala",
+  "menuPinPlaylistTop": "En üste taşı",
+  "playlistReorderTitle": "Çalma listelerini sırala",
+  "playlistReorderHint": "Sıralamak için sürükleyin ve buluta senkronize etmek için kaydedin",
+  "playlistReorderFixed": "Sabit",
+  "playlistReorderSave": "Sırayı kaydet",
+  "playlistReordered": "Çalma listesi sırası senkronize edildi",
+  "playlistReorderFail": "Çalma listeleri sıralanamadı"
 }

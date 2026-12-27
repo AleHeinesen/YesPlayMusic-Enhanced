@@ -506,6 +506,12 @@ func (p *Pages) playlistMenu(pl model.Playlist, meta string, play, shuffle func(
 		m.groups = append(m.groups, []menuEntry{{icon: icon, label: label, do: func() { p.toggleSavePlaylist(pl) }}})
 	}
 	var own []menuEntry
+	if !pl.Fixed && !pl.NoReorder && p.canReorderGroup(pl.Source, pl.Mine) {
+		if !p.isFirstMovablePlaylist(pl) {
+			own = append(own, menuEntry{icon: "chevron-up", label: l10n.MenuPinPlaylistTop(), do: func() { p.pinPlaylistTop(pl) }})
+		}
+		own = append(own, menuEntry{icon: "queue", label: l10n.MenuReorderPlaylists(), do: func() { p.asks.reorder(pl.Source, pl.Mine) }})
+	}
 	if p.ownPlaylist(pl) && (p.Playlists.Can(pl.Source, playlists.OpUpdate) || p.Playlists.Can(pl.Source, playlists.OpUpdateCover)) {
 		own = append(own, menuEntry{icon: "edit", label: l10n.MenuEditPlaylist(), do: func() { p.asks.edit(pl) }})
 	} else if p.ownPlaylist(pl) && p.Playlists.Can(pl.Source, playlists.OpRename) {

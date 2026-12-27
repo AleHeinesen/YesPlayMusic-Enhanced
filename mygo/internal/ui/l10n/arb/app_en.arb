@@ -735,5 +735,13 @@
   "actionEnterImmersive": "Immersive full screen",
   "actionExitImmersive": "Exit full screen",
   "commentImage": "Comment image",
-  "commentImagePlaceholder": "[Image]"
+  "commentImagePlaceholder": "[Image]",
+  "menuReorderPlaylists": "Reorder Playlists",
+  "menuPinPlaylistTop": "Pin to Top",
+  "playlistReorderTitle": "Reorder Playlists",
+  "playlistReorderHint": "Drag to reorder, then save to sync to the cloud",
+  "playlistReorderFixed": "Pinned",
+  "playlistReorderSave": "Save Order",
+  "playlistReordered": "Playlist order synced",
+  "playlistReorderFail": "Could not reorder playlists"
 }

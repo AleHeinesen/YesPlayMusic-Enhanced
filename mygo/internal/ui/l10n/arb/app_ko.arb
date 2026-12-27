@@ -735,5 +735,13 @@
   "actionEnterImmersive": "전체 화면 몰입 모드",
   "actionExitImmersive": "전체 화면 종료",
   "commentImage": "댓글 이미지",
-  "commentImagePlaceholder": "[이미지]"
+  "commentImagePlaceholder": "[이미지]",
+  "menuReorderPlaylists": "플레이리스트 순서 변경",
+  "menuPinPlaylistTop": "맨 위로 이동",
+  "playlistReorderTitle": "플레이리스트 순서 변경",
+  "playlistReorderHint": "드래그하여 순서를 바꾼 뒤 저장하면 클라우드에 동기화됩니다",
+  "playlistReorderFixed": "고정",
+  "playlistReorderSave": "순서 저장",
+  "playlistReordered": "플레이리스트 순서가 동기화되었습니다",
+  "playlistReorderFail": "플레이리스트 순서를 변경하지 못했습니다"
 }

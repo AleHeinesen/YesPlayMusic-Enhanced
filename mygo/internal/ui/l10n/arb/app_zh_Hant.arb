@@ -735,5 +735,13 @@
   "actionEnterImmersive": "全螢幕沉浸模式",
   "actionExitImmersive": "結束全螢幕",
   "commentImage": "評論圖片",
-  "commentImagePlaceholder": "[圖片]"
+  "commentImagePlaceholder": "[圖片]",
+  "menuReorderPlaylists": "調整歌單順序",
+  "menuPinPlaylistTop": "置頂歌單",
+  "playlistReorderTitle": "調整歌單順序",
+  "playlistReorderHint": "拖曳調整順序，點擊儲存後同步至雲端",
+  "playlistReorderFixed": "固定",
+  "playlistReorderSave": "儲存順序",
+  "playlistReordered": "歌單順序已同步",
+  "playlistReorderFail": "調整歌單順序失敗"
 }

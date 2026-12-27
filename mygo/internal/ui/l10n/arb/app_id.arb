@@ -736,5 +736,13 @@
   "actionEnterImmersive": "Layar penuh imersif",
   "actionExitImmersive": "Keluar dari layar penuh",
   "commentImage": "Gambar komentar",
-  "commentImagePlaceholder": "[Gambar]"
+  "commentImagePlaceholder": "[Gambar]",
+  "menuReorderPlaylists": "Urutkan playlist",
+  "menuPinPlaylistTop": "Pindahkan ke atas",
+  "playlistReorderTitle": "Urutkan playlist",
+  "playlistReorderHint": "Seret untuk mengurutkan, lalu simpan untuk sinkronisasi ke cloud",
+  "playlistReorderFixed": "Tetap",
+  "playlistReorderSave": "Simpan urutan",
+  "playlistReordered": "Urutan playlist disinkronkan",
+  "playlistReorderFail": "Gagal mengurutkan playlist"
 }
