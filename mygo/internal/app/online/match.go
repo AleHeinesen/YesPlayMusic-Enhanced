@@ -280,11 +280,23 @@ var canonicalTags = map[string]string{
 	"inst":         "inst",
 	"instrumental": "inst",
 	"offvocal":     "inst",
+	"lessvocal":    "inst",
+	"novocal":      "inst",
 	"karaoke":      "inst",
+	"カラオケ":         "inst",
+	"インスト":         "inst",
+	"インストゥルメンタル":   "inst",
+	"オフボーカル":       "inst",
 	"伴奏":           "inst",
+	"伴奏版":          "inst",
+	"伴奏曲":          "inst",
+	"纯伴奏":          "inst",
+	"原版伴奏":         "inst",
+	"消音版":          "inst",
+	"无人声":          "inst",
+	"无人声版":         "inst",
 	"纯音乐":          "inst",
 	"纯音乐版":         "inst",
-	"伴奏版":          "inst",
 	"ver":          "ver",
 	"version":      "ver",
 	"live":         "live",
@@ -303,6 +315,9 @@ var canonicalTags = map[string]string{
 	"不插电版":         "acoustic",
 	"demo":         "demo",
 	"cover":        "cover",
+	"covered":      "cover",
+	"tribute":      "cover",
+	"歌ってみた":        "cover",
 	"翻唱":           "cover",
 	"翻唱版":          "cover",
 	"翻自":           "cover",
@@ -370,7 +385,8 @@ var qualifierTags = map[string]bool{
 }
 
 var cjkVersionSuffixes = []string{
-	"纯音乐版", "纯音乐", "伴奏版", "伴奏", "演唱会版", "演唱会", "现场版", "现场",
+	"原版伴奏", "纯音乐版", "纯音乐", "纯伴奏", "伴奏版", "伴奏曲", "伴奏", "消音版", "无人声版", "无人声",
+	"演唱会版", "演唱会", "现场版", "现场",
 	"混音版", "混音", "不插电版", "不插电", "翻唱版", "翻唱",
 	"普通话版", "国语版", "中文版", "粤语版", "英语版", "英文版", "日语版", "日文版", "韩语版", "韩文版",
 	"钢琴版", "钢琴曲", "吉他版", "加速版", "降调版", "慢速版", "升调版", "女声版", "女生版", "男声版", "男生版",
@@ -412,20 +428,33 @@ func substantiveTokens(s string) []string {
 	var out []string
 	for i := 0; i < len(raw); i++ {
 		tok := raw[i]
-		if tok == "off" && i+1 < len(raw) && raw[i+1] == "vocal" {
-			out = append(out, "inst")
-			i++
-			continue
-		}
-		if tok == "sped" && i+1 < len(raw) && raw[i+1] == "up" {
-			out = append(out, "spedup")
-			i++
-			continue
-		}
-		if tok == "dj" && i+1 < len(raw) && raw[i+1] == "版" {
-			out = append(out, "dj")
-			i++
-			continue
+		// Collapse common two-word instrumental / backing-track phrases so
+		// "Off Vocal", "Less Vocal", "Without Vocal", "No Vocal", "Minus One",
+		// and "Backing Track" all normalize to the strict "inst" qualifier.
+		if i+1 < len(raw) {
+			next := raw[i+1]
+			switch {
+			case (tok == "off" || tok == "less" || tok == "without" || tok == "no") && (next == "vocal" || next == "vocals"):
+				out = append(out, "inst")
+				i++
+				continue
+			case tok == "minus" && (next == "one" || next == "1"):
+				out = append(out, "inst")
+				i++
+				continue
+			case tok == "backing" && next == "track":
+				out = append(out, "inst")
+				i++
+				continue
+			case tok == "sped" && next == "up":
+				out = append(out, "spedup")
+				i++
+				continue
+			case tok == "dj" && next == "版":
+				out = append(out, "dj")
+				i++
+				continue
+			}
 		}
 		if harmlessNoiseTags[tok] {
 			continue

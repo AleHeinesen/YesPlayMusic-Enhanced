@@ -500,9 +500,9 @@ type matchBox struct {
 }
 
 func (c *Content) matchTrackCandidatesInSource(src *plugin.Source, t *model.Track, trackKey string) ([]MatchMeta, error) {
-	path := "alt6/" + url.PathEscape(trackKey)
+	path := "alt7/" + url.PathEscape(trackKey)
 	box, err := Get(c.Data, c.key(src.ID(), path), PolicyQualities, func() (*matchBox, error) {
-		ranked, err := searchBestMatches(src, t, maxMatchCandidates)
+		ranked, err := c.searchTrackMatches(src, t, maxMatchCandidates)
 		if err != nil {
 			return nil, err
 		}
@@ -674,67 +674,220 @@ type rankedCandidate struct {
 	score matchScore
 }
 
+type albumTracksBox struct {
+	AlbumID  string
+	AlbumSim float64
+	Tier     int
+	Tracks   []*model.Track
+}
+
+// lookupAlbumTracksInSource finds the matching album for t in src and loads
+// its tracklist, caching the result under PolicyAlbum so subsequent tracks
+// from the same album require zero extra network requests.
+func (c *Content) lookupAlbumTracksInSource(src *plugin.Source, t *model.Track) (tracks []*model.Track, albumSim float64, albumTier int) {
+	if c == nil || src == nil || t == nil || !src.Can(plugin.OpAlbum) {
+		return nil, 0, 0
+	}
+	albumName := strings.TrimSpace(t.Album.Name)
+	if albumName == "" {
+		return nil, 0, 0
+	}
+	artistKey := ""
+	if len(t.Artists) > 0 {
+		artistKey = normMatchText(t.Artists[0].Name)
+	}
+	cacheKey := "altracks1/" + url.PathEscape(normMatchText(albumName)+"|"+artistKey)
+	box, err := Get(c.Data, c.key(src.ID(), cacheKey), PolicyAlbum, func() (*albumTracksBox, error) {
+		targetAlbum := &model.Album{
+			Source:  t.Source,
+			ID:      t.Album.ID,
+			Name:    albumName,
+			Artists: t.Artists,
+			Year:    t.Year,
+		}
+		best, tier, err := searchBestAlbumMatch(src, targetAlbum)
+		if err != nil {
+			return nil, err
+		}
+		if best == nil || best.ID == "" || tier < 1 {
+			return &albumTracksBox{}, nil
+		}
+		page, err := src.Album(best.ID)
+		if err != nil || page == nil || len(page.Tracks) == 0 {
+			return &albumTracksBox{}, nil
+		}
+		sim := 0.90
+		if ok, s, _ := matchAlbumNameSimilarity(albumName, page.Album.Name); ok {
+			sim = s
+		} else if ok, s, _ := matchAlbumNameSimilarity(albumName, best.Name); ok {
+			sim = s
+		}
+		return &albumTracksBox{
+			AlbumID:  best.ID,
+			AlbumSim: sim,
+			Tier:     tier,
+			Tracks:   page.Tracks,
+		}, nil
+	})
+	if err != nil || box == nil || len(box.Tracks) == 0 {
+		return nil, 0, 0
+	}
+	return box.Tracks, box.AlbumSim, box.Tier
+}
+
+// hasStrongPlayableMatch reports whether byID already contains a playable
+// high-confidence match (Tier 2 or 3) so the recall funnel can stop early.
+func hasStrongPlayableMatch(byID map[string]rankedCandidate) bool {
+	for _, rc := range byID {
+		if rc.score.tier >= 2 && rc.score.playable {
+			return true
+		}
+	}
+	return false
+}
+
+// searchTrackMatches runs the three-stage, probability-ordered, early-stopping
+// recall funnel for t against src. Every candidate from every stage is gated
+// and scored by the unified trackFingerprint comparator so no stage can bypass
+// version/duration/number safety checks:
+//
+//   - Stage 1 (Fast path, ~90% of songs): full clean title + artist search.
+//     Stops immediately on a playable Tier-2/3 hit (1 network request).
+//   - Stage 2 (Album tracklist lookup, cached per album): searches for the
+//     matching album on src, loads its tracklist, and matches via fingerprint
+//     (handles arbitrary prefixes/suffixes, bilingual swaps, and even pure
+//     translations via unique duration inside a verified album).
+//   - Stage 3 (Format-agnostic fallback phrases): extracts script blocks and
+//     multi-word edge phrases (e.g. "Tea Funk happy afternoon" -> "Tea Funk"
+//   - artist) plus album/bare-title fallbacks for singles or mismatched
+//     album names.
+func (c *Content) searchTrackMatches(src *plugin.Source, t *model.Track, limit int) ([]rankedCandidate, error) {
+	return searchBestMatchesWithAlbum(src, t, limit, func() ([]*model.Track, float64, int) {
+		return c.lookupAlbumTracksInSource(src, t)
+	})
+}
+
 func searchBestMatches(src *plugin.Source, t *model.Track, limit int) ([]rankedCandidate, error) {
+	return searchBestMatchesWithAlbum(src, t, limit, nil)
+}
+
+func searchBestMatchesWithAlbum(src *plugin.Source, t *model.Track, limit int, lookupAlbum func() ([]*model.Track, float64, int)) ([]rankedCandidate, error) {
 	rawTitle := strings.TrimSpace(t.Title)
 	if rawTitle == "" {
 		return nil, nil
 	}
-	title := stripArtistPrefix(rawTitle, t.Artists)
+	tf := buildTrackFingerprint(t)
+	title := tf.cleanTitle
 	var artistNames []string
 	for _, a := range t.Artists {
 		if n := strings.TrimSpace(a.Name); n != "" {
 			artistNames = append(artistNames, n)
 		}
 	}
-	album := strings.TrimSpace(t.Album.Name)
+	album := tf.albumName
 
-	var queries []string
-	addQuery := func(q string) {
-		q = strings.TrimSpace(q)
-		if q != "" && !slices.Contains(queries, q) {
-			queries = append(queries, q)
+	seenQuery := map[string]bool{}
+	makeQueryList := func(raw []string) []string {
+		var out []string
+		for _, q := range raw {
+			q = strings.TrimSpace(q)
+			if q != "" && !seenQuery[q] {
+				seenQuery[q] = true
+				out = append(out, q)
+			}
 		}
-	}
-	// Fast path: clean title + first artist handles single and multi-artist OSTs cleanly.
-	if len(artistNames) > 0 {
-		addQuery(title + " " + artistNames[0])
-		if len(artistNames) > 1 {
-			addQuery(title + " " + strings.Join(artistNames[:min(3, len(artistNames))], " "))
-		}
-	}
-	if album != "" {
-		addQuery(title + " " + album)
-	}
-	addQuery(title)
-	if rawTitle != title {
-		addQuery(rawTitle)
+		return out
 	}
 
 	var lastErr error
 	succeeded := false
 	byID := map[string]rankedCandidate{}
-	for _, q := range queries {
-		res, err := src.Search(q, model.SearchTracks, 0)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		succeeded = true
-		if res != nil {
-			for _, rc := range rankTrackCandidates(t, res.Tracks, limit) {
-				prev, exists := byID[rc.track.ID]
-				if !exists || rc.score.betterThan(prev.score) {
-					byID[rc.track.ID] = rc
-				}
-			}
-			// Stop early once we have a playable Tier-2/3 match on this page.
-			for _, rc := range byID {
-				if rc.score.tier >= 2 && rc.score.playable {
-					return sortAndCapCandidates(byID, limit), nil
-				}
+	mergeCandidates := func(cands []rankedCandidate) {
+		for _, rc := range cands {
+			prev, exists := byID[rc.track.ID]
+			if !exists || rc.score.betterThan(prev.score) {
+				byID[rc.track.ID] = rc
 			}
 		}
 	}
+	runQueries := func(queries []string) bool {
+		for _, q := range queries {
+			res, err := src.Search(q, model.SearchTracks, 0)
+			if err != nil {
+				lastErr = err
+				continue
+			}
+			succeeded = true
+			if res != nil {
+				mergeCandidates(rankTrackCandidatesWithFP(tf, res.Tracks, limit))
+				if hasStrongPlayableMatch(byID) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+
+	// Stage 1: Highest-probability fast path (full clean title + artist).
+	var stage1 []string
+	if len(artistNames) > 0 {
+		stage1 = append(stage1, title+" "+artistNames[0])
+		if len(artistNames) > 1 {
+			stage1 = append(stage1, title+" "+strings.Join(artistNames[:min(3, len(artistNames))], " "))
+		}
+	} else if album != "" {
+		stage1 = append(stage1, title+" "+album)
+	} else {
+		stage1 = append(stage1, title)
+	}
+	if runQueries(makeQueryList(stage1)) {
+		return sortAndCapCandidates(byID, limit), nil
+	}
+
+	// Stage 2: Album tracklist recall (cached per album). Ideal when titles
+	// carry platform-specific subtitles, translations, or swapped word order.
+	if lookupAlbum != nil && album != "" {
+		if albumTracks, albumSim, albumTier := lookupAlbum(); len(albumTracks) > 0 {
+			succeeded = true
+			if albumTier >= 2 {
+				// Artist or release year confirmed the album: allow both title-overlap
+				// scoring and the pure-translation unique-duration fallback.
+				mergeCandidates(matchFromAlbumTracks(tf, albumTracks, albumSim, limit))
+			} else {
+				// Album name matched without artist/year confirmation: only accept
+				// tracks that pass full fingerprint title+duration scoring (never
+				// guess a 0-overlap translation).
+				for _, cand := range albumTracks {
+					if sc, ok := compareFingerprints(tf, cand, albumSim); ok {
+						mergeCandidates([]rankedCandidate{{track: cand, score: sc}})
+					}
+				}
+			}
+			if hasStrongPlayableMatch(byID) {
+				return sortAndCapCandidates(byID, limit), nil
+			}
+		}
+	}
+
+	// Stage 3: Format-agnostic fallback queries for singles, compilations, or
+	// albums named differently across platforms.
+	var stage3 []string
+	if album != "" {
+		stage3 = append(stage3, title+" "+album)
+	}
+	if len(artistNames) > 0 {
+		for _, phrase := range extractFallbackPhrases(title) {
+			stage3 = append(stage3, phrase+" "+artistNames[0])
+		}
+	}
+	stage3 = append(stage3, title)
+	if rawTitle != title {
+		stage3 = append(stage3, rawTitle)
+	}
+	if runQueries(makeQueryList(stage3)) {
+		return sortAndCapCandidates(byID, limit), nil
+	}
+
 	if len(byID) > 0 {
 		return sortAndCapCandidates(byID, limit), nil
 	}
@@ -769,7 +922,8 @@ type matchScore struct {
 	albumHit    bool
 	playable    bool
 	artistRatio float64 // symmetric artist-set overlap ratio
-	titleSim    float64 // substantive token-set similarity
+	albumSim    float64 // album similarity score (0..1)
+	titleSim    float64 // substantive token-set / plagiarism core-block similarity
 	diff        time.Duration
 }
 
@@ -785,6 +939,9 @@ func (a matchScore) betterThan(b matchScore) bool {
 	}
 	if a.artistRatio != b.artistRatio {
 		return a.artistRatio > b.artistRatio
+	}
+	if a.albumSim != b.albumSim {
+		return a.albumSim > b.albumSim
 	}
 	if a.titleSim != b.titleSim {
 		return a.titleSim > b.titleSim
@@ -842,63 +999,22 @@ func matchTrackScored(target *model.Track, candidates []*model.Track) (*model.Tr
 }
 
 func rankTrackCandidates(target *model.Track, candidates []*model.Track, limit int) []rankedCandidate {
-	if strings.TrimSpace(target.Title) == "" {
+	if target == nil || strings.TrimSpace(target.Title) == "" {
 		return nil
 	}
-	wantArtists := target.Artists
+	return rankTrackCandidatesWithFP(buildTrackFingerprint(target), candidates, limit)
+}
+
+func rankTrackCandidatesWithFP(tf trackFingerprint, candidates []*model.Track, limit int) []rankedCandidate {
+	if len(tf.titleTokens) == 0 {
+		return nil
+	}
 	byID := map[string]rankedCandidate{}
 	for _, c := range candidates {
-		if c == nil || c.ID == "" {
-			continue
-		}
-		titleOK, titleSim, titleRunes := matchTitleSimilarity(target.Title, target.Artists, c.Title, c.Artists)
-		if !titleOK {
-			continue
-		}
-
-		artistHit := len(wantArtists) == 0
-		artistRatio := 0.0
-		if !artistHit {
-			artistHit, artistRatio = matchArtistSets(wantArtists, c.Artists)
-		}
-		albumHit := false
-		if strings.TrimSpace(target.Album.Name) != "" && strings.TrimSpace(c.Album.Name) != "" {
-			albumHit, _, _ = matchAlbumNameSimilarity(target.Album.Name, c.Album.Name)
-		}
-
-		var diff time.Duration
-		bothDur := target.Duration > 0 && c.Duration > 0
-		if bothDur {
-			diff = target.Duration - c.Duration
-			if diff < 0 {
-				diff = -diff
+		if sc, ok := compareFingerprints(tf, c, 0); ok {
+			if prev, exists := byID[c.ID]; !exists || sc.betterThan(prev.score) {
+				byID[c.ID] = rankedCandidate{track: c, score: sc}
 			}
-			if diff > allowedDurationDiff(target.Duration, artistHit, albumHit) {
-				continue
-			}
-		}
-
-		tier := 0
-		switch {
-		case artistHit:
-			tier = 3
-		case albumHit:
-			tier = 2
-		case bothDur && diff <= 2*time.Second && titleRunes >= 4:
-			tier = 1
-		default:
-			continue
-		}
-		sc := matchScore{
-			tier:        tier,
-			albumHit:    albumHit,
-			playable:    !c.Unavailable,
-			artistRatio: artistRatio,
-			titleSim:    titleSim,
-			diff:        diff,
-		}
-		if prev, exists := byID[c.ID]; !exists || sc.betterThan(prev.score) {
-			byID[c.ID] = rankedCandidate{track: c, score: sc}
 		}
 	}
 	return sortAndCapCandidates(byID, limit)
