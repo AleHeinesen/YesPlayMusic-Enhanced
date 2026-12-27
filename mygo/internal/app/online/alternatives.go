@@ -500,7 +500,7 @@ type matchBox struct {
 }
 
 func (c *Content) matchTrackCandidatesInSource(src *plugin.Source, t *model.Track, trackKey string) ([]MatchMeta, error) {
-	path := "alt7/" + url.PathEscape(trackKey)
+	path := "alt6/" + url.PathEscape(trackKey)
 	box, err := Get(c.Data, c.key(src.ID(), path), PolicyQualities, func() (*matchBox, error) {
 		ranked, err := searchBestMatches(src, t, maxMatchCandidates)
 		if err != nil {
@@ -680,7 +680,6 @@ func searchBestMatches(src *plugin.Source, t *model.Track, limit int) ([]rankedC
 		return nil, nil
 	}
 	title := stripArtistPrefix(rawTitle, t.Artists)
-	coreTitle := strings.Join(strings.Fields(stripBracketed(title)), " ")
 	var artistNames []string
 	for _, a := range t.Artists {
 		if n := strings.TrimSpace(a.Name); n != "" {
@@ -699,26 +698,14 @@ func searchBestMatches(src *plugin.Source, t *model.Track, limit int) ([]rankedC
 	// Fast path: clean title + first artist handles single and multi-artist OSTs cleanly.
 	if len(artistNames) > 0 {
 		addQuery(title + " " + artistNames[0])
-		if coreTitle != "" && coreTitle != title {
-			// When a track carries a parenthetical or tilde subtitle (e.g.
-			// "Tea Funk ~上海紅茶館~"), some platforms store only the base title
-			// ("Tea Funk") and their search ranks unrelated tracks by the subtitle.
-			addQuery(coreTitle + " " + artistNames[0])
-		}
 		if len(artistNames) > 1 {
 			addQuery(title + " " + strings.Join(artistNames[:min(3, len(artistNames))], " "))
 		}
 	}
 	if album != "" {
 		addQuery(title + " " + album)
-		if coreTitle != "" && coreTitle != title {
-			addQuery(coreTitle + " " + album)
-		}
 	}
 	addQuery(title)
-	if coreTitle != "" && coreTitle != title {
-		addQuery(coreTitle)
-	}
 	if rawTitle != title {
 		addQuery(rawTitle)
 	}
@@ -966,17 +953,11 @@ func normMatchText(s string) string {
 	return b.String()
 }
 
-func isTildeWrapper(r rune) bool {
-	return r == '~' || r == '～' || r == '〜'
-}
-
 func stripBracketed(s string) string {
-	runes := []rune(s)
 	var b strings.Builder
 	b.Grow(len(s))
 	depth := 0
-	for i := 0; i < len(runes); i++ {
-		r := runes[i]
+	for _, r := range s {
 		switch r {
 		case '(', '[', '（', '【':
 			depth++
@@ -986,22 +967,6 @@ func stripBracketed(s string) string {
 				depth--
 			}
 			continue
-		}
-		if depth == 0 && isTildeWrapper(r) {
-			// Strip paired Japanese/ACG tilde-enclosed subtitles such as
-			// "Tea Funk ~上海紅茶館~" or "Lost Princess ～亡き王女の為のセプテット～",
-			// while leaving unpaired tildes untouched.
-			closeIdx := -1
-			for j := i + 1; j < len(runes); j++ {
-				if isTildeWrapper(runes[j]) {
-					closeIdx = j
-					break
-				}
-			}
-			if closeIdx > i+1 {
-				i = closeIdx
-				continue
-			}
 		}
 		if depth == 0 {
 			b.WriteRune(r)
