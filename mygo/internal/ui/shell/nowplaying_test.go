@@ -1021,3 +1021,40 @@ func TestWordTimedBoundaryBetweenReports(t *testing.T) {
 		t.Fatalf("next line did not move across a rest: %v to %v", before, after)
 	}
 }
+
+func TestQueueShowsCompactLocateButtonWhenOverflowing(t *testing.T) {
+	tracks := make([]*model.Track, 25)
+	for i := range tracks {
+		tracks[i] = &model.Track{
+			ID:       fmt.Sprintf("q-%02d", i+1),
+			Title:    fmt.Sprintf("Queue Song %02d", i+1),
+			Artists:  []model.ArtistRef{{Name: "Artist"}},
+			Duration: 3 * time.Minute,
+		}
+	}
+
+	// Short queue (2 songs): does not overflow vertically, so locate button stays hidden.
+	w := nowPlaying(t)
+	w.playback.Play(playback.Songs{Tracks: tracks[:2]}, 0)
+	w.app.Navigation.OpenNowPlaying(navigation.Queue)
+	w.step(400 * time.Millisecond)
+	w.wants(l10n.ActionLocateCurrent(), false)
+
+	// Long queue (25 songs, playing track #20): overflows vertically, locate button
+	// appears at compact 32x32 size and jumps back to the active song when clicked.
+	w.playback.Play(playback.Songs{Tracks: tracks}, 19)
+	w.step(500 * time.Millisecond)
+	w.wants(l10n.ActionLocateCurrent(), true)
+
+	btn, ok := w.shown(l10n.ActionLocateCurrent())
+	if !ok {
+		t.Fatal("queue locate button not shown")
+	}
+	if btn.W > 34 || btn.H > 34 {
+		t.Fatalf("queue locate button should be compact (<=34px), got %.1fx%.1f", btn.W, btn.H)
+	}
+	// Click locate button and ensure the currently playing song is visible.
+	w.ClickAt(w.middle(l10n.ActionLocateCurrent()))
+	w.step(500 * time.Millisecond)
+	w.wants("Queue Song 20", true)
+}
