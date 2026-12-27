@@ -323,6 +323,7 @@ func (l *Library) songs(source string) {
 	timeline := ui.NewMemoFunc(func() *songTimeline {
 		return newSongTimeline(filtered.Get(), l.songOrder.Get())
 	}, nil)
+	var jumpToCurrent func()
 	ui.Row().Style(s.Height(48), s.NoShrink(true), s.Padding(8, 40, 0), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12)).
 		Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -335,6 +336,14 @@ func (l *Library) songs(source string) {
 					func() int { return len(l.myTracks()) },
 					s.Width(240), s.Height(36), s.Radius(18),
 				)
+				inlineLocateButton(func() bool {
+					cur := l.Playback.Current().Get()
+					return cur != nil && findSongRowIndex(timeline.Get().rows, cur.Key()) >= 0
+				}, 36, func() {
+					if jumpToCurrent != nil {
+						jumpToCurrent()
+					}
+				})
 			})
 			ui.Text(func() string { return l10n.LongDuration(timeline.Get().duration) }).
 				Style(theme.Text(13, 600, theme.Body), s.TextColor(theme.Faint), s.NoShrink(true))
@@ -353,6 +362,7 @@ func (l *Library) songs(source string) {
 				artwork:   l.Artwork,
 				links:     l.links,
 				scroll:    l.scrolls.at(sKey),
+				onLocate:  &jumpToCurrent,
 				play: func(index int) {
 					if tracks := ui.Untrack(timeline.Get).tracks; index >= 0 && index < len(tracks) {
 						l.markAutoLocated(sKey, tracks[index].Key())

@@ -58,25 +58,25 @@ func findTrackIndex(tracks []*model.Track, key string) int {
 	return -1
 }
 
-// locateCurrentButton renders the floating circular crosshair button in the
-// bottom-right corner of a track list whenever the currently playing song is
-// present in that list.
-func locateCurrentButton(show func() bool, rightInset, bottomInset float32, click func()) {
+// inlineLocateButton renders a compact circular crosshair button inline inside
+// a fixed list toolbar or header row whenever the currently playing song is
+// present in that list, avoiding any overlap with track durations or handles.
+func inlineLocateButton(show func() bool, size float32, click func()) {
 	ui.Show(show, func() {
 		ui.ButtonBase().Label(l10n.ActionLocateCurrent()).OnClick(click).Group().Style(
-			s.Position(s.Absolute), s.Right(rightInset), s.Bottom(bottomInset),
-			widget.Press(0.93),
+			s.NoShrink(true),
+			widget.Press(0.92),
 		).Children(func() {
 			ui.Row().Style(
-				s.Size(42), s.Radius(21), s.Align(s.Center), s.Justify(s.Center),
-				s.Background(s.RGBA(38, 38, 44, 0.90)),
-				s.GroupHover(s.Background(s.RGBA(56, 56, 64, 0.96))),
-				s.BorderWidth(1), s.BorderColor(theme.White.Alpha(0.14)),
-				s.Shadow(s.BoxShadow{Y: 6, Blur: 20, Spread: -2, Color: s.RGBA(0, 0, 0, 0.5)}),
+				s.Size(size), s.Radius(size/2), s.Align(s.Center), s.Justify(s.Center),
+				s.Background(theme.White.Alpha(0.06)),
+				s.GroupHover(s.Background(theme.White.Alpha(0.14))),
+				s.BorderWidth(1), s.BorderColor(theme.White.Alpha(0.08)),
+				s.GroupHover(s.BorderColor(theme.White.Alpha(0.16))),
 				theme.FadeColors,
 			).Children(func() {
-				ui.Icon(assets.Icon("locate", 20)).Style(
-					s.Size(20), s.TextColor(theme.White.Alpha(0.82)),
+				ui.Icon(assets.Icon("locate", 16)).Style(
+					s.Size(16), s.TextColor(theme.Muted),
 					s.GroupHover(s.TextColor(theme.Ink)), theme.FadeColors,
 				)
 			})

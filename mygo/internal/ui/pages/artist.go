@@ -103,8 +103,21 @@ func (p *Pages) artistView(id string, work library.ArtistWork, similar []*model.
 					widget.ComeIn(bio, 30*time.Millisecond)
 				}
 				if len(work.Albums) > 0 || len(work.Songs) > 0 {
+					currentHotIdx := func() int {
+						cur := p.Playback.Current().Get()
+						if cur == nil {
+							return -1
+						}
+						return findTrackIndex(shownHot, cur.Key())
+					}
 					top := ui.Row().Style(s.MarginTop(48), s.Align(s.Start))
-					top.Children(func() { p.artistTop(id, work, hot, scrollKey, hotRows) })
+					top.Children(func() {
+						p.artistTop(id, work, hot, scrollKey, hotRows, func() bool { return currentHotIdx() >= 0 }, func() {
+							if idx := ui.Untrack(currentHotIdx); idx >= 0 {
+								scrollToHot(idx, true)
+							}
+						})
+					})
 					widget.ComeIn(top, 60*time.Millisecond)
 				}
 				if len(work.Albums) > 0 {
@@ -117,18 +130,6 @@ func (p *Pages) artistView(id string, work library.ArtistWork, similar []*model.
 		})
 		edgeFade(scroll)
 		p.artistSticky(a, sticky, play)
-		currentIdx := func() int {
-			cur := p.Playback.Current().Get()
-			if cur == nil {
-				return -1
-			}
-			return findTrackIndex(shownHot, cur.Key())
-		}
-		locateCurrentButton(func() bool { return currentIdx() >= 0 }, 40, barInset+20, func() {
-			if idx := ui.Untrack(currentIdx); idx >= 0 {
-				scrollToHot(idx, true)
-			}
-		})
 	})
 }
 
@@ -172,7 +173,7 @@ func (p *Pages) artistSticky(a *model.Artist, sticky *ui.Memo[bool], play func()
 // artistTop is the latest release beside the top songs of the artist.
 // Clicking "All" navigates to the dedicated ArtistSongs page so the artist
 // home page stays clean and compact.
-func (p *Pages) artistTop(id string, work library.ArtistWork, hot playback.Songs, scrollKey string, hotRows map[int]ui.Element) {
+func (p *Pages) artistTop(id string, work library.ArtistWork, hot playback.Songs, scrollKey string, hotRows map[int]ui.Element, showLocate func() bool, onLocate func()) {
 	if len(work.Albums) > 0 {
 		ui.Column().Style(s.Width(400), s.NoShrink(true), s.MarginRight(56)).Children(func() {
 			sectionTitle(l10n.ArtistLatest(), "", nil)
@@ -190,7 +191,20 @@ func (p *Pages) artistTop(id string, work library.ArtistWork, hot playback.Songs
 				p.open(navigation.Route{Page: navigation.ArtistSongs, ID: id, Source: a.Source})
 			}
 		}
-		sectionTitle(l10n.ArtistHotTracks(), "", openAll)
+		ui.Row().Style(s.Height(28), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			ui.Text(l10n.ArtistHotTracks()).Style(theme.Text(20, 700, theme.Semi), s.TextColor(theme.Ink))
+			ui.Box().Style(s.Grow(1))
+			ui.Row().Style(s.Align(s.Center), s.Gap(10)).Children(func() {
+				inlineLocateButton(showLocate, 28, onLocate)
+				if openAll != nil {
+					ui.ButtonBase().Label(l10n.ActionAll()).OnClick(openAll).Group().Children(func() {
+						ui.Text(l10n.ActionAll()).Style(
+							theme.Text(14, 700, theme.Semi), s.TextColor(theme.Muted), s.GroupHover(s.TextColor(theme.Ink)), theme.FadeColors,
+						)
+					})
+				}
+			})
+		})
 		ui.Column().Style(s.MarginTop(14), s.MarginX(-12), s.Translate(-12, 0), s.Gap(4)).Children(func() {
 			n := min(len(hot.Tracks), hotShown)
 			for i := 0; i < n; i++ {

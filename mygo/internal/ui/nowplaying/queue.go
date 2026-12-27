@@ -26,6 +26,9 @@ const (
 // it, and a drag reorders upcoming songs.
 func (n *Page) queue() {
 	entries := n.Playback.Entries()
+	curIdx := n.Playback.CurrentIndex()
+	place := ui.NewScrollState()
+	var jumpToCurrent func()
 	winSize := ui.Current().Size()
 	colW := func() float32 { return n.colWidth(winSize.Get().Width) }
 	ui.Column().PassThrough(true).Style(
@@ -33,22 +36,30 @@ func (n *Page) queue() {
 	).Children(func() {
 		ui.Row().Style(s.Width(colW), s.MarginBottom(14), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
 			ui.Text(l10n.Queue()).Style(theme.Text(13, 700, theme.Semi), s.TextColor(white(0.6)))
-			ui.Text(func() string {
-				if total := len(entries.Get()); total > 0 {
-					return l10n.TrackCount(total)
-				}
-				return ""
-			}).Style(theme.Text(12, 600, theme.Body), theme.Digits, s.TextColor(white(0.45)))
+			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+				queueLocateButton(
+					func() bool { return len(entries.Get()) > 0 && curIdx.Get() >= 0 && place.MaxY() > 1 },
+					func() {
+						if jumpToCurrent != nil {
+							jumpToCurrent()
+						}
+					},
+				)
+				ui.Text(func() string {
+					if total := len(entries.Get()); total > 0 {
+						return l10n.TrackCount(total)
+					}
+					return ""
+				}).Style(theme.Text(12, 600, theme.Body), theme.Digits, s.TextColor(white(0.45)))
+			})
 		})
 		ui.Show(func() bool { return len(entries.Get()) == 0 }, func() {
 			ui.Text(l10n.QueueEmpty()).Style(s.MarginTop(12), theme.Text(15, 600, theme.Body), s.TextColor(white(0.5)))
-		}, func() { n.queueList(entries) })
+		}, func() { n.queueList(entries, curIdx, place, &jumpToCurrent) })
 	})
 }
 
-func (n *Page) queueList(entries ui.Reader[[]playback.Entry]) {
-	place := ui.NewScrollState()
-	curIdx := n.Playback.CurrentIndex()
+func (n *Page) queueList(entries ui.Reader[[]playback.Entry], curIdx ui.Reader[int], place *ui.ScrollState, onLocate *func()) {
 	opening := true
 	ui.Current().Post(func() {
 		opening = false
@@ -91,34 +102,30 @@ func (n *Page) queueList(entries ui.Reader[[]playback.Entry]) {
 		list.TrackScroll(place).Scrollbars(false)
 		widget.FadeEdges(list.Element, place, 24)
 		widget.SlimVerticalScrollbar(place, 6, 16)
-		queueLocateButton(func() bool { return curIdx.Get() >= 0 && place.MaxY() > 1 }, func() {
+		*onLocate = func() {
 			if idx := ui.Untrack(curIdx.Get); idx >= 0 {
 				list.ScrollTo(idx, s.Center, theme.Curve(360*time.Millisecond, theme.EaseOutCubic))
 			}
-		})
+		}
 	})
 }
 
-// queueLocateButton renders a compact, low-profile crosshair button at the
-// bottom-right of the playback queue so it stays unobtrusive over the dynamic
-// Now Playing backdrop while keeping one-click jump to the current track handy.
+// queueLocateButton renders a compact inline crosshair button in the queue
+// header beside the track count so it never overlaps any track row or duration.
 func queueLocateButton(show func() bool, click func()) {
 	ui.Show(show, func() {
 		ui.ButtonBase().Label(l10n.ActionLocateCurrent()).OnClick(click).Group().Style(
-			s.Position(s.Absolute), s.Right(20), s.Bottom(16),
+			s.NoShrink(true),
 			widget.Press(0.92),
 		).Children(func() {
 			ui.Row().Style(
-				s.Size(32), s.Radius(16), s.Align(s.Center), s.Justify(s.Center),
-				s.Background(s.RGBA(18, 18, 22, 0.48)),
-				s.GroupHover(s.Background(s.RGBA(28, 28, 34, 0.72))),
-				s.BorderWidth(1), s.BorderColor(white(0.16)),
-				s.GroupHover(s.BorderColor(white(0.28))),
-				s.Shadow(s.BoxShadow{Y: 4, Blur: 14, Spread: -2, Color: black(0.32)}),
+				s.Size(26), s.Radius(13), s.Align(s.Center), s.Justify(s.Center),
+				s.Background(white(0)),
+				s.GroupHover(s.Background(white(0.12))),
 				theme.FadeColors,
 			).Children(func() {
 				ui.Icon(assets.Icon("locate", 16)).Style(
-					s.Size(16), s.TextColor(white(0.80)),
+					s.Size(16), s.TextColor(white(0.52)),
 					s.GroupHover(s.TextColor(theme.White)), theme.FadeColors,
 				)
 			})

@@ -179,6 +179,7 @@ func (p *Pages) artistSongsView(id string, a *model.Artist, fallback []*model.Tr
 		return out
 	}, nil)
 
+	var jumpToCurrent func()
 	ui.Column().Style(s.Size(s.Fill), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
 		// Fixed top header keeps Back button, artist info, play actions, search, and Hot/Latest sort tabs always accessible.
 		ui.Column().Style(s.Padding(20, 40, 16), s.Align(s.Stretch), s.NoShrink(true)).Children(func() {
@@ -207,13 +208,31 @@ func (p *Pages) artistSongsView(id string, a *model.Artist, fallback []*model.Tr
 				})
 			})
 			ui.Row().Style(s.MarginTop(18), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12)).Children(func() {
-				widget.ListSearchInput(
-					query,
-					l10n.ListSearchHint(),
-					func() int { return len(matchedRows.Get()) },
-					func() int { return len(tracks.Get()) },
-					s.Width(260), s.Height(36), s.Radius(18),
-				)
+				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+					widget.ListSearchInput(
+						query,
+						l10n.ListSearchHint(),
+						func() int { return len(matchedRows.Get()) },
+						func() int { return len(tracks.Get()) },
+						s.Width(260), s.Height(36), s.Radius(18),
+					)
+					inlineLocateButton(func() bool {
+						cur := p.Playback.Current().Get()
+						if cur == nil {
+							return false
+						}
+						for _, r := range matchedRows.Get() {
+							if r.track != nil && r.track.Key() == cur.Key() {
+								return true
+							}
+						}
+						return false
+					}, 36, func() {
+						if jumpToCurrent != nil {
+							jumpToCurrent()
+						}
+					})
+				})
 				if canPaginate {
 					widget.TextTabs(func() []widget.TextTab {
 						return []widget.TextTab{
@@ -310,23 +329,18 @@ func (p *Pages) artistSongsView(id string, a *model.Artist, fallback []*model.Tr
 							list.Style(s.Size(s.Fill), s.Padding(4, 32, 0))
 							edgeFade(scroll)
 
-							currentIdx := func() int {
-								cur := p.Playback.Current().Get()
+							jumpToCurrent = func() {
+								cur := p.Playback.Current().Peek()
 								if cur == nil {
-									return -1
+									return
 								}
-								for idx, r := range matchedRows.Get() {
+								for idx, r := range ui.Untrack(matchedRows.Get) {
 									if r.track != nil && r.track.Key() == cur.Key() {
-										return idx
+										list.ScrollTo(idx, s.Center, locateScrollAnim)
+										return
 									}
 								}
-								return -1
 							}
-							locateCurrentButton(func() bool { return currentIdx() >= 0 }, 40, barInset+20, func() {
-								if idx := ui.Untrack(currentIdx); idx >= 0 {
-									list.ScrollTo(idx, s.Center, locateScrollAnim)
-								}
-							})
 						})
 					})
 				})
