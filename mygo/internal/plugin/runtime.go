@@ -181,11 +181,12 @@ type Runtime struct {
 	tells   []func()
 	telling bool
 
-	fetchSlots chan struct{} // one taken by each request in flight
-	fetchMu    sync.Mutex
-	fetches    map[int]func() // cancels a request in flight
-	aborted    map[int]bool
-	client     *http.Client
+	fetchSlots    chan struct{} // one taken by each external request in flight
+	loopbackSlots chan struct{} // dedicated pool for loopback requests (e.g. local plugin consoles)
+	fetchMu       sync.Mutex
+	fetches       map[int]func() // cancels a request in flight
+	aborted       map[int]bool
+	client        *http.Client
 }
 
 // Start makes a VM for a plugin and runs the prelude. Load runs the plugin.
@@ -224,7 +225,8 @@ func Start(o Options) (*Runtime, error) {
 		calls:  map[int]chan result{},
 		timers: map[int]*time.Timer{}, tickers: map[int]*time.Ticker{},
 		bodies: map[int][]byte{}, procs: map[int]*process{}, ipcs: map[int]*ipcConn{},
-		fetches: map[int]func(){}, aborted: map[int]bool{}, fetchSlots: make(chan struct{}, maxFetches),
+		fetches: map[int]func(){}, aborted: map[int]bool{},
+		fetchSlots: make(chan struct{}, maxFetches), loopbackSlots: make(chan struct{}, maxFetches),
 		client: o.Client,
 	}
 	if r.client == nil {

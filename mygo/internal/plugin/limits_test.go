@@ -96,3 +96,48 @@ func TestAPluginCantSetTheHost(t *testing.T) {
 		t.Errorf("the request went as host %v", got)
 	}
 }
+
+func TestLoopbackFetchesNotStarvedByExternalSlots(t *testing.T) {
+	for _, host := range []string{"127.0.0.1", "localhost", "::1", "sub.localhost"} {
+		if !isLoopbackHost(host) {
+			t.Errorf("expected %q to be detected as loopback", host)
+		}
+	}
+	for _, host := range []string{"example.com", "103.79.184.97", "y.qq.com"} {
+		if isLoopbackHost(host) {
+			t.Errorf("expected %q NOT to be detected as loopback", host)
+		}
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("pong"))
+	}))
+	t.Cleanup(srv.Close)
+
+	r := startJS(t, `export async function ping({ url }) {
+  return await (await fetch(url)).text();
+}`, map[string]any{"main": "index.js", "permissions": map[string]any{"network": []any{"127.0.0.1"}}}, nil)
+
+	// Completely saturate all external fetchSlots; loopback must still succeed immediately.
+	for i := 0; i < cap(r.fetchSlots); i++ {
+		r.fetchSlots <- struct{}{}
+	}
+	t.Cleanup(func() {
+		for len(r.fetchSlots) > 0 {
+			<-r.fetchSlots
+		}
+	})
+
+	done := make(chan any, 1)
+	go func() {
+		done <- call(t, r, "ping", map[string]any{"url": srv.URL})
+	}()
+	select {
+	case got := <-done:
+		if got != "pong" {
+			t.Fatalf("got %v, want pong", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("loopback fetch timed out while external fetchSlots were full")
+	}
+}
