@@ -507,6 +507,64 @@ func NeedsFallbackEnrich(d *model.PlaylistDetail) bool {
 	return false
 }
 
+// EnrichTrackFromCache returns a shallow copy of t with missing Fallback
+// Artist IDs filled from the local disk album cache (no network I/O).
+// Returns t unchanged if no enrichment is needed or the album is not cached.
+func (c *Content) EnrichTrackFromCache(t *model.Track) *model.Track {
+	if c == nil || c.Data == nil || !trackNeedsFallbackArtistIDs(t) {
+		return t
+	}
+	raw, _, ok := c.Data.Peek(c.key(t.Fallback.Source, "album/"+url.PathEscape(t.Album.ID)), PolicyAlbum)
+	if !ok {
+		return t
+	}
+	var page model.AlbumPage
+	if json.Unmarshal(raw, &page) != nil {
+		return t
+	}
+	artists := fallbackArtistsFromAlbum(&page, t.Fallback.ID)
+	if len(artists) == 0 {
+		return t
+	}
+	cp := *t
+	cp.Artists = slices.Clone(artists)
+	return &cp
+}
+
+func (c *Content) enrichDetailFromCache(d *model.PlaylistDetail) {
+	if c == nil || c.Data == nil || d == nil {
+		return
+	}
+	for i, t := range d.Tracks {
+		if enriched := c.EnrichTrackFromCache(t); enriched != t {
+			d.Tracks[i] = enriched
+		}
+	}
+	for i, r := range d.Rows {
+		if enriched := c.EnrichTrackFromCache(r.Track); enriched != r.Track {
+			d.Rows[i].Track = enriched
+		}
+	}
+}
+
+func fallbackArtistsFromAlbum(page *model.AlbumPage, trackID string) []model.ArtistRef {
+	if page == nil {
+		return nil
+	}
+	for _, tr := range page.Tracks {
+		if tr != nil && tr.ID == trackID && len(tr.Artists) > 0 {
+			return tr.Artists
+		}
+	}
+	if len(page.Album.Artists) > 0 {
+		return page.Album.Artists
+	}
+	if page.Album.ArtistID != "" && page.Album.Artist != "" {
+		return []model.ArtistRef{{ID: page.Album.ArtistID, Name: page.Album.Artist}}
+	}
+	return nil
+}
+
 // EnrichPlaylistDetail backfills missing Artist IDs on fallback/external tracks
 // in d by looking up each fallback track's album on its owning source plugin
 // (cached via PolicyAlbum). Must be called off the main thread.
@@ -557,23 +615,7 @@ func (c *Content) EnrichPlaylistDetail(d *model.PlaylistDetail) {
 	}
 	for _, t := range targets {
 		page := albums[albumKey{source: t.Fallback.Source, id: t.Album.ID}]
-		if page == nil {
-			continue
-		}
-		var artists []model.ArtistRef
-		for _, tr := range page.Tracks {
-			if tr != nil && tr.ID == t.Fallback.ID && len(tr.Artists) > 0 {
-				artists = tr.Artists
-				break
-			}
-		}
-		if len(artists) == 0 && len(page.Album.Artists) > 0 {
-			artists = page.Album.Artists
-		}
-		if len(artists) == 0 && page.Album.ArtistID != "" && page.Album.Artist != "" {
-			artists = []model.ArtistRef{{ID: page.Album.ArtistID, Name: page.Album.Artist}}
-		}
-		if len(artists) > 0 {
+		if artists := fallbackArtistsFromAlbum(page, t.Fallback.ID); len(artists) > 0 {
 			t.Artists = slices.Clone(artists)
 		}
 	}
@@ -663,6 +705,7 @@ func (pc *PlaylistCache) ReadDetail(source, id string) (*model.PlaylistDetail, b
 		return nil, false, false
 	}
 	model.KnowImages(&detail)
+	pc.c.enrichDetailFromCache(&detail)
 	return &detail, age < PolicyPlaylist.Fresh, true
 }
 

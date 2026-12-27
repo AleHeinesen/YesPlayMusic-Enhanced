@@ -197,6 +197,9 @@ func (p *Pages) trackMenu(t *model.Track) menu { return p.trackMenuIn(t, "") }
 // trackMenuIn is the menu of a song shown in the playlist id, which it is
 // not offered to be added to again.
 func (p *Pages) trackMenuIn(t *model.Track, in string) menu {
+	if p.Content != nil {
+		t = p.Content.EnrichTrackFromCache(t)
+	}
 	go_ := func(r navigation.Route) func() { return func() { p.open(r) } }
 	src := p.links.TrackSource(t)
 	var places []menuEntry

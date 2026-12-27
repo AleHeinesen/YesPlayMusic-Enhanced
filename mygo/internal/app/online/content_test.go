@@ -303,4 +303,17 @@ export function album({ id }) {
 	if len(tr.Artists) != 1 || tr.Artists[0].ID != "32977699" || tr.Artists[0].Name != "Jakub狗子哥" {
 		t.Fatalf("unexpected enriched artists: %+v", tr.Artists)
 	}
+	// A stale restored queue track (empty artist ID) is enriched directly from disk cache.
+	stale := &model.Track{
+		Source:   "kugou-lite",
+		ID:       "hash|0|0|144",
+		Title:    "精卫琵琶版",
+		Artists:  []model.ArtistRef{{ID: "", Name: "Jakub狗子哥"}},
+		Album:    model.AlbumRef{ID: "156739918", Name: "精卫"},
+		Fallback: &model.TrackRef{Source: "netease", ID: "2007733647"},
+	}
+	enriched := c.EnrichTrackFromCache(stale)
+	if len(enriched.Artists) != 1 || enriched.Artists[0].ID != "32977699" {
+		t.Fatalf("EnrichTrackFromCache = %+v, want artist ID 32977699", enriched.Artists)
+	}
 }
