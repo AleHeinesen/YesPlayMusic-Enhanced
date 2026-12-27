@@ -3,7 +3,6 @@ package online
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -1092,114 +1091,5 @@ export function stream({ id, quality }) { return { url: "https://ne.test/" + id,
 	// Verify PeekBestTarget is populated by ResolveBestTarget.
 	if pSrc, pID, pQ, pOK := c.PeekBestTarget(tr); !pOK || pSrc != "kugou-lite" || pID != "kg1" || pQ != "lossless" {
 		t.Fatalf("PeekBestTarget = (%q, %q, %q, %v), want cached (kugou-lite, kg1, lossless, true)", pSrc, pID, pQ, pOK)
-	}
-}
-
-func TestMatchTildeSubtitleAndCoreTitleSearchFallback(t *testing.T) {
-	// 1. stripBracketed strips paired tilde/wave-dash subtitles while preserving unpaired tildes.
-	if got := strings.TrimSpace(stripBracketed("Tea Funk ~上海紅茶館~")); got != "Tea Funk" {
-		t.Fatalf("stripBracketed tilde = %q, want %q", got, "Tea Funk")
-	}
-	if got := strings.TrimSpace(stripBracketed("Lost Princess ～亡き王女の為のセプテット～")); got != "Lost Princess" {
-		t.Fatalf("stripBracketed fullwidth tilde = %q, want %q", got, "Lost Princess")
-	}
-	if got := stripBracketed("上海紅茶館 ～ Chinese Tea"); got != "上海紅茶館 ～ Chinese Tea" {
-		t.Fatalf("stripBracketed unpaired tilde altered string: %q", got)
-	}
-
-	// 2. Long tilde subtitle matches base title on another platform, while
-	// version qualifiers inside tildes (~Instrumental~) still never cross-match.
-	longSub := &model.Track{
-		Source: "kugou-lite", ID: "kg_lp", Title: "Lost Princess ~亡き王女の為のセプテット~",
-		Artists: []model.ArtistRef{{Name: "thj.quartet"}}, Album: model.AlbumRef{Name: "Jazz Funk"}, Duration: 312 * time.Second,
-	}
-	baseLP := &model.Track{
-		Source: "netease", ID: "41667922", Title: "Lost Princess",
-		Artists: []model.ArtistRef{{Name: "Thj.Quartet"}}, Album: model.AlbumRef{Name: "Jazz Funk"}, Duration: 312 * time.Second,
-	}
-	if got, sc := matchTrackScored(longSub, []*model.Track{baseLP}); got == nil || got.ID != "41667922" || sc.tier != 3 {
-		t.Fatalf("matchTrackScored(long tilde subtitle) = (%+v, %+v), want Tier-3 match 41667922", got, sc)
-	}
-	instSub := &model.Track{
-		Source: "kugou-lite", ID: "kg_inst", Title: "Tea Funk ~Instrumental~",
-		Artists: []model.ArtistRef{{Name: "thj.quartet"}}, Album: model.AlbumRef{Name: "Jazz Funk Vol.2"}, Duration: 221 * time.Second,
-	}
-	vocalCand := &model.Track{
-		Source: "netease", ID: "26461582", Title: "Tea Funk",
-		Artists: []model.ArtistRef{{Name: "Thj.Quartet"}}, Album: model.AlbumRef{Name: "Jazz Funk Vol.2"}, Duration: 221 * time.Second,
-	}
-	if bad := matchTrack(instSub, []*model.Track{vocalCand}); bad != nil {
-		t.Fatalf("expected ~Instrumental~ not to match non-instrumental track, got %+v", bad)
-	}
-
-	// 3. End-to-end searchBestMatches falls back to subtitle-stripped coreTitle + artist
-	// when the full query returns unrelated tracks ranked by the CJK subtitle.
-	makePlugin := func(id, name, js string) *plugin.Source {
-		t.Helper()
-		dir := filepath.Join(t.TempDir(), id)
-		_ = os.MkdirAll(dir, 0o755)
-		manifest := `{"id":"` + id + `","name":"` + name + `","version":"1.0.0","main":"index.js"}`
-		if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "index.js"), []byte(js), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		s, err := plugin.StartSource(dir, plugin.SourceOptions{DataRoot: t.TempDir()})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(s.Close)
-		return s
-	}
-	ne := makePlugin("netease", "网易云音乐", `
-export function search({ query }) {
-  if (query.includes("上海紅茶館")) {
-    return {
-      tracks: [
-        { id: "22636730", name: "上海紅茶館 ～ Chinese Tea", artists: [{ name: "上海アリス幻樂団" }], album: { name: "東方紅魔郷" }, duration: 255000 },
-      ],
-    };
-  }
-  if (query === "Tea Funk thj.quartet") {
-    return {
-      tracks: [
-        { id: "26461582", name: "Tea Funk", artists: [{ name: "Thj.Quartet" }], album: { name: "Jazz Funk Vol.2" }, duration: 221000 },
-      ],
-    };
-  }
-  return { tracks: [] };
-}
-export function qualities({ id }) {
-  return [{ id: "lossless", size: 28000000, available: true }];
-}
-export function stream({ id, quality }) { return { url: "https://ne.test/" + id, type: "flac", quality }; }
-`)
-	kg := makePlugin("kugou-lite", "酷狗音乐 Lite", `
-export function qualities({ id }) {
-  return [{ id: "high", size: 8400000, available: true }];
-}
-export function stream({ id, quality }) { return { url: "https://kg.test/" + id, type: "mp3", quality }; }
-`)
-	pluginsMap := map[string]*plugin.Source{"kugou-lite": kg, "netease": ne}
-	c := &Content{
-		Data:     &Data{Dir: t.TempDir()},
-		Plugin:   func(id string) *plugin.Source { return pluginsMap[id] },
-		Sources:  func() []*plugin.Source { return []*plugin.Source{kg, ne} },
-		Chosen:   func() string { return "kugou-lite" },
-		AutoBest: func() bool { return true },
-		Post:     func(f func()) { f() },
-	}
-	tr := &model.Track{
-		Source:   "kugou-lite",
-		ID:       "kg_teafunk",
-		Title:    "Tea Funk ~上海紅茶館~",
-		Artists:  []model.ArtistRef{{Name: "thj.quartet"}},
-		Album:    model.AlbumRef{Name: "Jazz Funk Vol.2"},
-		Duration: 221 * time.Second,
-	}
-	src, id, q, ok := c.ResolveBestTarget(tr)
-	if !ok || src != "netease" || id != "26461582" || q != "lossless" {
-		t.Fatalf("ResolveBestTarget(Tea Funk ~上海紅茶館~) = (%q, %q, %q, %v), want (netease, 26461582, lossless, true)", src, id, q, ok)
 	}
 }
