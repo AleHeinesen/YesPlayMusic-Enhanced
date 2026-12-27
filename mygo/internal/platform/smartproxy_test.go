@@ -3,6 +3,7 @@ package platform
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"errors"
 	"io"
 	"net/http"
@@ -313,5 +314,31 @@ func TestSmartTransportSkipsProbeWithoutProxy(t *testing.T) {
 	resp.Body.Close()
 	if probeCalls.Load() != 0 {
 		t.Errorf("probeCalls = %d, want 0 when no proxy configured", probeCalls.Load())
+	}
+}
+
+func TestSmartTransportDoesNotRetryOnTLSCertificateError(t *testing.T) {
+	var directCalls, proxyCalls atomic.Int32
+	certErr := x509.CertificateInvalidError{Reason: x509.Expired}
+	tr := NewSmartTransport(SmartTransportOptions{
+		ProxyFunc:   alwaysProxy,
+		ProbeDirect: func(_ context.Context, _, _ string) bool { return false },
+		Direct: rtFunc(func(*http.Request) (*http.Response, error) {
+			directCalls.Add(1)
+			return nil, certErr
+		}),
+		Proxied: rtFunc(func(*http.Request) (*http.Response, error) {
+			proxyCalls.Add(1)
+			return nil, certErr
+		}),
+	})
+
+	req, _ := http.NewRequest(http.MethodGet, "https://103.79.184.97/api", nil)
+	_, err := tr.RoundTrip(req)
+	if !errors.Is(err, certErr) {
+		t.Fatalf("got err=%v, want certErr", err)
+	}
+	if proxyCalls.Load() != 1 || directCalls.Load() != 0 {
+		t.Errorf("proxyCalls=%d directCalls=%d, want 1 and 0 (no retry on TLS cert error)", proxyCalls.Load(), directCalls.Load())
 	}
 }
