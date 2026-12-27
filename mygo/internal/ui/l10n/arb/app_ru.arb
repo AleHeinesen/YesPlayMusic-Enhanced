@@ -731,5 +731,13 @@
   "actionEnterImmersive": "Полноэкранный режим",
   "actionExitImmersive": "Выйти из полноэкранного режима",
   "commentImage": "Изображение комментария",
-  "commentImagePlaceholder": "[Изображение]"
+  "commentImagePlaceholder": "[Изображение]",
+  "menuReorderPlaylists": "Изменить порядок плейлистов",
+  "menuPinPlaylistTop": "Переместить наверх",
+  "playlistReorderTitle": "Порядок плейлистов",
+  "playlistReorderHint": "Перетащите для сортировки и сохраните для синхронизации",
+  "playlistReorderFixed": "Закреплён",
+  "playlistReorderSave": "Сохранить порядок",
+  "playlistReordered": "Порядок плейлистов синхронизирован",
+  "playlistReorderFail": "Не удалось изменить порядок плейлистов"
 }

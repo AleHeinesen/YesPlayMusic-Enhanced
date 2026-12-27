@@ -392,3 +392,12 @@ func DownloadProgress(done, total, speed string) string {
 func DownloadProgressUnknown(done, speed string) string {
 	return f("downloadProgressUnknown", "done", done, "speed", speed)
 }
+
+func MenuReorderPlaylists() string { return t("menuReorderPlaylists") }
+func MenuPinPlaylistTop() string   { return t("menuPinPlaylistTop") }
+func PlaylistReorderTitle() string { return t("playlistReorderTitle") }
+func PlaylistReorderHint() string  { return t("playlistReorderHint") }
+func PlaylistReorderFixed() string { return t("playlistReorderFixed") }
+func PlaylistReorderSave() string  { return t("playlistReorderSave") }
+func PlaylistReordered() string    { return t("playlistReordered") }
+func PlaylistReorderFail() string  { return t("playlistReorderFail") }

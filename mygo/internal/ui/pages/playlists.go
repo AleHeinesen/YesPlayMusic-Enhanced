@@ -172,23 +172,95 @@ func (l *Library) collectionCard(name, cover string, subtitle func() string, one
 
 }
 
-// playlistAsks ask for a playlist's edits, new name, or deletion.
+// playlistAsks ask for a playlist's edits, new name, deletion, or cloud order.
 type playlistAsks struct {
-	editing, renaming, removal *ui.Signal[bool]
-	of                         *ui.Signal[model.Playlist]
+	editing, renaming, removal, reordering *ui.Signal[bool]
+	of                                     *ui.Signal[model.Playlist]
+	reorderSource                          *ui.Signal[string]
+	reorderMine                            *ui.Signal[bool]
 }
 
 func (a *playlistAsks) edit(pl model.Playlist)   { a.of.Set(pl); a.editing.Set(true) }
 func (a *playlistAsks) rename(pl model.Playlist) { a.of.Set(pl); a.renaming.Set(true) }
 func (a *playlistAsks) remove(pl model.Playlist) { a.of.Set(pl); a.removal.Set(true) }
+func (a *playlistAsks) reorder(source string, mine bool) {
+	a.reorderSource.Set(source)
+	a.reorderMine.Set(mine)
+	a.reordering.Set(true)
+}
 
 func newPlaylistAsks() *playlistAsks {
 	return &playlistAsks{
-		editing:  ui.NewSignal(false),
-		renaming: ui.NewSignal(false),
-		removal:  ui.NewSignal(false),
-		of:       ui.NewSignalFunc(model.Playlist{}, nil),
+		editing:       ui.NewSignal(false),
+		renaming:      ui.NewSignal(false),
+		removal:       ui.NewSignal(false),
+		reordering:    ui.NewSignal(false),
+		of:            ui.NewSignalFunc(model.Playlist{}, nil),
+		reorderSource: ui.NewSignal(""),
+		reorderMine:   ui.NewSignal(true),
 	}
+}
+
+// canReorderGroup reports whether the user's playlists in group (mine=true for
+// created, mine=false for collected) on source support cloud reordering and
+// have at least 2 movable playlists.
+func (p *Pages) canReorderGroup(source string, mine bool) bool {
+	if !remoteSource(source) || !p.Playlists.Can(source, playlists.OpReorder) {
+		return false
+	}
+	movable := 0
+	for _, pl := range p.Playlists.List().Get() {
+		if pl.Source == source && pl.Mine == mine && !pl.Fixed && !pl.NoReorder {
+			movable++
+			if movable >= 2 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// canReorderSourcePlaylists reports whether either the created or collected
+// playlist group on source supports cloud reordering.
+func (p *Pages) canReorderSourcePlaylists(source string) bool {
+	return p.canReorderGroup(source, true) || p.canReorderGroup(source, false)
+}
+
+func (p *Pages) movableGroupPlaylists(source string, mine bool) []model.Playlist {
+	var out []model.Playlist
+	for _, pl := range p.Playlists.List().Peek() {
+		if pl.Source == source && pl.Mine == mine && !pl.Fixed && !pl.NoReorder {
+			out = append(out, pl)
+		}
+	}
+	return out
+}
+
+func (p *Pages) isFirstMovablePlaylist(pl model.Playlist) bool {
+	movable := p.movableGroupPlaylists(pl.Source, pl.Mine)
+	return len(movable) > 0 && movable[0].ID == pl.ID
+}
+
+// pinPlaylistTop moves pl to the first movable slot in its group on the cloud.
+func (p *Pages) pinPlaylistTop(pl model.Playlist) {
+	movable := p.movableGroupPlaylists(pl.Source, pl.Mine)
+	if len(movable) < 2 || movable[0].ID == pl.ID {
+		return
+	}
+	ids := make([]string, 0, len(movable))
+	ids = append(ids, pl.ID)
+	for _, item := range movable {
+		if item.ID != pl.ID {
+			ids = append(ids, item.ID)
+		}
+	}
+	p.Playlists.ReorderPlaylists(pl.Source, ids, pl.Mine, func(err error) {
+		if err != nil {
+			p.Notify(l10n.Why(err, l10n.PlaylistReorderFail()))
+			return
+		}
+		p.Notify(l10n.PlaylistReordered())
+	})
 }
 
 func joinPlaylistTags(tags []model.Tag) string {
@@ -409,6 +481,234 @@ func (p *Pages) playlistDialogs() {
 					}
 				})
 			}}
+		})
+	})
+
+	p.playlistReorderDialog()
+}
+
+func (p *Pages) playlistReorderDialog() {
+	a := p.asks
+	ui.DialogBase(a.reordering, func(backdrop, panel ui.Element) {
+		src := ui.Untrack(a.reorderSource.Get)
+		initialMine := ui.Untrack(a.reorderMine.Get)
+		all := p.Playlists.List().Peek()
+
+		var createdFixed, createdMovable, collectedFixed, collectedMovable []model.Playlist
+		for _, pl := range all {
+			if pl.Source != src || pl.NoReorder {
+				continue
+			}
+			if pl.Mine {
+				if pl.Fixed {
+					createdFixed = append(createdFixed, pl)
+				} else {
+					createdMovable = append(createdMovable, pl)
+				}
+			} else {
+				if pl.Fixed {
+					collectedFixed = append(collectedFixed, pl)
+				} else {
+					collectedMovable = append(collectedMovable, pl)
+				}
+			}
+		}
+
+		groupTab := ui.NewSignal(0) // 0 = created, 1 = collected
+		if !initialMine && len(collectedMovable) >= 2 {
+			groupTab.Set(1)
+		} else if len(createdMovable) < 2 && len(collectedMovable) >= 2 {
+			groupTab.Set(1)
+		}
+		createdOrder := ui.NewSignalFunc(slices.Clone(createdMovable), nil)
+		collectedOrder := ui.NewSignalFunc(slices.Clone(collectedMovable), nil)
+		saving := ui.NewSignal(false)
+
+		idsOf := func(list []model.Playlist) []string {
+			out := make([]string, len(list))
+			for i, pl := range list {
+				out[i] = pl.ID
+			}
+			return out
+		}
+		origCreatedIDs := idsOf(createdMovable)
+		origCollectedIDs := idsOf(collectedMovable)
+
+		createdDirty := func() bool { return !slices.Equal(idsOf(createdOrder.Get()), origCreatedIDs) }
+		collectedDirty := func() bool { return !slices.Equal(idsOf(collectedOrder.Get()), origCollectedIDs) }
+		anyDirty := func() bool { return createdDirty() || collectedDirty() }
+
+		submit := func() {
+			if ui.Untrack(saving.Get) {
+				return
+			}
+			saveCreated := !slices.Equal(idsOf(ui.Untrack(createdOrder.Get)), origCreatedIDs)
+			saveCollected := !slices.Equal(idsOf(ui.Untrack(collectedOrder.Get)), origCollectedIDs)
+			if !saveCreated && !saveCollected {
+				a.reordering.Set(false)
+				return
+			}
+			saving.Set(true)
+			pending := 0
+			if saveCreated {
+				pending++
+			}
+			if saveCollected {
+				pending++
+			}
+			var firstErr error
+			finishOne := func(err error) {
+				if err != nil && firstErr == nil {
+					firstErr = err
+				}
+				pending--
+				if pending > 0 {
+					return
+				}
+				saving.Set(false)
+				if firstErr != nil {
+					p.Notify(l10n.Why(firstErr, l10n.PlaylistReorderFail()))
+					return
+				}
+				a.reordering.Set(false)
+				p.Notify(l10n.PlaylistReordered())
+			}
+			if saveCreated {
+				p.Playlists.ReorderPlaylists(src, idsOf(ui.Untrack(createdOrder.Get)), true, finishOne)
+			}
+			if saveCollected {
+				p.Playlists.ReorderPlaylists(src, idsOf(ui.Untrack(collectedOrder.Get)), false, finishOne)
+			}
+		}
+
+		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.6)))
+		panel.Label(l10n.PlaylistReorderTitle()).Focusable().FocusRing(false).AutoFocus().Style(
+			s.Width(480), s.Padding(28), s.Radius(28), s.Align(s.Stretch),
+			s.Background(s.Hex("#1C1C1F")),
+			s.Shadow(
+				s.BoxShadow{Spread: 1, Inset: true, Color: s.RGBA(255, 255, 255, 0.08)},
+				s.BoxShadow{Y: 24, Blur: 75, Spread: -8, Color: s.RGBA(0, 0, 0, 0.6)},
+			),
+			ui.Animate(&ui.Transition{Opacity: true, Pose: true, Animation: theme.Curve(200*time.Millisecond, theme.EaseOutCubic)}),
+			s.Enter(s.Opacity(0), s.Scale(0.96)), s.Exit(),
+		)
+
+		ui.Row().Style(s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+			ui.Text(l10n.PlaylistReorderTitle()).Style(theme.Text(20, 700, theme.Body), s.TextColor(theme.Ink))
+			widget.IconButton("close", l10n.ActionCancel(), 32, func() { a.reordering.Set(false) })
+		})
+		ui.Text(l10n.PlaylistReorderHint()).Style(
+			s.MarginTop(6), s.SingleLine(false), theme.Text(12, 500, theme.Body), s.TextColor(theme.Muted),
+		)
+
+		if len(createdMovable) >= 2 && len(collectedMovable) >= 2 {
+			ui.Row().Style(s.MarginTop(14), s.Align(s.Center)).Children(func() {
+				widget.TextTabs(func() []widget.TextTab {
+					return []widget.TextTab{{Label: l10n.LibraryCreatedByMe()}, {Label: l10n.LibraryCollected()}}
+				}, groupTab.Get, groupTab.Set)
+			})
+		}
+
+		ui.Box().Style(s.MarginTop(14), s.Width(s.Fill), s.Height(360)).Children(func() {
+			ui.DynamicOn(groupTab.Get, func(tab int) {
+				fixedList := createdFixed
+				orderSig := createdOrder
+				if tab == 1 {
+					fixedList = collectedFixed
+					orderSig = collectedOrder
+				}
+				scroll := ui.NewScrollState()
+				ui.Column().Style(s.Size(s.Fill), s.Gap(4)).Children(func() {
+					for _, pl := range fixedList {
+						ui.Row().Style(
+							s.Width(s.Fill), s.Height(52), s.PaddingX(12), s.Gap(10), s.Radius(12),
+							s.Align(s.Center), s.Background(s.RGBA(255, 255, 255, 0.04)), s.NoShrink(true),
+						).Children(func() {
+							widget.Cover(p.Artwork, pl.Cover, 34, 6)
+							ui.Text(pl.Name).Style(s.Grow(1), s.MinWidth(0), theme.Text(14, 600, theme.Body), s.TextColor(theme.Muted))
+							ui.Text(l10n.PlaylistReorderFixed()).Style(
+								s.Padding(3, 8), s.Radius(8), s.Background(s.RGBA(255, 255, 255, 0.08)),
+								theme.Text(11, 600, theme.Body), s.TextColor(theme.Faint), s.NoShrink(true),
+							)
+						})
+					}
+					ui.Box().Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+						list := ui.List(orderSig.Get, func(pl model.Playlist) string { return pl.ID }, func(pl model.Playlist, at ui.ListRow) {
+							ui.Box().Style(s.PaddingBottom(4)).Children(func() {
+								ui.Row().Group().Label(pl.Name).Style(
+									s.Width(s.Fill), s.Height(52), s.PaddingX(12), s.Gap(10), s.Radius(12),
+									s.Align(s.Center), s.Background(s.RGBA(255, 255, 255, 0.05)),
+									s.Hover(s.Background(s.RGBA(255, 255, 255, 0.10))), theme.FadeColors,
+								).Children(func() {
+									widget.Cover(p.Artwork, pl.Cover, 34, 6)
+									ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+										ui.Text(pl.Name).Style(theme.Text(14, 600, theme.Body), s.TextColor(theme.Ink))
+										ui.Text(playlistMeta(pl)).Style(theme.Text(11, 500, theme.Body), s.TextColor(theme.Faint))
+									})
+									ui.Show(func() bool { return at.Index() > 0 }, func() {
+										ui.ButtonBase().Label(l10n.MenuPinPlaylistTop()).OnClick(func() {
+											cur := slices.Clone(ui.Untrack(orderSig.Get))
+											idx := slices.IndexFunc(cur, func(x model.Playlist) bool { return x.ID == pl.ID })
+											if idx > 0 {
+												item := cur[idx]
+												cur = slices.Delete(cur, idx, idx+1)
+												cur = slices.Insert(cur, 0, item)
+												orderSig.Set(cur)
+											}
+										}).Group().Style(s.NoShrink(true), widget.Press(0.92)).Children(func() {
+											ui.Row().Style(
+												s.Size(28), s.Radius(14), s.Align(s.Center), s.Justify(s.Center),
+												s.Background(s.RGBA(255, 255, 255, 0)),
+												s.GroupHover(s.Background(s.RGBA(255, 255, 255, 0.12))),
+												theme.FadeColors,
+											).Children(func() {
+												ui.Icon(assets.Icon("chevron-up", 16)).Style(
+													s.Size(16), s.TextColor(theme.Faint),
+													s.GroupHover(s.TextColor(theme.Ink)), theme.FadeColors,
+												)
+											})
+										})
+									})
+									dragGrip(func() bool { return false })
+								})
+							})
+						})
+						list.RowHeight(56).
+							MoveAnimation(theme.Curve(220*time.Millisecond, theme.EaseOutCubic)).
+							Reorder(func(rows []int, to int) {
+								if len(rows) != 1 {
+									return
+								}
+								cur := slices.Clone(ui.Untrack(orderSig.Get))
+								from := rows[0]
+								if from < 0 || from >= len(cur) {
+									return
+								}
+								to = min(max(to, 0), len(cur))
+								if to > from {
+									to--
+								}
+								if from == to {
+									return
+								}
+								moved := cur[from]
+								cur = slices.Delete(cur, from, from+1)
+								cur = slices.Insert(cur, to, moved)
+								orderSig.Set(cur)
+							}).
+							Label(l10n.PlaylistReorderTitle()).
+							Style(s.Size(s.Fill), s.PaddingRight(14))
+						list.TrackScroll(scroll).Scrollbars(false)
+						widget.SlimVerticalScrollbar(scroll, 4, 4)
+					})
+				})
+			})
+		})
+
+		ready := func() bool { return anyDirty() && !saving.Get() }
+		ui.Row().Style(s.MarginTop(20), s.Width(s.Fill), s.Gap(8)).Children(func() {
+			editDialogBtn(l10n.ActionCancel(), func() { a.reordering.Set(false) }, false, nil)
+			editDialogBtn(l10n.PlaylistReorderSave(), submit, true, ready)
 		})
 	})
 }

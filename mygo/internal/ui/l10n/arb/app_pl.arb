@@ -731,5 +731,13 @@
   "actionEnterImmersive": "Tryb pełnoekranowy",
   "actionExitImmersive": "Zakończ pełny ekran",
   "commentImage": "Obraz w komentarzu",
-  "commentImagePlaceholder": "[Obraz]"
+  "commentImagePlaceholder": "[Obraz]",
+  "menuReorderPlaylists": "Zmień kolejność playlist",
+  "menuPinPlaylistTop": "Przenieś na górę",
+  "playlistReorderTitle": "Zmień kolejność playlist",
+  "playlistReorderHint": "Przeciągnij, aby zmienić kolejność, i zapisz w chmurze",
+  "playlistReorderFixed": "Przypięta",
+  "playlistReorderSave": "Zapisz kolejność",
+  "playlistReordered": "Kolejność playlist zsynchronizowana",
+  "playlistReorderFail": "Nie udało się zmienić kolejności playlist"
 }

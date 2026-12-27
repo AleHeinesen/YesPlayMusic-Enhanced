@@ -158,13 +158,26 @@ func (l *Library) header() {
 					},
 						l.shelfSort.Get, l.shelfSort.Set)
 				case navigation.Playlists:
-					ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 						ui.Show(func() bool {
 							src := l.mineOf()
 							return remoteSource(src) && l.Content != nil && l.Content.SourceCan(src, "createPlaylist")
 						}, func() {
 							widget.IconButton("plus", l10n.MenuCreatePlaylist(), 34, func() {
 								l.newList.askEmpty(ui.Untrack(l.mineOf))
+							})
+						})
+						ui.Show(func() bool {
+							return l.canReorderSourcePlaylists(l.mineOf())
+						}, func() {
+							widget.IconButton("queue", l10n.MenuReorderPlaylists(), 34, func() {
+								src := ui.Untrack(l.mineOf)
+								tab := ui.Untrack(l.playlistTab.Get)
+								wantMine := tab != 2
+								if !l.canReorderGroup(src, wantMine) && l.canReorderGroup(src, !wantMine) {
+									wantMine = !wantMine
+								}
+								l.asks.reorder(src, wantMine)
 							})
 						})
 						widget.TextTabs(func() []widget.TextTab {

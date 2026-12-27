@@ -731,5 +731,13 @@
   "actionEnterImmersive": "Immersiver Vollbildmodus",
   "actionExitImmersive": "Vollbild beenden",
   "commentImage": "Kommentarbild",
-  "commentImagePlaceholder": "[Bild]"
+  "commentImagePlaceholder": "[Bild]",
+  "menuReorderPlaylists": "Playlists neu anordnen",
+  "menuPinPlaylistTop": "Nach oben verschieben",
+  "playlistReorderTitle": "Playlists neu anordnen",
+  "playlistReorderHint": "Zum Sortieren ziehen und zum Synchronisieren speichern",
+  "playlistReorderFixed": "Fixiert",
+  "playlistReorderSave": "Reihenfolge speichern",
+  "playlistReordered": "Playlist-Reihenfolge synchronisiert",
+  "playlistReorderFail": "Playlists konnten nicht neu angeordnet werden"
 }

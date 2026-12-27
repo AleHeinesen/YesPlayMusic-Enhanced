@@ -185,10 +185,14 @@ func (s *Source) artists(v any) []*model.Artist {
 
 func (s *Source) playlist(j obj) *model.Playlist {
 	cover, images := imageOf(j)
+	noReorder := false
+	if v, ok := j["canReorder"].(bool); ok && !v {
+		noReorder = true
+	}
 	return &model.Playlist{Source: s.ID(), ID: str(j["id"]), Name: str(j["name"]), Cover: cover,
 		Images: images, Description: str(j["description"]), Owner: str(j["owner"]),
 		Subtitle: str(j["subtitle"]), Count: intOf(j["trackCount"]), Mine: j["mine"] == true,
-		Tags: tagsOf(j["tags"]), Saved: j["saved"] == true, Fixed: j["fixed"] == true, Plays: intOf(j["plays"]),
+		Tags: tagsOf(j["tags"]), Saved: j["saved"] == true, Fixed: j["fixed"] == true, NoReorder: noReorder, Plays: intOf(j["plays"]),
 		Tracks: s.tracks(j["tracks"])}
 }
 

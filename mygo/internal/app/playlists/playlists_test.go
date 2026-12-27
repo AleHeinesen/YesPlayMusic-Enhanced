@@ -431,3 +431,87 @@ func TestDeleteAndChangedInvalidateDiskCache(t *testing.T) {
 		t.Error("changed playlist detail was not invalidated")
 	}
 }
+
+type reorderFake struct {
+	*fake
+	list        []model.Playlist
+	failReorder bool
+	calls       []struct {
+		ids  []string
+		mine bool
+	}
+}
+
+func (r *reorderFake) Playlists(context.Context) ([]model.Playlist, error) { return r.list, nil }
+func (r *reorderFake) ReorderPlaylists(_ context.Context, ids []string, mine bool) error {
+	r.calls = append(r.calls, struct {
+		ids  []string
+		mine bool
+	}{ids: append([]string(nil), ids...), mine: mine})
+	if r.failReorder {
+		return errOffline
+	}
+	return nil
+}
+
+func TestReorderPlaylistsOptimisticAndRollback(t *testing.T) {
+	rf := &reorderFake{
+		fake: &fake{ops: map[Op]bool{OpReorder: true}},
+		list: []model.Playlist{
+			{ID: "liked", Name: "Liked", Mine: true, Fixed: true},
+			{ID: "c1", Name: "Created 1", Mine: true},
+			{ID: "c2", Name: "Created 2", Mine: true},
+			{ID: "s1", Name: "Saved 1", Mine: false},
+			{ID: "s2", Name: "Saved 2", Mine: false},
+		},
+	}
+	k := newKept(rf)
+	k.Load()
+	k.settle(t)
+
+	// Reorder created group: liked stays fixed at index 0, c2 moves ahead of c1, saved group untouched.
+	var gotErr error
+	k.ReorderPlaylists("", []string{"c2", "c1"}, true, func(err error) { gotErr = err })
+	k.settle(t)
+	if gotErr != nil {
+		t.Fatalf("reorder created failed: %v", gotErr)
+	}
+	got := k.List().Peek()
+	wantIDs := []string{"liked", "c2", "c1", "s1", "s2"}
+	for i, want := range wantIDs {
+		if got[i].ID != want {
+			t.Fatalf("after created reorder, list[%d]=%q, want %q (full=%+v)", i, got[i].ID, want, got)
+		}
+	}
+
+	// Reorder collected group: s2 moves ahead of s1, created group untouched.
+	k.ReorderPlaylists("", []string{"s2", "s1"}, false, func(err error) { gotErr = err })
+	k.settle(t)
+	if gotErr != nil {
+		t.Fatalf("reorder collected failed: %v", gotErr)
+	}
+	got = k.List().Peek()
+	wantIDs = []string{"liked", "c2", "c1", "s2", "s1"}
+	for i, want := range wantIDs {
+		if got[i].ID != want {
+			t.Fatalf("after collected reorder, list[%d]=%q, want %q", i, got[i].ID, want)
+		}
+	}
+
+	// Failure reverts optimistic order back to previous state.
+	rf.failReorder = true
+	k.ReorderPlaylists("", []string{"c1", "c2"}, true, func(err error) { gotErr = err })
+	k.settle(t)
+	if !errors.Is(gotErr, errOffline) {
+		t.Fatalf("expected errOffline on failure, got %v", gotErr)
+	}
+	got = k.List().Peek()
+	if got[1].ID != "c2" || got[2].ID != "c1" {
+		t.Fatalf("expected rollback to [c2, c1], got [%s, %s]", got[1].ID, got[2].ID)
+	}
+}
+
+type singleSource struct{ s Source }
+
+func (s singleSource) Chosen() string   { return "" }
+func (s singleSource) At(string) Source { return s.s }

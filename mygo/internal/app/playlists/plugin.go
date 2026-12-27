@@ -117,6 +117,14 @@ func (p pluginSource) Move(_ context.Context, id string, from, to int) error {
 	return s.MovePlaylistTrack(id, from, to)
 }
 
+func (p pluginSource) ReorderPlaylists(_ context.Context, ids []string, mine bool) error {
+	s, err := p.src()
+	if err != nil {
+		return err
+	}
+	return s.ReorderPlaylists(ids, mine)
+}
+
 func (p pluginSource) Save(_ context.Context, id string, on bool) error {
 	s, err := p.src()
 	if err != nil {

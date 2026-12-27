@@ -731,5 +731,13 @@
   "actionEnterImmersive": "Schermo intero immersivo",
   "actionExitImmersive": "Esci da schermo intero",
   "commentImage": "Immagine del commento",
-  "commentImagePlaceholder": "[Immagine]"
+  "commentImagePlaceholder": "[Immagine]",
+  "menuReorderPlaylists": "Riordina playlist",
+  "menuPinPlaylistTop": "Sposta in cima",
+  "playlistReorderTitle": "Riordina playlist",
+  "playlistReorderHint": "Trascina per riordinare, poi salva per sincronizzare nel cloud",
+  "playlistReorderFixed": "Fissa",
+  "playlistReorderSave": "Salva ordine",
+  "playlistReordered": "Ordine playlist sincronizzato",
+  "playlistReorderFail": "Impossibile riordinare le playlist"
 }

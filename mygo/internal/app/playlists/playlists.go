@@ -41,8 +41,15 @@ const (
 	OpDelete      Op = "deletePlaylist"
 	OpRemove      Op = "removeFromPlaylist"
 	OpMove        Op = "movePlaylistTrack"
+	OpReorder     Op = "reorderPlaylists"
 	OpSave        Op = "savePlaylist"
 )
+
+// PlaylistReorderer is an optional extension of Source for updating the cloud
+// order of the user's playlists within a group (created vs collected).
+type PlaylistReorderer interface {
+	ReorderPlaylists(ctx context.Context, ids []string, mine bool) error
+}
 
 // Updater is an optional extension of Source for editing playlist metadata
 // (name, description, tags) in one call.
@@ -905,6 +912,93 @@ func (p *Playlists) Move(source, id string, from, to int, done func(error)) {
 			done(err)
 		}
 	})
+}
+
+// ReorderPlaylists updates the cloud order of movable playlists in the given
+// group (mine=true for created playlists, mine=false for collected playlists)
+// and updates the in-memory list optimistically, reverting if the source fails.
+func (p *Playlists) ReorderPlaylists(source string, ids []string, mine bool, done func(error)) {
+	if source == "" {
+		source = p.of.Chosen()
+	}
+	if !p.Can(source, OpReorder) || len(ids) == 0 {
+		if done != nil {
+			done(nil)
+		}
+		return
+	}
+	src := p.at(source)
+	reorderer, ok := src.(PlaylistReorderer)
+	if !ok {
+		if done != nil {
+			done(nil)
+		}
+		return
+	}
+	orderedIDs := slices.Clone(ids)
+	var prev []model.Playlist
+	isChosen := source == p.of.Chosen()
+	if isChosen {
+		prev = slices.Clone(p.list.Peek())
+		next := applyPlaylistGroupOrder(prev, orderedIDs, mine)
+		p.list.Set(next)
+	}
+	p.run(func(ctx context.Context) func() {
+		err := reorderer.ReorderPlaylists(ctx, orderedIDs, mine)
+		if err != nil {
+			log.Printf("playlists: reorder %s (mine=%v, count=%d) failed: %v", source, mine, len(orderedIDs), err)
+		} else {
+			log.Printf("playlists: reorder %s (mine=%v, count=%d) ok", source, mine, len(orderedIDs))
+		}
+		return func() {
+			if err != nil {
+				if isChosen && source == p.of.Chosen() && prev != nil {
+					p.list.Set(prev)
+				}
+			} else if isChosen && source == p.of.Chosen() && p.Cache != nil {
+				p.Cache.WriteList(source, p.list.Peek())
+			}
+			if done != nil {
+				done(err)
+			}
+		}
+	})
+}
+
+// applyPlaylistGroupOrder reorders the movable (!Fixed && !NoReorder)
+// playlists in the target group (Mine == mine) according to orderedIDs while
+// leaving fixed playlists and the other group in their original slots.
+func applyPlaylistGroupOrder(list []model.Playlist, orderedIDs []string, mine bool) []model.Playlist {
+	out := slices.Clone(list)
+	var slots []int
+	byID := map[string]model.Playlist{}
+	for i, pl := range out {
+		if pl.Mine == mine && !pl.Fixed && !pl.NoReorder {
+			slots = append(slots, i)
+			byID[pl.ID] = pl
+		}
+	}
+	if len(slots) <= 1 {
+		return out
+	}
+	reordered := make([]model.Playlist, 0, len(slots))
+	used := make(map[string]bool, len(slots))
+	for _, id := range orderedIDs {
+		if pl, ok := byID[id]; ok && !used[id] {
+			reordered = append(reordered, pl)
+			used[id] = true
+		}
+	}
+	for _, idx := range slots {
+		pl := out[idx]
+		if !used[pl.ID] {
+			reordered = append(reordered, pl)
+		}
+	}
+	for i, slot := range slots {
+		out[slot] = reordered[i]
+	}
+	return out
 }
 
 // edit changes what is kept of a playlist.

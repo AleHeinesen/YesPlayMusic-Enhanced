@@ -731,5 +731,13 @@
   "actionEnterImmersive": "โหมดเต็มจอ",
   "actionExitImmersive": "ออกจากโหมดเต็มจอ",
   "commentImage": "รูปภาพความคิดเห็น",
-  "commentImagePlaceholder": "[รูปภาพ]"
+  "commentImagePlaceholder": "[รูปภาพ]",
+  "menuReorderPlaylists": "จัดลำดับเพลย์ลิสต์",
+  "menuPinPlaylistTop": "ย้ายไปด้านบนสุด",
+  "playlistReorderTitle": "จัดลำดับเพลย์ลิสต์",
+  "playlistReorderHint": "ลากเพื่อจัดลำดับ แล้วบันทึกเพื่อซิงก์ไปยังคลาวด์",
+  "playlistReorderFixed": "ปักหมุด",
+  "playlistReorderSave": "บันทึกลำดับ",
+  "playlistReordered": "ซิงก์ลำดับเพลย์ลิสต์แล้ว",
+  "playlistReorderFail": "ไม่สามารถจัดลำดับเพลย์ลิสต์ได้"
 }
