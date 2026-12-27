@@ -88,12 +88,6 @@ func windowsSetupAssetFor(name, rawURL string) (setupName, setupURL string, ok b
 	return setupName, setupURL, true
 }
 
-// DownloadAndInstallRelease downloads a GitHub release package for the current
-// OS/architecture and installs it in place without requiring git or go.
-func DownloadAndInstallRelease(ctx context.Context, info ReleaseInfo, appVersion string) error {
-	return DownloadAndInstallReleaseWithProgress(ctx, info, appVersion, nil)
-}
-
 var startupExePath = captureStartupExe()
 
 func captureStartupExe() string {
@@ -622,29 +616,4 @@ func copyFileMode(src, dst string, perm fs.FileMode) error {
 		return err
 	}
 	return cerr
-}
-
-// macAppBundleDir returns the enclosing *.app directory if exe lives at
-// <bundle>.app/Contents/MacOS/<bin>, or "" otherwise.
-func macAppBundleDir(exe string) string {
-	macDir := filepath.Dir(exe)
-	contentsDir := filepath.Dir(macDir)
-	bundleDir := filepath.Dir(contentsDir)
-	if filepath.Base(macDir) == "MacOS" && filepath.Base(contentsDir) == "Contents" && strings.HasSuffix(bundleDir, ".app") {
-		return bundleDir
-	}
-	return ""
-}
-
-// RelaunchApp schedules a detached fresh instance of the currently installed
-// app to start once this process exits, avoiding single-instance lock races on
-// Windows, macOS, and Linux.
-func RelaunchApp() error {
-	exe, err := currentExecutablePath()
-	if err != nil {
-		return err
-	}
-	pid := os.Getpid()
-	log.Printf("updater: scheduling relaunch exe=%s after pid=%d exits", exe, pid)
-	return relaunchAfterExit(exe, pid)
 }

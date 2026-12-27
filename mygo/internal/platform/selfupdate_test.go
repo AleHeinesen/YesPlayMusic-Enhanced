@@ -140,17 +140,11 @@ func TestFetchLatestReleaseFromAndExtractZip(t *testing.T) {
 	}
 }
 
-func TestCleanExecutablePathAndMacBundleDir(t *testing.T) {
+func TestCleanExecutablePath(t *testing.T) {
 	if got := cleanExecutablePath("/usr/local/bin/YesPlayMusic (deleted)"); got != "/usr/local/bin/YesPlayMusic" {
 		t.Fatalf("clean deleted = %q", got)
 	}
 	if got := cleanExecutablePath(`C:\Apps\YesPlayMusic.exe.old`); got != `C:\Apps\YesPlayMusic.exe` {
 		t.Fatalf("clean .old = %q", got)
-	}
-	if got := macAppBundleDir("/Applications/YesPlayMusic.app/Contents/MacOS/YesPlayMusic"); got != "/Applications/YesPlayMusic.app" {
-		t.Fatalf("macAppBundleDir = %q", got)
-	}
-	if got := macAppBundleDir("/usr/local/bin/YesPlayMusic"); got != "" {
-		t.Fatalf("non-bundle macAppBundleDir = %q, want empty", got)
 	}
 }

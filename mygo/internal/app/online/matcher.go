@@ -300,6 +300,38 @@ func matchAlbumNameSimilarity(targetName, candName string) (bool, float64, int) 
 	return trackMatcher.MatchAlbumNameSimilarity(targetName, candName)
 }
 
+func matchAlbumScored(target *model.Album, candidates []*model.Album) (*model.Album, int) {
+	if target == nil {
+		return nil, 0
+	}
+	byID := make(map[string]*model.Album, len(candidates))
+	tmCands := make([]trackmatch.Album, 0, len(candidates))
+	for _, c := range candidates {
+		if c == nil || c.ID == "" {
+			continue
+		}
+		byID[c.ID] = c
+		tmCands = append(tmCands, trackmatch.Album{
+			ID:      c.ID,
+			Name:    c.Name,
+			Artists: toMatchArtists(albumArtistRefs(c)),
+			Year:    c.Year,
+			Count:   c.Count,
+		})
+	}
+	best, tier, _ := trackMatcher.MatchAlbumScored(trackmatch.Album{
+		ID:      target.ID,
+		Name:    target.Name,
+		Artists: toMatchArtists(albumArtistRefs(target)),
+		Year:    target.Year,
+		Count:   target.Count,
+	}, tmCands)
+	if best == nil {
+		return nil, 0
+	}
+	return byID[best.ID], tier
+}
+
 func matchArtistSets(a, b []model.ArtistRef) (bool, float64) {
 	return trackMatcher.MatchArtistSets(toMatchArtists(a), toMatchArtists(b))
 }
