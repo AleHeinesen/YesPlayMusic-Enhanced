@@ -463,7 +463,120 @@ func (c *Content) ArtistSongs(source, id, sort string, offset, limit int, done f
 // Playlist is a playlist of a source with its songs.
 func (c *Content) Playlist(source, id string) *Result[model.PlaylistDetail] {
 	return Load(c.Data, c.Post, c.key(source, "playlist/"+url.PathEscape(id)), PolicyPlaylist,
-		on(c, source, func(s *plugin.Source) (*model.PlaylistDetail, error) { return s.Playlist(id) }))
+		on(c, source, func(s *plugin.Source) (*model.PlaylistDetail, error) {
+			d, err := s.Playlist(id)
+			if err == nil && d != nil {
+				c.EnrichPlaylistDetail(d)
+			}
+			return d, err
+		}))
+}
+
+func trackNeedsFallbackArtistIDs(t *model.Track) bool {
+	if t == nil || t.Fallback == nil || t.Fallback.Source == "" || t.Fallback.Source == model.SourceLocal || t.Album.ID == "" {
+		return false
+	}
+	if len(t.Artists) == 0 {
+		return true
+	}
+	for _, a := range t.Artists {
+		if a.ID != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// NeedsFallbackEnrich reports whether any track in d carries a Fallback
+// reference with an Album.ID but missing Artist IDs (e.g. legacy cross-source
+// playlist entries saved before artist IDs were persisted).
+func NeedsFallbackEnrich(d *model.PlaylistDetail) bool {
+	if d == nil {
+		return false
+	}
+	for _, t := range d.Tracks {
+		if trackNeedsFallbackArtistIDs(t) {
+			return true
+		}
+	}
+	for _, r := range d.Rows {
+		if trackNeedsFallbackArtistIDs(r.Track) {
+			return true
+		}
+	}
+	return false
+}
+
+// EnrichPlaylistDetail backfills missing Artist IDs on fallback/external tracks
+// in d by looking up each fallback track's album on its owning source plugin
+// (cached via PolicyAlbum). Must be called off the main thread.
+func (c *Content) EnrichPlaylistDetail(d *model.PlaylistDetail) {
+	if c == nil || d == nil {
+		return
+	}
+	type albumKey struct{ source, id string }
+	var targets []*model.Track
+	seenPtr := map[*model.Track]bool{}
+	add := func(t *model.Track) {
+		if t == nil || seenPtr[t] || !trackNeedsFallbackArtistIDs(t) {
+			return
+		}
+		seenPtr[t] = true
+		targets = append(targets, t)
+	}
+	for _, t := range d.Tracks {
+		add(t)
+	}
+	for _, r := range d.Rows {
+		add(r.Track)
+	}
+	if len(targets) == 0 {
+		return
+	}
+	albums := map[albumKey]*model.AlbumPage{}
+	const maxLookups = 16
+	for _, t := range targets {
+		k := albumKey{source: t.Fallback.Source, id: t.Album.ID}
+		if _, ok := albums[k]; ok {
+			continue
+		}
+		if len(albums) >= maxLookups {
+			break
+		}
+		if !c.SourceCan(k.source, plugin.OpAlbum) {
+			albums[k] = nil
+			continue
+		}
+		page, err := Get(c.Data, c.key(k.source, "album/"+url.PathEscape(k.id)), PolicyAlbum,
+			on(c, k.source, func(s *plugin.Source) (*model.AlbumPage, error) { return s.Album(k.id) }))
+		if err != nil {
+			albums[k] = nil
+			continue
+		}
+		albums[k] = page
+	}
+	for _, t := range targets {
+		page := albums[albumKey{source: t.Fallback.Source, id: t.Album.ID}]
+		if page == nil {
+			continue
+		}
+		var artists []model.ArtistRef
+		for _, tr := range page.Tracks {
+			if tr != nil && tr.ID == t.Fallback.ID && len(tr.Artists) > 0 {
+				artists = tr.Artists
+				break
+			}
+		}
+		if len(artists) == 0 && len(page.Album.Artists) > 0 {
+			artists = page.Album.Artists
+		}
+		if len(artists) == 0 && page.Album.ArtistID != "" && page.Album.Artist != "" {
+			artists = []model.ArtistRef{{ID: page.Album.ArtistID, Name: page.Album.Artist}}
+		}
+		if len(artists) > 0 {
+			t.Artists = slices.Clone(artists)
+		}
+	}
 }
 
 // Profile is the page of who is signed in to a source, read again each time

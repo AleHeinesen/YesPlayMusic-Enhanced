@@ -32,6 +32,31 @@ func TestNamesOpenTheirPages(t *testing.T) {
 	}
 }
 
+func TestFallbackTrackRoutesAlbumAndArtistToFallbackSourceOnly(t *testing.T) {
+	nav := navigation.New()
+	l := Links{Navigation: nav}
+	// When Fallback.Source is set, TrackSource always returns it (never falling
+	// back to t.Source so cross-platform album/artist IDs never collide).
+	tr := &model.Track{
+		Source:   "kugou-lite",
+		ID:       "hash|0|0|144",
+		Title:    "精卫琵琶版",
+		Artists:  []model.ArtistRef{{ID: "32977699", Name: "Jakub狗子哥"}},
+		Album:    model.AlbumRef{ID: "156739918", Name: "精卫"},
+		Fallback: &model.TrackRef{Source: "netease", ID: "2007733647"},
+	}
+	if got := l.TrackSource(tr); got != "netease" {
+		t.Fatalf("TrackSource = %q, want netease", got)
+	}
+	// With Content nil (netease unavailable), neither Album nor Artist falls back to kugou-lite.
+	if l.Album(tr)[0].Open != nil {
+		t.Fatal("Album link must not fall back to t.Source when Fallback.Source is unavailable")
+	}
+	if l.Artists(tr)[0].Open != nil {
+		t.Fatal("Artist link must not fall back to t.Source when Fallback.Source is unavailable")
+	}
+}
+
 func TestFrom(t *testing.T) {
 	l := Links{Navigation: navigation.New()}
 	for _, x := range []struct {

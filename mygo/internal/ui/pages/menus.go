@@ -198,14 +198,15 @@ func (p *Pages) trackMenu(t *model.Track) menu { return p.trackMenuIn(t, "") }
 // not offered to be added to again.
 func (p *Pages) trackMenuIn(t *model.Track, in string) menu {
 	go_ := func(r navigation.Route) func() { return func() { p.open(r) } }
+	src := p.links.TrackSource(t)
 	var places []menuEntry
-	if t.Album.ID != "" && p.links.Can(t.Source, "album") {
-		places = append(places, menuEntry{id: "album", icon: "music", label: l10n.ViewAlbum(), do: go_(navigation.Route{Page: navigation.Album, ID: t.Album.ID, Source: t.Source})})
+	if t.Album.ID != "" && p.links.Can(src, "album") {
+		places = append(places, menuEntry{id: "album", icon: "music", label: l10n.ViewAlbum(), do: go_(navigation.Route{Page: navigation.Album, ID: t.Album.ID, Source: src})})
 	}
 	var artists []menuEntry
 	for _, a := range t.Artists {
-		if a.ID != "" && p.links.Can(t.Source, "artist") {
-			artists = append(artists, menuEntry{icon: "user", label: a.Name, do: go_(navigation.Route{Page: navigation.Artist, ID: a.ID, Source: t.Source})})
+		if a.ID != "" && p.links.Can(src, "artist") {
+			artists = append(artists, menuEntry{icon: "user", label: a.Name, do: go_(navigation.Route{Page: navigation.Artist, ID: a.ID, Source: src})})
 		}
 	}
 	switch len(artists) {

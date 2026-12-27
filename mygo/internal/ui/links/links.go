@@ -33,31 +33,40 @@ func (l Links) part(text string, page navigation.Page, op, source, id string) wi
 	return p
 }
 
-// Title is a song's title, which opens its album.
-func (l Links) Title(t *model.Track) []widget.LinkPart {
-	return []widget.LinkPart{l.part(t.Title, navigation.Album, "album", t.Source, t.Album.ID)}
+// TrackSource is the source plugin that owns a track's album and artist IDs.
+// When t carries an explicit Fallback (e.g. a cross-source track added to
+// another platform's playlist), its Album.ID and Artists[].ID belong to
+// Fallback.Source — never fall back to t.Source or we would send another
+// platform's numeric ID to the wrong service.
+func (l Links) TrackSource(t *model.Track) string {
+	if t == nil {
+		return ""
+	}
+	if t.Fallback != nil && t.Fallback.Source != "" && t.Fallback.Source != model.SourceLocal {
+		return t.Fallback.Source
+	}
+	return t.Source
 }
 
-// Album is the name of a song's album, which opens it. When t carries an
-// explicit Fallback whose target source supports album pages, open the album
-// on that fallback source so delegated/external tracks link to their real
-// album.
+// Title is a song's title, which opens its album.
+func (l Links) Title(t *model.Track) []widget.LinkPart {
+	return []widget.LinkPart{l.part(t.Title, navigation.Album, "album", l.TrackSource(t), t.Album.ID)}
+}
+
+// Album is the name of a song's album, which opens it.
 func (l Links) Album(t *model.Track) []widget.LinkPart {
-	src := t.Source
-	if t.Fallback != nil && t.Fallback.Source != "" && t.Fallback.Source != model.SourceLocal && l.Can(t.Fallback.Source, "album") {
-		src = t.Fallback.Source
-	}
-	return []widget.LinkPart{l.part(t.Album.Name, navigation.Album, "album", src, t.Album.ID)}
+	return []widget.LinkPart{l.part(t.Album.Name, navigation.Album, "album", l.TrackSource(t), t.Album.ID)}
 }
 
 // Artists are a song's artists, each opening their own page.
 func (l Links) Artists(t *model.Track) []widget.LinkPart {
+	src := l.TrackSource(t)
 	var out []widget.LinkPart
 	for i, a := range t.Artists {
 		if i > 0 {
 			out = append(out, widget.LinkPart{Text: ", "})
 		}
-		out = append(out, l.part(a.Name, navigation.Artist, "artist", t.Source, a.ID))
+		out = append(out, l.part(a.Name, navigation.Artist, "artist", src, a.ID))
 	}
 	return out
 }

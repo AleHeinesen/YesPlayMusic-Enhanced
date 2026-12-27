@@ -122,6 +122,12 @@ type Playlists struct {
 	OnChange func(ChangeEvent)
 	// Cache, if set, persists playlist lists and details on disk.
 	Cache Cache
+	// Enrich, if set, runs off the main thread on each fetched playlist detail
+	// (e.g. backfilling missing artist IDs on cross-source fallback tracks).
+	Enrich func(*model.PlaylistDetail)
+	// NeedsEnrich, if set, reports whether a cached playlist detail should be
+	// refreshed in the background so Enrich can backfill missing metadata.
+	NeedsEnrich func(*model.PlaylistDetail) bool
 	// DetailFresh is how long an in-memory detail stays fresh before a
 	// background refresh on re-open; 0 uses defaultDetailFresh (10 minutes).
 	DetailFresh time.Duration
@@ -484,6 +490,9 @@ func (p *Playlists) Detail(source, id string) *Detail {
 				fillMissingCover(&v)
 				d.value.Set(&v)
 				p.propagateCover(k, v.Cover)
+				if p.NeedsEnrich != nil && p.NeedsEnrich(&v) {
+					fresh = false
+				}
 				if fresh {
 					d.at = time.Now()
 				}
@@ -522,6 +531,9 @@ func (p *Playlists) read(k key, d *Detail, done func(*model.PlaylistDetail, erro
 	d.refreshing = true
 	p.run(func(ctx context.Context) func() {
 		v, err := src.Playlist(ctx, k.id)
+		if err == nil && p.Enrich != nil {
+			p.Enrich(&v)
+		}
 		return func() {
 			d.refreshing = false
 			if p.details[k] != d {
@@ -572,6 +584,9 @@ func (p *Playlists) Fetch(source, id string, done func(*model.PlaylistDetail, er
 				fillMissingCover(&v)
 				d.value.Set(&v)
 				p.propagateCover(k, v.Cover)
+				if p.NeedsEnrich != nil && p.NeedsEnrich(&v) {
+					fresh = false
+				}
 				if fresh {
 					d.at = time.Now()
 				}

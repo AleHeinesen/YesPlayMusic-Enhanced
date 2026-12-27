@@ -313,6 +313,8 @@ func run() error {
 
 	lists = playlists.NewOf(playlists.FromPlugins(extensions.Chosen, extensions.Plugin), post)
 	lists.Cache = content.PlaylistCache()
+	lists.Enrich = content.EnrichPlaylistDetail
+	lists.NeedsEnrich = online.NeedsFallbackEnrich
 	lists.SavedChanged = content.PlaylistChanged
 	backupMgr := platform.NewBackupManager(filepath.Join(dirs.Data, "backups"))
 	lists.OnChange = func(ev playlists.ChangeEvent) {

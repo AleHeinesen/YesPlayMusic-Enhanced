@@ -244,3 +244,63 @@ func TestContentFallbackDelegatesQualitiesAndLyrics(t *testing.T) {
 		t.Fatalf("fallback TrackQualities = %+v, want 2 kugou tiers", fbOpts)
 	}
 }
+
+func TestEnrichPlaylistDetailBackfillsFallbackArtistIDs(t *testing.T) {
+	neDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(neDir, "plugin.json"), []byte(`{"id":"netease","name":"NetEase","version":"1.0.0","main":"index.js"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(neDir, "index.js"), []byte(`
+export function album({ id }) {
+  if (id === "156739918") {
+    return {
+      album: { id: "156739918", name: "精卫", artists: [{ id: "32977699", name: "Jakub狗子哥" }] },
+      tracks: [
+        { id: "2007733647", name: "精卫琵琶版", artists: [{ id: "32977699", name: "Jakub狗子哥" }], album: { id: "156739918", name: "精卫" } },
+      ],
+    };
+  }
+  return null;
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ne, err := plugin.StartSource(neDir, plugin.SourceOptions{DataRoot: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ne.Close()
+
+	c := &Content{
+		Data: &Data{Dir: t.TempDir()},
+		Plugin: func(id string) *plugin.Source {
+			if id == "netease" {
+				return ne
+			}
+			return nil
+		},
+		Post: func(fn func()) { fn() },
+	}
+	tr := &model.Track{
+		Source:   "kugou-lite",
+		ID:       "hash|0|0|144",
+		Title:    "精卫琵琶版",
+		Artists:  []model.ArtistRef{{ID: "", Name: "Jakub狗子哥"}},
+		Album:    model.AlbumRef{ID: "156739918", Name: "精卫"},
+		Fallback: &model.TrackRef{Source: "netease", ID: "2007733647"},
+	}
+	detail := &model.PlaylistDetail{
+		Playlist: model.Playlist{ID: "pl1", Tracks: []*model.Track{tr}},
+		Rows:     []model.PlaylistRow{{Track: tr}},
+	}
+	if !NeedsFallbackEnrich(detail) {
+		t.Fatal("expected NeedsFallbackEnrich = true before backfill")
+	}
+	c.EnrichPlaylistDetail(detail)
+	if NeedsFallbackEnrich(detail) {
+		t.Fatal("expected NeedsFallbackEnrich = false after backfill")
+	}
+	if len(tr.Artists) != 1 || tr.Artists[0].ID != "32977699" || tr.Artists[0].Name != "Jakub狗子哥" {
+		t.Fatalf("unexpected enriched artists: %+v", tr.Artists)
+	}
+}
