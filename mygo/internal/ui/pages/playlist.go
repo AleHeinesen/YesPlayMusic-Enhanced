@@ -136,14 +136,15 @@ func (p *Pages) playlist(source, id string) {
 
 type playlistPage struct {
 	*Pages
-	source, id string
-	folder     bool
-	detail     ui.Reader[*model.PlaylistDetail]
-	query      *ui.Signal[string]
-	order      *ui.Signal[int]
-	descending *ui.Signal[bool]
-	entries    *ui.Memo[[]playlistEntry]
-	shown      *ui.Memo[[]playlistEntry]
+	source, id    string
+	folder        bool
+	detail        ui.Reader[*model.PlaylistDetail]
+	query         *ui.Signal[string]
+	order         *ui.Signal[int]
+	descending    *ui.Signal[bool]
+	entries       *ui.Memo[[]playlistEntry]
+	locateCurrent func()
+	shown         *ui.Memo[[]playlistEntry]
 }
 
 func (pp *playlistPage) info() model.Playlist {
@@ -332,13 +333,23 @@ func (pp *playlistPage) menu() menu {
 // tools are the search of the songs and their orders.
 func (pp *playlistPage) tools() {
 	ui.Row().Style(s.Height(40), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12), s.NoShrink(true)).Children(func() {
-		widget.ListSearchInput(
-			pp.query,
-			l10n.PlaylistSearchHint(),
-			func() int { return len(pp.shown.Get()) },
-			func() int { return len(pp.entries.Get()) },
-			s.Width(260), s.Height(40), s.PaddingX(16), s.Radius(20),
-		)
+		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+			widget.ListSearchInput(
+				pp.query,
+				l10n.PlaylistSearchHint(),
+				func() int { return len(pp.shown.Get()) },
+				func() int { return len(pp.entries.Get()) },
+				s.Width(260), s.Height(40), s.PaddingX(16), s.Radius(20),
+			)
+			inlineLocateButton(func() bool {
+				cur := pp.Playback.Current().Get()
+				return cur != nil && findPlaylistEntryIndex(pp.shown.Get(), cur.Key()) >= 0
+			}, 36, func() {
+				if pp.locateCurrent != nil {
+					pp.locateCurrent()
+				}
+			})
+		})
 		widget.TextTabs(func() []widget.TextTab {
 			turned := func(order int) bool { return pp.order.Get() == order && pp.descending.Get() }
 			return []widget.TextTab{
@@ -501,18 +512,15 @@ func (pp *playlistPage) trackList(shown *ui.Memo[[]playlistEntry], reorder bool)
 	})
 	trackFade(scroll)
 	widget.VerticalScrollbar(scroll, 12, barInset+16)
-	currentIdx := func() int {
-		cur := pp.Playback.Current().Get()
+	pp.locateCurrent = func() {
+		cur := pp.Playback.Current().Peek()
 		if cur == nil {
-			return -1
+			return
 		}
-		return findPlaylistEntryIndex(shown.Get(), cur.Key())
-	}
-	locateCurrentButton(func() bool { return currentIdx() >= 0 }, 30, barInset+20, func() {
-		if idx := ui.Untrack(currentIdx); idx >= 0 {
+		if idx := findPlaylistEntryIndex(ui.Untrack(shown.Get), cur.Key()); idx >= 0 {
 			list.ScrollTo(idx, s.Center, locateScrollAnim)
 		}
-	})
+	}
 }
 
 // play plays the playlist from a song, or pauses or goes on with it.

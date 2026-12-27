@@ -26,6 +26,7 @@ type songList struct {
 	artwork   *artwork.Artwork
 	scroll    *ui.ScrollState
 	play      func(index int)
+	onLocate  *func()
 	links     links.Links
 	liked     func(t *model.Track) bool
 	like      func(t *model.Track)
@@ -95,18 +96,17 @@ func (l songList) view() {
 		})
 		edgeFade(l.scroll)
 		yearScrubber(l.timeline, l.scroll)
-		currentIdx := func() int {
-			cur := l.playback.Current().Get()
-			if cur == nil {
-				return -1
+		if l.onLocate != nil {
+			*l.onLocate = func() {
+				cur := l.playback.Current().Peek()
+				if cur == nil {
+					return
+				}
+				if idx := findSongRowIndex(ui.Untrack(l.timeline.Get).rows, cur.Key()); idx >= 0 {
+					list.ScrollTo(idx, s.Center, locateScrollAnim)
+				}
 			}
-			return findSongRowIndex(l.timeline.Get().rows, cur.Key())
 		}
-		locateCurrentButton(func() bool { return currentIdx() >= 0 }, 116, barInset+20, func() {
-			if idx := ui.Untrack(currentIdx); idx >= 0 {
-				list.ScrollTo(idx, s.Center, locateScrollAnim)
-			}
-		})
 	})
 }
 

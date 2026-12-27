@@ -265,11 +265,30 @@ func (p *Pages) albumTracks(a *model.Album) {
 		}
 	}
 
+	var jumpToCurrent func()
+	hasCurrentTrack := func() bool {
+		cur := p.Playback.Current().Get()
+		if cur == nil {
+			return false
+		}
+		for _, r := range filteredRows.Get() {
+			if r.track != nil && r.track.Key() == cur.Key() {
+				return true
+			}
+		}
+		return false
+	}
+	locateClick := func() {
+		if jumpToCurrent != nil {
+			jumpToCurrent()
+		}
+	}
+
 	ui.Column().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Height(s.Fill), s.MarginLeft(64), s.PaddingTop(96)).Children(func() {
 		ui.Row().Style(s.Height(36), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12), s.NoShrink(true)).Children(func() {
 			if !hasComments {
 				ui.Text(l10n.AlbumTracks()).Style(theme.Text(20, 700, theme.Semi), s.TextColor(theme.Ink))
-				ui.Row().Style(s.Align(s.Center), s.Gap(12)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 					widget.ListSearchInput(
 						query,
 						l10n.ListSearchHint(),
@@ -277,6 +296,7 @@ func (p *Pages) albumTracks(a *model.Album) {
 						func() int { return len(a.Tracks) },
 						s.Width(210), s.Height(34), s.Radius(17),
 					)
+					inlineLocateButton(hasCurrentTrack, 34, locateClick)
 					ui.Text(l10n.AlbumLength(len(a.Tracks), minutes)).Style(theme.Text(13, 600, theme.Body), s.TextColor(detailFaint), s.NoShrink(true))
 				})
 				return
@@ -318,7 +338,7 @@ func (p *Pages) albumTracks(a *model.Album) {
 					})
 					return
 				}
-				ui.Row().Style(s.Align(s.Center), s.Gap(12)).Children(func() {
+				ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 					widget.ListSearchInput(
 						query,
 						l10n.ListSearchHint(),
@@ -326,6 +346,7 @@ func (p *Pages) albumTracks(a *model.Album) {
 						func() int { return len(a.Tracks) },
 						s.Width(210), s.Height(34), s.Radius(17),
 					)
+					inlineLocateButton(hasCurrentTrack, 34, locateClick)
 					ui.Text(l10n.AlbumLength(len(a.Tracks), minutes)).Style(theme.Text(13, 600, theme.Body), s.TextColor(detailFaint), s.NoShrink(true))
 				})
 			})
@@ -377,23 +398,18 @@ func (p *Pages) albumTracks(a *model.Album) {
 								}
 							})
 							trackFade(scroll)
-							currentIdx := func() int {
-								cur := p.Playback.Current().Get()
+							jumpToCurrent = func() {
+								cur := p.Playback.Current().Peek()
 								if cur == nil {
-									return -1
+									return
 								}
-								for idx, r := range filteredRows.Get() {
+								for idx, r := range ui.Untrack(filteredRows.Get) {
 									if r.track != nil && r.track.Key() == cur.Key() {
-										return idx
+										list.ScrollTo(idx, s.Center, locateScrollAnim)
+										return
 									}
 								}
-								return -1
 							}
-							locateCurrentButton(func() bool { return currentIdx() >= 0 }, 16, barInset+20, func() {
-								if idx := ui.Untrack(currentIdx); idx >= 0 {
-									list.ScrollTo(idx, s.Center, locateScrollAnim)
-								}
-							})
 						})
 					})
 				})
