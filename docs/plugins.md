@@ -466,6 +466,9 @@ Use ES module `export` to expose functions by operation name. The app only calls
 | `removeFromPlaylist` | `{ id, trackIds }` | |
 | `movePlaylistTrack` | `{ id, from, to }` | |
 | `reorderPlaylists` | `{ ids, mine }` | |
+| `clearCache` | | |
+
+For `clearCache`, plugins that persist their own routing or lookup caches can clear them when the user clears API cache in Settings → Storage.
 
 For `movePlaylistTrack`, `to` is the final zero-based position of the moved item after removing the item at `from`.
 
