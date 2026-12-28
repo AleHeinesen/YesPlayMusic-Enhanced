@@ -215,14 +215,14 @@ func (t *SmartTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	proxyURL, err := t.proxyFunc(req)
 	if err != nil || proxyURL == nil {
-		return t.direct.RoundTrip(req)
+		return routeRoundTrip(t.direct, req, "direct")
 	}
 
 	hp := hostPortOf(req.URL)
 	mode := t.resolve(req.Context(), req.URL.Scheme, hp)
 
 	if mode == routeDirect {
-		resp, wrote, err := tracedRoundTrip(t.direct, req)
+		resp, wrote, err := tracedRoundTrip(t.direct, req, "direct")
 		if err == nil {
 			return resp, nil
 		}
@@ -233,7 +233,7 @@ func (t *SmartTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		if !ok {
 			return nil, err
 		}
-		resp2, err2 := t.proxied.RoundTrip(retryReq)
+		resp2, err2 := routeRoundTrip(t.proxied, retryReq, "proxy")
 		if err2 == nil {
 			log.Printf("net: %s direct failed (%v) -> switched to proxy", hp, err)
 			t.setRoute(hp, routeProxy)
@@ -243,7 +243,7 @@ func (t *SmartTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 
-	resp, wrote, err := tracedRoundTrip(t.proxied, req)
+	resp, wrote, err := tracedRoundTrip(t.proxied, req, "proxy")
 	if err == nil {
 		return resp, nil
 	}
@@ -255,7 +255,7 @@ func (t *SmartTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	// If the proxy went down (e.g. user closed VPN), recover via direct.
-	resp2, err2 := t.direct.RoundTrip(retryReq)
+	resp2, err2 := routeRoundTrip(t.direct, retryReq, "direct")
 	if err2 == nil {
 		log.Printf("net: %s proxy failed (%v) -> recovered via direct", hp, err)
 		t.setRoute(hp, routeDirect)
@@ -339,8 +339,10 @@ func hostPortOf(u *url.URL) string {
 func probeDirectTCPTLS(ctx context.Context, scheme, hp string, timeout time.Duration) bool {
 	pctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	conn, err := (&net.Dialer{Timeout: timeout}).DialContext(pctx, "tcp", hp)
+	var timing netTiming
+	conn, err := (&net.Dialer{Timeout: timeout}).DialContext(timing.attach(pctx), "tcp", hp)
 	if err != nil {
+		timing.report(hp, "probe", 0, err)
 		return false
 	}
 	defer conn.Close()
@@ -350,20 +352,22 @@ func probeDirectTCPTLS(ctx context.Context, scheme, hp string, timeout time.Dura
 			return false
 		}
 		tlsConn := tls.Client(conn, &tls.Config{ServerName: host})
+		timing.begin(&timing.tls, "tls")
 		if err := tlsConn.HandshakeContext(pctx); err != nil {
+			timing.report(hp, "probe", 0, err)
 			return false
 		}
 	}
 	return true
 }
 
-func tracedRoundTrip(rt http.RoundTripper, req *http.Request) (*http.Response, bool, error) {
+func tracedRoundTrip(rt http.RoundTripper, req *http.Request, route string) (*http.Response, bool, error) {
 	var wrote atomic.Bool
 	trace := &httptrace.ClientTrace{
 		WroteRequest: func(httptrace.WroteRequestInfo) { wrote.Store(true) },
 	}
 	traced := req.WithContext(httptrace.WithClientTrace(req.Context(), trace))
-	resp, err := rt.RoundTrip(traced)
+	resp, err := routeRoundTrip(rt, traced, route)
 	return resp, wrote.Load(), err
 }
 

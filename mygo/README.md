@@ -41,6 +41,21 @@ for os in darwin linux windows; do for arch in amd64 arm64; do
 done; done
 ```
 
+## Network diagnostics
+
+Search `app.log` for `net: timing` to inspect failed direct reachability
+checks (`route=probe`) and failed, canceled or slow (at least one second)
+HTTP requests for a bounded byte range starting at zero. Each direct or
+proxy attempt has its own entry. The host and port identify the destination.
+The entry omits the URL path, query, headers and raw error text.
+
+`dns`, `tcp`, `tls` and `body` measure individual stages. `ttfb` measures
+time from the start of the routed attempt to the first response byte, so it
+includes connection setup. A dash means the stage was not observed. A
+reused connection can skip setup, and a proxy can resolve the destination
+itself. A canceled request can also mean a plugin chose a faster response.
+Correlate the time and host with the plugin log to distinguish these cases.
+
 ## Package
 
 `scripts/package.sh <target> [out-dir]` builds a release package into
