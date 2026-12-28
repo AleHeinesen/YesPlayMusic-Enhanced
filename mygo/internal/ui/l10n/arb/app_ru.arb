@@ -94,6 +94,8 @@
   "menuAddedNext": "Будет воспроизведён следующим",
   "menuAddToQueue": "Добавить в очередь",
   "menuAddedToQueue": "Добавлено в очередь",
+  "menuSongExists": "Уже в плейлисте",
+  "toastPlaylistUnconfirmed": "Не удалось подтвердить добавление трека в «{name}». Обновите плейлист чуть позже.",
   "menuAddToPlaylist": "Добавить в плейлист",
   "menuCreatePlaylist": "Новый плейлист",
   "menuPlaylistNamePlaceholder": "Название плейлиста",

@@ -427,3 +427,6 @@ func PluginClearUserDataDetail(size string) string {
 func PluginClearUserDataTitle(name string) string { return f("pluginClearUserDataTitle", "name", name) }
 func PluginClearUserDataMessage() string          { return t("pluginClearUserDataMessage") }
 func PluginUserDataCleared(name string) string    { return f("pluginUserDataCleared", "name", name) }
+
+func MenuSongExists() string                      { return t("menuSongExists") }
+func ToastPlaylistUnconfirmed(name string) string { return f("toastPlaylistUnconfirmed", "name", name) }

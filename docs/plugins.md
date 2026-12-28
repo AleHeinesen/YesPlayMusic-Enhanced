@@ -473,6 +473,10 @@ Use ES module `export` to expose functions by operation name. The app only calls
 
 For `clearCache`, plugins that keep in-memory or persistent caches can reset them when the user clears plugin cache in Settings → Storage or in the plugin's Settings dialog. The host also clears `<dataDir>/cache/` automatically.
 
+The Add to Playlist menu checks visible destinations and disables playlists that already contain the song. If the plugin exports `playlist`, the app reads the destination again before adding to an existing playlist. After `addToPlaylist` returns, the app checks for the song and may retry the read once. It only confirms success when the song appears. If the plugin cannot return the playlist, the app shows an unconfirmed result.
+
+Invalidate cached tracks before returning from `addToPlaylist`. For an external entry that still plays through the original source, return `fallback: { source, id }` on the playlist track so the app can recognize the same song across sources.
+
 For `movePlaylistTrack`, `to` is the final zero-based position of the moved item after removing the item at `from`.
 
 For `reorderPlaylists`, `ids` is the ordered array of movable playlist IDs within the group (`mine: true` for user-created playlists, `mine: false` for collected playlists). Plugins that export `reorderPlaylists` for only some sub-accounts may set `canReorder: false` on individual `Playlist` objects returned by `playlists()` to hide cloud reordering for those accounts.

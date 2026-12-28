@@ -461,6 +461,10 @@ export async function playback() {
 | `removeFromPlaylist` | `{ id, trackIds }` | |
 | `movePlaylistTrack` | `{ id, from, to }` | |
 
+「添加到歌单」菜单会检查可见的目标歌单。已有该歌曲的歌单仍会显示，但无法再次选择。插件提供 `playlist` 时，应用在向已有歌单写入前会再读一次歌单。`addToPlaylist` 返回后，应用会重新读取歌单，必要时再读一次。只有找到该歌曲才提示添加成功。插件无法返回歌单时，应用会提示暂未确认结果。
+
+请在 `addToPlaylist` 返回前清除该歌单的旧曲目缓存。如果跨平台加入的歌曲仍由原音乐源播放，请在歌单曲目中返回 `fallback: { source, id }`，以便应用跨平台识别同一首歌。
+
 在 `movePlaylistTrack` 中，`to` 是移除 `from` 处的项目后，被移动项目最终所在的从零开始的位置。
 
 ### 播放

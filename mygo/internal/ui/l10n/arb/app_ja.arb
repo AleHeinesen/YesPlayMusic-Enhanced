@@ -94,6 +94,8 @@
   "menuAddedNext": "次に再生に追加しました",
   "menuAddToQueue": "キューに追加",
   "menuAddedToQueue": "再生キューに追加しました",
+  "menuSongExists": "追加済み",
+  "toastPlaylistUnconfirmed": "「{name}」への曲の追加を確認できません。しばらくしてからプレイリストを更新してください。",
   "menuAddToPlaylist": "プレイリストに追加",
   "menuCreatePlaylist": "新規プレイリスト",
   "menuPlaylistNamePlaceholder": "プレイリスト名",

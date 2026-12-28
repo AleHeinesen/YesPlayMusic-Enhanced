@@ -94,6 +94,8 @@
   "menuAddedNext": "Sẽ phát tiếp theo",
   "menuAddToQueue": "Thêm vào danh sách chờ",
   "menuAddedToQueue": "Đã thêm vào danh sách chờ",
+  "menuSongExists": "Đã có bài hát",
+  "toastPlaylistUnconfirmed": "Chưa thể xác nhận đã thêm bài hát vào “{name}”. Hãy làm mới danh sách phát sau ít phút.",
   "menuAddToPlaylist": "Thêm vào danh sách phát",
   "menuCreatePlaylist": "Danh sách phát mới",
   "menuPlaylistNamePlaceholder": "Tên danh sách phát",

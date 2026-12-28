@@ -94,6 +94,8 @@
   "menuAddedNext": "Wird als Nächstes gespielt",
   "menuAddToQueue": "Zur Warteschlange hinzufügen",
   "menuAddedToQueue": "Zur Warteschlange hinzugefügt",
+  "menuSongExists": "Schon enthalten",
+  "toastPlaylistUnconfirmed": "Das Hinzufügen zu „{name}“ konnte nicht bestätigt werden. Aktualisiere die Playlist später.",
   "menuAddToPlaylist": "Zur Playlist hinzufügen",
   "menuCreatePlaylist": "Neue Playlist",
   "menuPlaylistNamePlaceholder": "Name der Playlist",

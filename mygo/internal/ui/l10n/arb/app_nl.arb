@@ -94,6 +94,8 @@
   "menuAddedNext": "Speelt hierna af",
   "menuAddToQueue": "Aan wachtrij toevoegen",
   "menuAddedToQueue": "Toegevoegd aan wachtrij",
+  "menuSongExists": "Al toegevoegd",
+  "toastPlaylistUnconfirmed": "Kon niet bevestigen of het nummer aan ‘{name}’ is toegevoegd. Vernieuw de afspeellijst straks.",
   "menuAddToPlaylist": "Aan afspeellijst toevoegen",
   "menuCreatePlaylist": "Nieuwe afspeellijst",
   "menuPlaylistNamePlaceholder": "Naam afspeellijst",

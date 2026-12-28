@@ -281,7 +281,8 @@ func TestWhyASourceDidNotChange(t *testing.T) {
 	track := dict{"id": "t1", "name": "线上的歌", "duration": 1000, "artists": []dict{{"id": "ar1", "name": "歌手甲"}}}
 	v.answer("playlists", []dict{{"id": "p1", "name": "我的歌单", "mine": true}})
 	v.answer("playlist", dict{"id": "p1", "name": "我的歌单", "mine": true, "tracks": []dict{track}})
-	v.answer("artist", dict{"artist": dict{"id": "ar1", "name": "歌手甲"}, "tracks": []dict{track}})
+	// Adding must reach the service, so the artist page offers a different track.
+	v.answer("artist", dict{"artist": dict{"id": "ar1", "name": "歌手甲"}, "tracks": []dict{{"id": "t2", "name": "待添加的歌"}}})
 	w := openSources(t)
 	w.addSource("src.one", v.plugin("playlists", "playlist", "artist", "like", "addToPlaylist", "removeFromPlaylist",
 		"renamePlaylist", "deletePlaylist", "followedArtists", "followArtist", "search"), toItself)
@@ -311,10 +312,10 @@ func TestWhyASourceDidNotChange(t *testing.T) {
 		{"removeFromPlaylist", "没能", row("从歌单中删除")},
 		{"addToPlaylist", "没能", func() {
 			w.app.Navigation.Go(navigation.Route{Page: navigation.Artist, ID: "ar1", Source: "src.one"})
-			w.until(func() bool { return w.HasText("线上的歌") && !w.HasText("我的歌单") })
-			w.rightClick("线上的歌")
+			w.until(func() bool { return w.HasText("待添加的歌") && !w.HasText("我的歌单") })
+			w.rightClick("待添加的歌")
 			w.choose("添加到歌单")
-			w.until(func() bool { return slices.Contains(w.menu(), "我的歌单") })
+			w.requirePlaylistState("我的歌单", false)
 			w.choose("我的歌单")
 			nav.Back()
 			w.step(300 * time.Millisecond)
@@ -373,7 +374,7 @@ func TestPlaylistsOfAnotherSourceInTheMenu(t *testing.T) {
 	if got := v.of("addToPlaylist")[0]; !strings.Contains(got, "p1") || !strings.Contains(got, "t1") {
 		t.Errorf("the source was told %s", got)
 	}
-	w.until(func() bool { return w.HasText("那边的歌单") })
+	w.waitFor("暂未确认歌曲已加入「那边的歌单」，请稍后刷新歌单查看")
 
 	v.fail("playlists", "断网了")
 	w.step(3 * time.Second)

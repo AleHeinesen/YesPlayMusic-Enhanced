@@ -171,6 +171,8 @@ type MenuRow struct {
 	Danger      bool   // for what cannot be undone
 	Checked     bool
 	Disabled    bool
+	// DisabledReason optionally disables the row and explains why beside its name.
+	DisabledReason func() string
 	// Open tells whether the submenu of the item shows, nil for an item
 	// without one.
 	Open func() bool
@@ -180,6 +182,8 @@ type MenuRow struct {
 func MenuItem(item ui.Element, r MenuRow) ui.Element {
 	text, tint := theme.Ink, theme.Muted
 	switch {
+	case r.DisabledReason != nil:
+		item.Disabled(func() bool { return r.DisabledReason() != "" }).Description(r.DisabledReason).Style(s.Disabled(s.Opacity(0.52)))
 	case r.Disabled:
 		text, tint = theme.Faint, theme.Faint
 		item.Disabled(true)
@@ -200,6 +204,13 @@ func MenuItem(item ui.Element, r MenuRow) ui.Element {
 			Icon(r.Icon, 20, tint).Style(s.MarginRight(10))
 		}
 		ui.Text(r.Label).Style(s.Grow(1), s.MinWidth(0), theme.Text(14, 600, theme.Body), s.TextColor(text))
+		if r.DisabledReason != nil {
+			ui.Dynamic(func() {
+				if reason := r.DisabledReason(); reason != "" {
+					ui.Text(reason).Style(s.MarginLeft(6), s.MaxWidth(110), s.NoShrink(true), theme.Text(11, 500, theme.Body), s.TextColor(theme.Ink))
+				}
+			})
+		}
 		if r.Open != nil {
 			Icon("chevron-right", 16, theme.Faint)
 		}
