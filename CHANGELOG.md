@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.2.16] - 2026-12-28
+
 - 调整歌单顺序弹窗支持拖动边缘或四角改变大小：列表区随高度伸缩，窗口缩小时自动收回窗口内，再次打开沿用上次的大小，也可用方向键调整。 / The Reorder Playlists dialog can be resized by dragging its edges or corners: the list follows its height, the dialog stays within the window, reopens at the last size, and also resizes with the arrow keys.
 
 ## [3.2.15] - 2026-12-28
