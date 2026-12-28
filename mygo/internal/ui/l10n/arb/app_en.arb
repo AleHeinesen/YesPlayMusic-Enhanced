@@ -740,6 +740,7 @@
   "playlistReorderSave": "Save Order",
   "playlistReordered": "Playlist order synced",
   "playlistReorderFail": "Could not reorder playlists",
+  "playlistReorderResize": "Drag edges to resize the dialog",
   "storagePlugin": "Plugin cache {size}",
   "storageLogs": "App logs {size}",
   "storageCategoryPlugin": "Plugin cache & logs",

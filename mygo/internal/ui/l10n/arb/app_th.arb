@@ -740,6 +740,7 @@
   "playlistReorderSave": "บันทึกลำดับ",
   "playlistReordered": "ซิงก์ลำดับเพลย์ลิสต์แล้ว",
   "playlistReorderFail": "ไม่สามารถจัดลำดับเพลย์ลิสต์ได้",
+  "playlistReorderResize": "ลากขอบเพื่อปรับขนาดหน้าต่าง",
   "storagePlugin": "แคชปลั๊กอิน {size}",
   "storageLogs": "บันทึกแอป {size}",
   "storageCategoryPlugin": "แคชและบันทึกปลั๊กอิน",

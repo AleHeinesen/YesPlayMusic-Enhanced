@@ -740,6 +740,7 @@
   "playlistReorderSave": "Guardar orden",
   "playlistReordered": "Orden de listas sincronizado",
   "playlistReorderFail": "No se pudo reordenar las listas",
+  "playlistReorderResize": "Arrastra los bordes para cambiar el tamaño",
   "storagePlugin": "Caché de plugins {size}",
   "storageLogs": "Registros {size}",
   "storageCategoryPlugin": "Caché y registros de plugins",

@@ -393,14 +393,15 @@ func DownloadProgressUnknown(done, speed string) string {
 	return f("downloadProgressUnknown", "done", done, "speed", speed)
 }
 
-func MenuReorderPlaylists() string { return t("menuReorderPlaylists") }
-func MenuPinPlaylistTop() string   { return t("menuPinPlaylistTop") }
-func PlaylistReorderTitle() string { return t("playlistReorderTitle") }
-func PlaylistReorderHint() string  { return t("playlistReorderHint") }
-func PlaylistReorderFixed() string { return t("playlistReorderFixed") }
-func PlaylistReorderSave() string  { return t("playlistReorderSave") }
-func PlaylistReordered() string    { return t("playlistReordered") }
-func PlaylistReorderFail() string  { return t("playlistReorderFail") }
+func MenuReorderPlaylists() string  { return t("menuReorderPlaylists") }
+func MenuPinPlaylistTop() string    { return t("menuPinPlaylistTop") }
+func PlaylistReorderTitle() string  { return t("playlistReorderTitle") }
+func PlaylistReorderHint() string   { return t("playlistReorderHint") }
+func PlaylistReorderFixed() string  { return t("playlistReorderFixed") }
+func PlaylistReorderSave() string   { return t("playlistReorderSave") }
+func PlaylistReordered() string     { return t("playlistReordered") }
+func PlaylistReorderFail() string   { return t("playlistReorderFail") }
+func PlaylistReorderResize() string { return t("playlistReorderResize") }
 
 func StoragePlugin(size string) string { return f("storagePlugin", "size", size) }
 func StorageLogs(size string) string   { return f("storageLogs", "size", size) }

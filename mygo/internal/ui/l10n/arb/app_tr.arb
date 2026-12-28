@@ -740,6 +740,7 @@
   "playlistReorderSave": "Sırayı kaydet",
   "playlistReordered": "Çalma listesi sırası senkronize edildi",
   "playlistReorderFail": "Çalma listeleri sıralanamadı",
+  "playlistReorderResize": "Pencere boyutunu değiştirmek için kenarları sürükleyin",
   "storagePlugin": "Eklenti önbelleği {size}",
   "storageLogs": "Uygulama günlükleri {size}",
   "storageCategoryPlugin": "Eklenti önbelleği ve günlükler",

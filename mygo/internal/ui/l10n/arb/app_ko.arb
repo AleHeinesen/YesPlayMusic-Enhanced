@@ -740,6 +740,7 @@
   "playlistReorderSave": "순서 저장",
   "playlistReordered": "플레이리스트 순서가 동기화되었습니다",
   "playlistReorderFail": "플레이리스트 순서를 변경하지 못했습니다",
+  "playlistReorderResize": "가장자리를 드래그하여 크기 조절",
   "storagePlugin": "플러그인 캐시 {size}",
   "storageLogs": "앱 로그 {size}",
   "storageCategoryPlugin": "플러그인 캐시 및 로그",

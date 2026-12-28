@@ -740,6 +740,7 @@
   "playlistReorderSave": "並び順を保存",
   "playlistReordered": "プレイリストの並び順を同期しました",
   "playlistReorderFail": "プレイリストの並べ替えに失敗しました",
+  "playlistReorderResize": "端をドラッグしてサイズを変更",
   "storagePlugin": "プラグインキャッシュ {size}",
   "storageLogs": "アプリログ {size}",
   "storageCategoryPlugin": "プラグインのキャッシュとログ",

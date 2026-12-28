@@ -178,6 +178,9 @@ type playlistAsks struct {
 	of                                     *ui.Signal[model.Playlist]
 	reorderSource                          *ui.Signal[string]
 	reorderMine                            *ui.Signal[bool]
+	// reorderWidth and reorderListHeight keep the size the user dragged the
+	// reorder dialog to, for the next time it opens.
+	reorderWidth, reorderListHeight *ui.Signal[float32]
 }
 
 func (a *playlistAsks) edit(pl model.Playlist)   { a.of.Set(pl); a.editing.Set(true) }
@@ -191,15 +194,30 @@ func (a *playlistAsks) reorder(source string, mine bool) {
 
 func newPlaylistAsks() *playlistAsks {
 	return &playlistAsks{
-		editing:       ui.NewSignal(false),
-		renaming:      ui.NewSignal(false),
-		removal:       ui.NewSignal(false),
-		reordering:    ui.NewSignal(false),
-		of:            ui.NewSignalFunc(model.Playlist{}, nil),
-		reorderSource: ui.NewSignal(""),
-		reorderMine:   ui.NewSignal(true),
+		editing:           ui.NewSignal(false),
+		renaming:          ui.NewSignal(false),
+		removal:           ui.NewSignal(false),
+		reordering:        ui.NewSignal(false),
+		of:                ui.NewSignalFunc(model.Playlist{}, nil),
+		reorderSource:     ui.NewSignal(""),
+		reorderMine:       ui.NewSignal(true),
+		reorderWidth:      ui.NewSignal[float32](reorderDialogWidth),
+		reorderListHeight: ui.NewSignal[float32](reorderDialogListHeight),
 	}
 }
+
+// The reorder dialog opens at this size. Its edges and corners drag to
+// change it, within the room the window has around it.
+const (
+	reorderDialogWidth      float32 = 480
+	reorderDialogListHeight float32 = 360
+	reorderDialogMinWidth   float32 = 360
+	reorderDialogMinList    float32 = 120
+	reorderDialogMargin     float32 = 24
+	reorderResizeEdge       float32 = 8
+	reorderResizeCorner     float32 = 18
+	reorderResizeStep       float32 = 24
+)
 
 // canReorderGroup reports whether the user's playlists in group (mine=true for
 // created, mine=false for collected) on source support cloud reordering and
@@ -583,7 +601,7 @@ func (p *Pages) playlistReorderDialog() {
 
 		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.6)))
 		panel.Label(l10n.PlaylistReorderTitle()).Focusable().FocusRing(false).AutoFocus().Style(
-			s.Width(480), s.Padding(28), s.Radius(28), s.Align(s.Stretch),
+			s.Width(a.reorderWidth.Get), s.Padding(28), s.Radius(28), s.Align(s.Stretch),
 			s.Background(s.Hex("#1C1C1F")),
 			s.Shadow(
 				s.BoxShadow{Spread: 1, Inset: true, Color: s.RGBA(255, 255, 255, 0.08)},
@@ -609,7 +627,7 @@ func (p *Pages) playlistReorderDialog() {
 			})
 		}
 
-		ui.Box().Style(s.MarginTop(14), s.Width(s.Fill), s.Height(360)).Children(func() {
+		listBox := ui.Box().Style(s.MarginTop(14), s.Width(s.Fill), s.Height(a.reorderListHeight.Get)).Children(func() {
 			ui.DynamicOn(groupTab.Get, func(tab int) {
 				fixedList := createdFixed
 				orderSig := createdOrder
@@ -710,6 +728,123 @@ func (p *Pages) playlistReorderDialog() {
 			editDialogBtn(l10n.ActionCancel(), func() { a.reordering.Set(false) }, false, nil)
 			editDialogBtn(l10n.PlaylistReorderSave(), submit, true, ready)
 		})
+
+		// The dialog is centered, so dragging an edge by d moves both sides
+		// by d, away from the middle: the size changes by 2d and the edge
+		// stays under the pointer.
+		windowSize := ui.Current().Size()
+		maxWidth := func() float32 {
+			return max(reorderDialogMinWidth, ui.Untrack(windowSize.Get).Width-2*reorderDialogMargin)
+		}
+		maxListHeight := func() float32 {
+			win := ui.Untrack(windowSize.Get)
+			chrome := ui.Untrack(panel.Size().Get).Height - ui.Untrack(listBox.Size().Get).Height
+			return max(reorderDialogMinList, win.Height-2*reorderDialogMargin-max(chrome, 0))
+		}
+		fit := func(w, h float32) (float32, float32) {
+			return min(max(w, reorderDialogMinWidth), maxWidth()), min(max(h, reorderDialogMinList), maxListHeight())
+		}
+		ui.Watch(func() [3]float32 {
+			win := windowSize.Get()
+			chrome := panel.Size().Get().Height - listBox.Size().Get().Height
+			return [3]float32{win.Width, win.Height, chrome}
+		}, func(_, _ [3]float32) {
+			w, h := fit(ui.Untrack(a.reorderWidth.Get), ui.Untrack(a.reorderListHeight.Get))
+			if w != ui.Untrack(a.reorderWidth.Get) {
+				a.reorderWidth.Set(w)
+			}
+			if h != ui.Untrack(a.reorderListHeight.Get) {
+				a.reorderListHeight.Set(h)
+			}
+		})
+		type resizeSide struct {
+			west, north bool
+			grip        bool
+			cursor      s.CursorShape
+			style       s.Attr
+		}
+		edge := func(attrs ...s.Attr) s.Attr {
+			return s.Of(append([]s.Attr{s.Position(s.Absolute)}, attrs...)...)
+		}
+		sides := []resizeSide{
+			{north: true, cursor: s.CursorResizeNS, style: edge(s.Left(0), s.Right(0), s.Top(0), s.Height(reorderResizeEdge))},
+			{cursor: s.CursorResizeNS, style: edge(s.Left(0), s.Right(0), s.Bottom(0), s.Height(reorderResizeEdge))},
+			{west: true, cursor: s.CursorResizeEW, style: edge(s.Top(0), s.Bottom(0), s.Left(0), s.Width(reorderResizeEdge))},
+			{cursor: s.CursorResizeEW, style: edge(s.Top(0), s.Bottom(0), s.Right(0), s.Width(reorderResizeEdge))},
+			{west: true, north: true, cursor: s.CursorResizeNWSE, style: edge(s.Left(0), s.Top(0), s.Size(reorderResizeCorner))},
+			{north: true, cursor: s.CursorResizeNESW, style: edge(s.Right(0), s.Top(0), s.Size(reorderResizeCorner))},
+			{west: true, cursor: s.CursorResizeNESW, style: edge(s.Left(0), s.Bottom(0), s.Size(reorderResizeCorner))},
+			{grip: true, cursor: s.CursorResizeNWSE, style: edge(s.Right(0), s.Bottom(0), s.Size(reorderResizeCorner))},
+		}
+		for _, side := range sides {
+			side := side
+			var fromW, fromH float32
+			var at ui.Point
+			var held bool
+			h := ui.Box().OnPointer(func(ev ui.PointerEvent) {
+				if ev.Button != 0 && (ev.Kind == ui.PointerPress || ev.Kind == ui.PointerMove) {
+					return
+				}
+				switch ev.Kind {
+				case ui.PointerPress:
+					held = true
+					fromW, fromH = ui.Untrack(a.reorderWidth.Get), ui.Untrack(a.reorderListHeight.Get)
+					at = ev.Window
+				case ui.PointerMove:
+					if !held {
+						return
+					}
+					dx, dy := ev.Window.X-at.X, ev.Window.Y-at.Y
+					if side.west {
+						dx = -dx
+					}
+					if side.north {
+						dy = -dy
+					}
+					w, h := fit(fromW+2*dx, fromH+2*dy)
+					a.reorderWidth.Set(w)
+					a.reorderListHeight.Set(h)
+				case ui.PointerRelease, ui.PointerCancel:
+					held = false
+				}
+			}).Style(side.style, s.Cursor(side.cursor)).AccessHidden(!side.grip)
+			if side.grip {
+				h.Focusable().Role(ui.RoleSplitter).Label(l10n.PlaylistReorderResize()).
+					Range(float64(reorderDialogMinWidth), float64(maxWidth()), func() float64 {
+						return float64(a.reorderWidth.Get())
+					}).
+					Step(float64(reorderResizeStep)).
+					Tooltip(l10n.PlaylistReorderResize()).
+					OnKey(func(k ui.KeyEvent) bool {
+						switch k.Key {
+						case ui.KeyLeft:
+							w, _ := fit(ui.Untrack(a.reorderWidth.Get)-reorderResizeStep, ui.Untrack(a.reorderListHeight.Get))
+							a.reorderWidth.Set(w)
+						case ui.KeyRight:
+							w, _ := fit(ui.Untrack(a.reorderWidth.Get)+reorderResizeStep, ui.Untrack(a.reorderListHeight.Get))
+							a.reorderWidth.Set(w)
+						case ui.KeyUp:
+							_, h := fit(ui.Untrack(a.reorderWidth.Get), ui.Untrack(a.reorderListHeight.Get)+reorderResizeStep)
+							a.reorderListHeight.Set(h)
+						case ui.KeyDown:
+							_, h := fit(ui.Untrack(a.reorderWidth.Get), ui.Untrack(a.reorderListHeight.Get)-reorderResizeStep)
+							a.reorderListHeight.Set(h)
+						default:
+							return false
+						}
+						return true
+					}).
+					Draw(func(p *ui.Painter, r ui.Rect) {
+						for i := float32(0); i < 3; i++ {
+							p.Fill(ui.Rect{
+								X: r.X + r.W - 11 - i*3,
+								Y: r.Y + r.H - 11 - i*3,
+								W: 2, H: 2,
+							}, theme.Faint.Alpha(0.75), 1)
+						}
+					})
+			}
+		}
 	})
 }
 

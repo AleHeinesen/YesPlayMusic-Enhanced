@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+- 调整歌单顺序弹窗支持拖动边缘或四角改变大小：列表区随高度伸缩，窗口缩小时自动收回窗口内，再次打开沿用上次的大小，也可用方向键调整。 / The Reorder Playlists dialog can be resized by dragging its edges or corners: the list follows its height, the dialog stays within the window, reopens at the last size, and also resizes with the arrow keys.
+
 ## [3.2.15] - 2026-12-28
 
 - 新增跨设备外源歌单占位曲目自动恢复：在一台电脑强行加入酷狗云歌单的其他平台歌曲，换到另一台缺少本地 `externalTracks` 映射的电脑（如 Mac → Windows 或 Windows → Mac）打开时，自动识别云端占位符并通过 `md5(source + ":" + trackId)` 精确哈希校验（及高置信度通用指纹兜底）恢复完整的 `Fallback`、原平台专辑（含 ID）、原平台歌手（含 ID）与封面，并缓存 30 天，彻底解决跨设备歌单信息缺失、歌手不可点及专辑跳转错位的问题。 / Added automatic cross-device recovery for force-added external playlist placeholders: when a cross-source track added on one computer is opened on another machine without local `externalTracks` mappings (e.g. macOS ↔ Windows), the app automatically detects `<md5>|0|0|<sec>` cloud placeholders, verifies exact matches via `md5(source + ":" + trackId)` (with high-confidence fingerprint fallback), restores full `Fallback`, album/artist IDs, and cover art, and caches the result for 30 days.

@@ -740,6 +740,7 @@
   "playlistReorderSave": "Volgorde opslaan",
   "playlistReordered": "Volgorde van afspeellijsten gesynchroniseerd",
   "playlistReorderFail": "Kon afspeellijsten niet herschikken",
+  "playlistReorderResize": "Sleep de randen om het venster te vergroten",
   "storagePlugin": "Plug-incache {size}",
   "storageLogs": "App-logboeken {size}",
   "storageCategoryPlugin": "Plug-incache en logboeken",

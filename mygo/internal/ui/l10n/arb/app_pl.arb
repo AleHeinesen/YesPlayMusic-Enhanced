@@ -740,6 +740,7 @@
   "playlistReorderSave": "Zapisz kolejność",
   "playlistReordered": "Kolejność playlist zsynchronizowana",
   "playlistReorderFail": "Nie udało się zmienić kolejności playlist",
+  "playlistReorderResize": "Przeciągnij krawędzie, aby zmienić rozmiar okna",
   "storagePlugin": "Pamięć podręczna wtyczek {size}",
   "storageLogs": "Dzienniki aplikacji {size}",
   "storageCategoryPlugin": "Pamięć podręczna i dzienniki wtyczek",
