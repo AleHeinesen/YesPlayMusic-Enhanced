@@ -89,7 +89,7 @@ func TestAudioIsKeptAcrossRuns(t *testing.T) {
 		t.Fatal("found before kept")
 	}
 	remote := &model.AudioStream{URL: srv.URL + "/song1.mp3", Type: "mp3", Quality: "high", BitRate: 320000, Size: len(payload),
-		Peak: 0.95, Gain: -2.5, Headers: map[string]string{"Referer": "https://music.example.com", "X-Token": "abc"}}
+		SampleRate: 44100, Peak: 0.95, Gain: -2.5, Headers: map[string]string{"Referer": "https://music.example.com", "X-Token": "abc"}}
 	if err := a1.Cache("demo@u1/song1", remote); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestAudioIsKeptAcrossRuns(t *testing.T) {
 		t.Fatal("not kept")
 	}
 	if !strings.HasPrefix(got.URL, "file://") || !strings.HasSuffix(got.URL, ".mp3") || got.Type != "mp3" || got.Quality != "high" ||
-		got.BitRate != 320000 || got.Size != len(payload) || got.Peak != 0.95 || got.Gain != -2.5 || len(got.Headers) != 0 {
+		got.BitRate != 320000 || got.SampleRate != 44100 || got.Size != len(payload) || got.Peak != 0.95 || got.Gain != -2.5 || len(got.Headers) != 0 {
 		t.Errorf("got %+v", got)
 	}
 	u, _ := url.Parse(got.URL)

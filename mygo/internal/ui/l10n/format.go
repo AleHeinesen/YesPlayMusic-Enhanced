@@ -194,6 +194,19 @@ func SampleRate(hz int) string {
 	return decimal(float64(hz)/1000, false) + " kHz"
 }
 
+// AudioResolution formats the known bit depth and sample rate of a stream.
+func AudioResolution(bits, hz int) string {
+	rate := SampleRate(hz)
+	if bits <= 0 {
+		return rate
+	}
+	depth := fmt.Sprintf("%d-bit", bits)
+	if rate == "" {
+		return depth
+	}
+	return depth + " / " + rate
+}
+
 // dates holds what the home page's date line is made of in each language:
 // the CLDR MMMMEEEEd pattern (M month, D day, W weekday), the months, as
 // they stand in a date, and the weekdays from Sunday.

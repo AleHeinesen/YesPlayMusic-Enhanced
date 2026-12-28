@@ -199,13 +199,14 @@ type Mode struct {
 
 // AudioStream is where to play a song from.
 type AudioStream struct {
-	ExpiresAt          time.Time // deadline for opening the HTTP URL, if the plugin provided one
-	URL, Type, Quality string
-	BitRate, Size      int
-	Peak, Gain         float64
-	AlbumPeak          float64
-	AlbumGain          float64
-	Headers            map[string]string
+	ExpiresAt            time.Time // deadline for opening the HTTP URL, if the plugin provided one
+	URL, Type, Quality   string
+	BitRate, Size        int
+	SampleRate, BitDepth int
+	Peak, Gain           float64
+	AlbumPeak            float64
+	AlbumGain            float64
+	Headers              map[string]string
 }
 
 // ErrStreamExpired reports an explicitly expired source URL.

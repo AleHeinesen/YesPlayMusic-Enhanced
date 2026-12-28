@@ -632,6 +632,7 @@ type AudioStream = {
   url: string;                // http(s)://, or a file:// in the plugin directory or its data directory
   type?: string;              // mp3, flac, m4a, etc.
   quality?: string; bitRate?: number; size?: number;
+  sampleRate?: number; bitDepth?: number;  // Sample rate (Hz) and bit depth of the delivered audio, when known
   // Optional HTTP(S) link deadline: a positive safe integer Unix timestamp
   // in milliseconds (e.g. Date.now() + lifetimeMs). Invalid values are ignored.
   // An already-open stream keeps playing. If the deadline has passed before

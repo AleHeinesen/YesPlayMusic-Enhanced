@@ -12,14 +12,16 @@ import (
 // StreamInfo describes the active audio stream for the current online track.
 // It is zero for local tracks or when the queue is empty.
 type StreamInfo struct {
-	TrackKey  string
-	Source    string // plugin source ID that supplied this stream
-	Requested string
-	Quality   string
-	Type      string
-	BitRate   int
-	Size      int64
-	Switching bool
+	TrackKey   string
+	Source     string // plugin source ID that supplied this stream
+	Requested  string
+	Quality    string
+	Type       string
+	BitRate    int
+	SampleRate int
+	BitDepth   int
+	Size       int64
+	Switching  bool
 }
 
 // QualityStreams is an optional extension of Streams for resolving a specific
@@ -98,13 +100,15 @@ func streamInfoOf(t *model.Track, source, requested string, st *model.AudioStrea
 		source = t.Source
 	}
 	return StreamInfo{
-		TrackKey:  t.Key(),
-		Source:    source,
-		Requested: requested,
-		Quality:   st.Quality,
-		Type:      st.Type,
-		BitRate:   st.BitRate,
-		Size:      int64(st.Size),
+		TrackKey:   t.Key(),
+		Source:     source,
+		Requested:  requested,
+		Quality:    st.Quality,
+		Type:       st.Type,
+		BitRate:    st.BitRate,
+		SampleRate: st.SampleRate,
+		BitDepth:   st.BitDepth,
+		Size:       int64(st.Size),
 	}
 }
 
