@@ -94,6 +94,8 @@
   "menuAddedNext": "Akan diputar berikutnya",
   "menuAddToQueue": "Tambahkan ke antrean",
   "menuAddedToQueue": "Ditambahkan ke antrean",
+  "menuSongExists": "Sudah ada",
+  "toastPlaylistUnconfirmed": "Penambahan lagu ke “{name}” belum dapat dikonfirmasi. Segarkan daftar putar nanti.",
   "menuAddToPlaylist": "Tambahkan ke playlist",
   "menuCreatePlaylist": "Playlist baru",
   "menuPlaylistNamePlaceholder": "Nama playlist",

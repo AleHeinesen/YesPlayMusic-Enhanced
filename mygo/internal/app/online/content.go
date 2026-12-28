@@ -68,6 +68,9 @@ type Content struct {
 	coverMem      map[string]CoverMeta
 	coverInFlight map[string]bool
 
+	addMu  sync.Mutex
+	adding map[playlistTarget][]*model.Track
+
 	// OnPlaylistChange is notified on playlist creation / track addition for
 	// lightweight local backup history.
 	OnPlaylistChange func(action, source, playlistID, playlistName, summary string, tracks []*model.Track)
@@ -1665,22 +1668,7 @@ func (c *Content) AddToPlaylist(t *model.Track, playlist string, done func(error
 // target plugin can store a cross-source playlist entry (and delegate playback
 // back to t.Source).
 func (c *Content) AddTrackToSourcePlaylist(targetSource, playlist string, t *model.Track, done func(error)) {
-	go func() {
-		err := error(&model.SourceMissing{ID: targetSource})
-		if s := c.Plugin(targetSource); s != nil {
-			if targetSource == t.Source {
-				err = s.AddToPlaylist(playlist, []string{t.ID})
-			} else {
-				err = s.AddExternalToPlaylist(playlist, []*model.Track{t})
-			}
-		}
-		c.Post(func() {
-			if err == nil && c.OnPlaylistChange != nil && t != nil {
-				c.OnPlaylistChange("add", targetSource, playlist, "", t.Title, []*model.Track{t})
-			}
-			done(err)
-		})
-	}()
+	c.AddTrackChecked(targetSource, playlist, t, func(_ *model.PlaylistDetail, err error) { done(err) })
 }
 
 // CreatePlaylist makes an empty playlist in source, and tells done on the main
@@ -1713,7 +1701,7 @@ func (c *Content) CreatePlaylistWith(t *model.Track, name string, done func(erro
 		err := error(&model.SourceMissing{ID: t.Source})
 		if s := c.Plugin(t.Source); s != nil {
 			if pl, err = s.CreatePlaylist(name); err == nil && pl != nil && s.Can(plugin.OpAddToPlaylist) {
-				err = s.AddToPlaylist(pl.ID, []string{t.ID})
+				_, err = c.writePlaylistTrack(t.Source, playlistTarget{c.Space(t.Source), pl.ID}, t, true)
 			}
 		}
 		c.Post(func() {

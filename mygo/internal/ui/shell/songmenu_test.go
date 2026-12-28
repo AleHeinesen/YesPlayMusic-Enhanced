@@ -88,8 +88,11 @@ func TestNowPlayingMoreHasTheSongsMenuBeforeSleep(t *testing.T) {
 export function trackMenu() { return { items: [{ id: "custom", title: "Source action" }], hide: ["queue"] }; }
 export function playlists() { return [{ id: "mine", name: "My playlist", mine: true }]; }
 export function createPlaylist() {}
+let tracks = [];
+export function playlist({id}) { return {id, name: "My playlist", tracks}; }
 export function addToPlaylist({ id, trackIds }) {
   if (id !== "mine" || trackIds.join() !== "first") throw new Error("wrong track or playlist");
+  tracks.push({id: trackIds[0], name: "first"});
 }
 `)
 	song := func(id string) *model.Track { return &model.Track{ID: id, Title: id, Source: "test.source"} }
@@ -128,7 +131,7 @@ export function addToPlaylist({ id, trackIds }) {
 		t.Fatalf("now playing %q", got)
 	}
 	w.choose("添加到歌单")
-	w.waitFor("My playlist")
+	w.requirePlaylistState("My playlist", false)
 	w.choose("My playlist")
 	w.waitFor("已添加到「My playlist」")
 	if !w.covered() {

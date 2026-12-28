@@ -126,6 +126,19 @@
   "menuAddedNext": "将在下一首播放",
   "menuAddToQueue": "加入播放队列",
   "menuAddedToQueue": "已加入播放队列",
+  "menuSongExists": "已存在歌曲",
+  "@menuSongExists": {
+    "description": "添加到歌单菜单中，目标歌单已有该歌曲时的禁用提示。"
+  },
+  "toastPlaylistUnconfirmed": "暂未确认歌曲已加入「{name}」，请稍后刷新歌单查看",
+  "@toastPlaylistUnconfirmed": {
+    "description": "提交加歌后未能从目标歌单确认结果时的提示。",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "menuAddToPlaylist": "添加到歌单",
   "menuCreatePlaylist": "新建歌单",
   "menuPlaylistNamePlaceholder": "歌单名字",

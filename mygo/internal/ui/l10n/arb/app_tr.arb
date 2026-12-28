@@ -94,6 +94,8 @@
   "menuAddedNext": "Sırada çalınacak",
   "menuAddToQueue": "Sıraya Ekle",
   "menuAddedToQueue": "Sıraya eklendi",
+  "menuSongExists": "Zaten listede",
+  "toastPlaylistUnconfirmed": "Şarkının “{name}” listesine eklendiği doğrulanamadı. Biraz sonra listeyi yenileyin.",
   "menuAddToPlaylist": "Çalma Listesine Ekle",
   "menuCreatePlaylist": "Yeni Çalma Listesi",
   "menuPlaylistNamePlaceholder": "Çalma listesi adı",

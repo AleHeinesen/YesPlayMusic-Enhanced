@@ -94,6 +94,8 @@
   "menuAddedNext": "Se reproducirá a continuación",
   "menuAddToQueue": "Añadir a la cola",
   "menuAddedToQueue": "Añadido a la cola",
+  "menuSongExists": "Ya está en la lista",
+  "toastPlaylistUnconfirmed": "No se pudo confirmar si se añadió la canción a «{name}». Actualiza la lista más tarde.",
   "menuAddToPlaylist": "Añadir a playlist",
   "menuCreatePlaylist": "Nueva playlist",
   "menuPlaylistNamePlaceholder": "Nombre de la playlist",

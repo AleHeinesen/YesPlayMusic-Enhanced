@@ -94,6 +94,8 @@
   "menuAddedNext": "Playing next",
   "menuAddToQueue": "Add to Queue",
   "menuAddedToQueue": "Added to queue",
+  "menuSongExists": "Already added",
+  "toastPlaylistUnconfirmed": "Couldn’t confirm the song was added to “{name}”. Refresh the playlist shortly.",
   "menuAddToPlaylist": "Add to Playlist",
   "menuCreatePlaylist": "New Playlist",
   "menuPlaylistNamePlaceholder": "Playlist name",

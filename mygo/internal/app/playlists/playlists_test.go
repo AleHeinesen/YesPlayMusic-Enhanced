@@ -515,3 +515,55 @@ type singleSource struct{ s Source }
 
 func (s singleSource) Chosen() string   { return "" }
 func (s singleSource) At(string) Source { return s.s }
+
+func TestPlaylistPreviewDoesNotReplaceAConfirmedChange(t *testing.T) {
+	src := &countingSource{}
+	p := newKept(src)
+	p.Cache = newMemCache()
+	visible := func() bool { return true }
+	before := p.Preview("", "mine", visible)
+	p.Preview("", "mine", visible)
+	d := &model.PlaylistDetail{Playlist: model.Playlist{ID: "mine", Name: "Confirmed"}, Rows: []model.PlaylistRow{{Track: &model.Track{ID: "new"}}}}
+	p.Confirmed("", "mine", d)
+	p.settle(t)
+	p.settle(t)
+	if before.Value().Peek() != d || p.Detail("", "mine").Value().Peek() != d || src.detailCalls != 1 {
+		t.Errorf("stale preview replaced the confirmed detail, reads=%d", src.detailCalls)
+	}
+}
+
+func TestPlaylistPreviewSkipsHiddenRowsAndDefersEnrichment(t *testing.T) {
+	src := &countingSource{}
+	p := newKept(src)
+	p.Enrich = func(d *model.PlaylistDetail) { d.Name = "Enriched" }
+	p.NeedsEnrich = func(d *model.PlaylistDetail) bool { return d.Name != "Enriched" }
+	p.Preview("", "hidden", func() bool { return false })
+	d := p.Preview("", "mine", func() bool { return true })
+	p.settle(t)
+	if d.Value().Peek() == nil || d.Value().Peek().Name != "Fresh" || src.detailCalls != 1 {
+		t.Fatal("preview fetched hidden rows or extra metadata")
+	}
+	p.Detail("", "mine")
+	p.settle(t)
+	if d.Value().Peek().Name != "Enriched" {
+		t.Fatal("opening the playlist did not refresh missing metadata")
+	}
+}
+
+func TestRemovingSongUpdatesPlaylistPreview(t *testing.T) {
+	p := newKept(&fake{ops: allOps()})
+	song := &model.Track{Source: "fake", ID: "id"}
+	d := &model.PlaylistDetail{Playlist: model.Playlist{ID: "list", Tracks: []*model.Track{song}}, Rows: []model.PlaylistRow{{Track: song}}}
+	p.Confirmed("", "list", d)
+	p.settle(t)
+	p.Remove("", "list", song, func(err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+	p.settle(t)
+	v := p.Preview("", "list", func() bool { return true }).Value().Peek()
+	if v == nil || len(v.Rows) != 0 || len(v.Tracks) != 0 {
+		t.Fatal("removed song still in the preview")
+	}
+}

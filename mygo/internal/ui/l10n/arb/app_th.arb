@@ -94,6 +94,8 @@
   "menuAddedNext": "จะเล่นเป็นเพลงถัดไป",
   "menuAddToQueue": "เพิ่มเข้าคิวเพลง",
   "menuAddedToQueue": "เพิ่มเข้าคิวแล้ว",
+  "menuSongExists": "มีเพลงนี้แล้ว",
+  "toastPlaylistUnconfirmed": "ยังยืนยันไม่ได้ว่าเพิ่มเพลงลงใน “{name}” แล้วหรือไม่ โปรดรีเฟรชเพลย์ลิสต์ในภายหลัง",
   "menuAddToPlaylist": "เพิ่มลงเพลย์ลิสต์",
   "menuCreatePlaylist": "สร้างเพลย์ลิสต์ใหม่",
   "menuPlaylistNamePlaceholder": "ชื่อเพลย์ลิสต์",

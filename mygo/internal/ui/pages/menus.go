@@ -1,6 +1,7 @@
 package pages
 
 import (
+	"errors"
 	"slices"
 	"strings"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/navigation"
+	"github.com/qier222/YesPlayMusic/mygo/internal/app/online"
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/playback"
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/playlists"
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
@@ -28,14 +30,15 @@ type menu struct {
 }
 
 type menuEntry struct {
-	id          string // of a built-in item, which a plugin may hide
-	icon, label string
-	heading     bool // non-interactive section heading
-	danger      bool
-	checked     bool // the one chosen of several
-	disabled    bool
-	do          func()
-	sub         []menuEntry
+	id             string // of a built-in item, which a plugin may hide
+	icon, label    string
+	heading        bool // non-interactive section heading
+	danger         bool
+	checked        bool // the one chosen of several
+	disabled       bool
+	disabledReason func(ui.Element) func() string
+	do             func()
+	sub            []menuEntry
 	// load brings the grouped items of a submenu that are read as it opens.
 	load func(done func([][]menuEntry, error))
 }
@@ -158,7 +161,11 @@ func (p *Pages) menuEntry(m *ui.MenuParts, e menuEntry) {
 	}
 	row := widget.MenuRow{Icon: e.icon, Label: e.label, Danger: e.danger, Checked: e.checked, Disabled: e.disabled}
 	if len(e.sub) == 0 && e.load == nil {
-		widget.MenuItem(m.Item(), row).OnClick(e.do)
+		item := m.Item()
+		if e.disabledReason != nil {
+			row.DisabledReason = e.disabledReason(item)
+		}
+		widget.MenuItem(item, row).OnClick(e.do)
 		return
 	}
 	if e.load == nil {
@@ -194,8 +201,7 @@ func (p *Pages) menuEntry(m *ui.MenuParts, e menuEntry) {
 // or put in a playlist: only a source can.
 func (p *Pages) trackMenu(t *model.Track) menu { return p.trackMenuIn(t, "") }
 
-// trackMenuIn is the menu of a song shown in the playlist id, which it is
-// not offered to be added to again.
+// trackMenuIn keeps the original playlist visible as a disabled destination.
 func (p *Pages) trackMenuIn(t *model.Track, in string) menu {
 	if p.Content != nil {
 		t = p.Content.EnrichTrackFromCache(t)
@@ -268,7 +274,7 @@ func (p *Pages) sourceEntries(t *model.Track, in string) []menuEntry {
 		out = append(out, menuEntry{id: "like", icon: icon, label: label, do: func() { p.Likes.Toggle(t.Key()) }})
 	}
 	extSources := p.Content.ExternalPlaylistSources(t.Source)
-	canOwnAdd := can("addToPlaylist") && (can("createPlaylist") || !p.noPlaylistFor(t, in))
+	canOwnAdd := can("addToPlaylist") && (can("createPlaylist") || !p.noPlaylistFor(t))
 	if canOwnAdd || len(extSources) > 0 {
 		out = append(out, menuEntry{id: "addToPlaylist", icon: "plus", label: l10n.MenuAddToPlaylist(), load: func(done func([][]menuEntry, error)) {
 			type bucket struct {
@@ -310,12 +316,13 @@ func (p *Pages) sourceEntries(t *model.Track, in string) []menuEntry {
 						targetSrc := b.source
 						var entries []menuEntry
 						for _, pl := range b.list {
-							if p.ownPlaylist(pl) && (targetSrc != t.Source || pl.ID != in) {
+							if p.ownPlaylist(pl) {
 								playlist := pl
 								entries = append(entries, menuEntry{
-									icon:  "music",
-									label: playlist.Name,
-									do:    func() { p.addToSource(targetSrc, playlist, t) },
+									icon:           "music",
+									label:          playlist.Name,
+									disabledReason: func(item ui.Element) func() string { return p.playlistReason(item, targetSrc, playlist, t, in) },
+									do:             func() { p.addToSource(targetSrc, playlist, t) },
 								})
 							}
 						}
@@ -355,21 +362,72 @@ func (p *Pages) sourceEntries(t *model.Track, in string) []menuEntry {
 
 // noPlaylistFor reports whether it is known already that no playlist can take
 // t.
-func (p *Pages) noPlaylistFor(t *model.Track, in string) bool {
+func (p *Pages) noPlaylistFor(t *model.Track) bool {
 	return t.Source == p.Content.Source() && !p.Playlists.Loading().Peek() && p.Playlists.Err().Peek() == nil &&
-		!slices.ContainsFunc(p.Playlists.List().Peek(), func(pl model.Playlist) bool { return p.ownPlaylist(pl) && pl.ID != in })
+		!slices.ContainsFunc(p.Playlists.List().Peek(), p.ownPlaylist)
 }
 
-// addToSource puts t in a playlist on targetSource (either t's own source or
-// another installed source that accepts external tracks).
-func (p *Pages) addToSource(targetSource string, pl model.Playlist, t *model.Track) {
-	p.Content.AddTrackToSourcePlaylist(targetSource, pl.ID, t, func(err error) {
-		if err != nil {
-			p.Notify(l10n.Why(err, l10n.ToastAddToPlaylistFailed(pl.Name)))
-			return
+// playlistReason binds the disabled state to the target list, independent
+// of which source the user is currently browsing.
+func (p *Pages) playlistReason(item ui.Element, target string, pl model.Playlist, t *model.Track, in string) func() string {
+	if target == t.Source && in != "" && pl.ID == in {
+		return l10n.MenuSongExists
+	}
+	inSummary := online.PlaylistContains(&model.PlaylistDetail{Playlist: pl}, t)
+	if !p.Content.SourceCan(target, "playlist") {
+		if inSummary {
+			return l10n.MenuSongExists
 		}
-		p.Playlists.Changed(targetSource, pl.ID)
-		p.Notify(l10n.ToastAddedToPlaylist(pl.Name))
+		return nil
+	}
+	visible := item.InView(ui.InViewOptions{})
+	detail := ui.NewSignal[*playlists.Detail](nil)
+	open := true
+	ui.OnCleanup(func() { open = false })
+	ui.Effect(func() {
+		if visible.Get() {
+			detail.Set(p.Playlists.Preview(target, pl.ID, func() bool { return open && visible.Peek() }))
+		}
+	})
+	return ui.NewMemo(func() string {
+		d := detail.Get()
+		if d != nil {
+			if v := d.Value().Get(); v != nil {
+				if online.PlaylistContains(v, t) {
+					return l10n.MenuSongExists()
+				}
+				return ""
+			}
+		}
+		if inSummary {
+			return l10n.MenuSongExists()
+		}
+		if d != nil && d.Err().Get() == nil {
+			return l10n.StateLoadingShort()
+		}
+		return ""
+	}).Get
+}
+
+// addToSource puts t in a playlist on targetSource.
+func (p *Pages) addToSource(targetSource string, pl model.Playlist, t *model.Track) {
+	p.Content.AddTrackChecked(targetSource, pl.ID, t, func(d *model.PlaylistDetail, err error) {
+		if d != nil {
+			p.Playlists.Confirmed(targetSource, pl.ID, d)
+		}
+		switch {
+		case errors.Is(err, online.ErrPlaylistPending):
+			return
+		case errors.Is(err, online.ErrPlaylistDuplicate):
+			p.Notify(l10n.MenuSongExists())
+		case errors.Is(err, online.ErrPlaylistUnconfirmed):
+			p.Playlists.Changed(targetSource, pl.ID)
+			p.Notify(l10n.ToastPlaylistUnconfirmed(pl.Name))
+		case err != nil:
+			p.Notify(l10n.Why(err, l10n.ToastAddToPlaylistFailed(pl.Name)))
+		default:
+			p.Notify(l10n.ToastAddedToPlaylist(pl.Name))
+		}
 	})
 }
 
@@ -587,6 +645,11 @@ func (p *Pages) newListDialog() {
 			n.open.Set(false)
 			if t != nil {
 				p.Content.CreatePlaylistWith(t, v, func(err error) {
+					if errors.Is(err, online.ErrPlaylistUnconfirmed) {
+						p.Playlists.Changed(t.Source, "")
+						p.Notify(l10n.ToastPlaylistUnconfirmed(v))
+						return
+					}
 					if err != nil {
 						p.Notify(l10n.Why(err, l10n.ToastCreatePlaylistFailed()))
 						return

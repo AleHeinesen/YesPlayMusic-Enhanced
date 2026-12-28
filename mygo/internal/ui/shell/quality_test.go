@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/navigation"
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/playback"
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/settings"
@@ -792,7 +794,7 @@ export function stream() { return { url: "https://kg.test/1.mp3", type: "mp3" };
 	}
 	if err := os.WriteFile(filepath.Join(neDir, "index.js"), []byte(`
 export function playlists() {
-  return [{ id: "ne_pl_1", name: "我的云歌单", mine: true, fixed: false }];
+  return [{ id: "other_pl", name: "我的云歌单", mine: true, fixed: false }];
 }
 export function playlist({ id }) {
   return {
@@ -842,6 +844,8 @@ export function stream({ id }) { return { url: "https://ne.test/" + id + ".mp3",
 		return w.HasText("网易云音乐") && w.HasText("我的云歌单") &&
 			w.HasText("酷狗音乐 Lite") && w.HasText("ACG") && !w.HasText("ACG · 酷狗音乐 Lite")
 	})
+	w.requirePlaylistState("我的云歌单", true)
+	w.requirePlaylistState("ACG", false)
 	w.choose("ACG")
 	w.until(func() bool { return w.HasText("ACG") && strings.Contains(strings.Join(w.Texts(), " "), "已添加到") })
 	detail, err := w.plugins.Plugin("kugou-lite").Playlist("kg_pl_1")
@@ -856,6 +860,21 @@ export function stream({ id }) { return { url: "https://ne.test/" + id + ".mp3",
 		got.Album.Name != "叶惠美" || got.Cover != "https://p1.music.126.net/qingtian.jpg" || got.Duration != 269*time.Second {
 		t.Fatalf("received external track = %+v", got)
 	}
+	w.rightClick("晴天")
+	w.choose("添加到歌单")
+	w.requirePlaylistState("ACG", true)
+}
+
+func (w *window) requirePlaylistState(name string, existing bool) {
+	w.t.Helper()
+	w.until(func() bool {
+		for _, item := range w.AccessAll() {
+			if item.Role == ui.RoleMenuItem && item.Name == name && item.Disabled == existing && (!existing || item.Description == "已存在歌曲" && w.HasText("已存在歌曲")) {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 func TestMultiSourceSearchShowsAllSourcesWithBadgesAndCrossSourceAdd(t *testing.T) {
@@ -1406,5 +1425,39 @@ export function qualities() {
 	w.until(func() bool { return w.HasText("24-bit / 48 kHz · 1702 kbps · 49.5 MiB") })
 	if w.HasText("≈50 MiB") || w.HasText("已回落至") || !w.HasText("此歌曲暂无") {
 		t.Errorf("stale size or incorrect tier: %q", w.Texts())
+	}
+}
+
+func TestAddToPlaylistMenuKeepsTheOnlyPlaylistAndRejectsNoOp(t *testing.T) {
+	w := openSources(t)
+	w.addSource("mine", `
+ let calls=0;
+ export function playlists(){return [{id:"only",name:"唯一的歌单",mine:true}];}
+ export function playlist({id}){return {id,name:"唯一的歌单",mine:true,tracks:[{id:"one",name:"已有的歌"}]};}
+ export function addToPlaylist(){ calls++; }
+ export function search(){return {tracks:[{id:"two",name:"新歌"}]};}
+ export function stream(){return {url:"https://test.invalid/mock"};}
+ `)
+	w.use("mine")
+	w.app.Navigation.Go(navigation.Route{Page: navigation.Playlist, ID: "only", Source: "mine"})
+	w.waitFor("已有的歌")
+	w.rightClick("已有的歌")
+	w.choose("添加到歌单")
+	w.requirePlaylistState("唯一的歌单", true)
+	w.Key(0, ui.KeyEscape)
+	w.step(300 * time.Millisecond)
+	w.Key(0, ui.KeyEscape)
+	w.step(300 * time.Millisecond)
+	w.app.Navigation.Go(navigation.Route{Page: navigation.Search})
+	w.step(200 * time.Millisecond)
+	w.Type("新")
+	w.waitFor("新歌")
+	w.rightClick("新歌")
+	w.choose("添加到歌单")
+	w.requirePlaylistState("唯一的歌单", false)
+	w.choose("唯一的歌单")
+	w.waitFor("暂未确认歌曲已加入「唯一的歌单」，请稍后刷新歌单查看")
+	if w.HasText("已添加到「唯一的歌单」") {
+		t.Error("no-op reported as success")
 	}
 }

@@ -94,6 +94,8 @@
   "menuAddedNext": "將在下一首播放",
   "menuAddToQueue": "加入播放佇列",
   "menuAddedToQueue": "已加入播放佇列",
+  "menuSongExists": "已在歌單中",
+  "toastPlaylistUnconfirmed": "尚未確認歌曲是否已加入「{name}」，請稍後重新整理歌單",
   "menuAddToPlaylist": "加入歌單",
   "menuCreatePlaylist": "建立歌單",
   "menuPlaylistNamePlaceholder": "歌單名稱",
