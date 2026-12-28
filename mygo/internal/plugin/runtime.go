@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -485,6 +486,13 @@ func (r *Runtime) Load() ([]string, error) {
 // Call calls the plugin's exported function op with params, an object
 // argument, and gives the JSON value it returns.
 func (r *Runtime) Call(op string, params map[string]any) (json.RawMessage, error) {
+	return r.callContext(context.Background(), op, params)
+}
+
+func (r *Runtime) callContext(ctx context.Context, op string, params map[string]any) (json.RawMessage, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if b := r.broken.Load(); b != nil {
 		return nil, b
 	}
@@ -515,7 +523,11 @@ func (r *Runtime) Call(op string, params map[string]any) (json.RawMessage, error
 		r.forget(id)
 		return nil, err
 	}
-	r.post(func() { r.enter(fmt.Sprintf("__ypm.call(%d, %s, %s)", id, name, args)) })
+	r.post(func() {
+		if ctx.Err() == nil {
+			r.enter(fmt.Sprintf("__ypm.call(%d, %s, %s, %t)", id, name, args, ctx.Done() != nil))
+		}
+	})
 	limit := r.opts.CallTimeout
 	switch op {
 	case "signIn":
@@ -525,11 +537,20 @@ func (r *Runtime) Call(op string, params map[string]any) (json.RawMessage, error
 	}
 	t := time.NewTimer(limit)
 	defer t.Stop()
+	abort := func() {
+		r.forget(id)
+		if ctx.Done() != nil {
+			r.post(func() { r.enter(fmt.Sprintf("__ypm.cancel(%d)", id)) })
+		}
+	}
 	select {
 	case res := <-c:
 		return res.value, res.err
+	case <-ctx.Done():
+		abort()
+		return nil, ctx.Err()
 	case <-t.C:
-		r.forget(id)
+		abort()
 		return nil, &Error{Reason: OpTimeout, Op: op, Limit: limit}
 	}
 }

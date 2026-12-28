@@ -430,3 +430,13 @@ func PluginUserDataCleared(name string) string    { return f("pluginUserDataClea
 
 func MenuSongExists() string                      { return t("menuSongExists") }
 func ToastPlaylistUnconfirmed(name string) string { return f("toastPlaylistUnconfirmed", "name", name) }
+
+func MatchAmbiguous() string { return t("matchAmbiguous") }
+
+func MatchTranslation() string { return t("matchTranslation") }
+
+func MatchIncomplete() string { return t("matchIncomplete") }
+
+func MatchCreditsDiffer() string { return t("matchCreditsDiffer") }
+
+func MatchVersionUncertain() string { return t("matchVersionUncertain") }

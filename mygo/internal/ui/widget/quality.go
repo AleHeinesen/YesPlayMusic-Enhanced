@@ -34,6 +34,7 @@ type QualitySection struct {
 	Primary      bool
 	Approximate  bool
 	MatchSummary string
+	MatchReason  string
 	Options      []model.QualityOption
 }
 
@@ -162,6 +163,7 @@ func qualityMenuPanel(panel ui.Element, menu *ui.MenuParts, state func() Quality
 						if sec.Approximate {
 							b.WriteByte('~')
 							b.WriteString(sec.MatchSummary)
+							b.WriteString(sec.MatchReason)
 						}
 						for _, o := range sec.Options {
 							b.WriteByte(';')
@@ -278,6 +280,9 @@ func qualitySourceHeader(sec QualitySection, primary bool) {
 				s.MinWidth(0), s.Width(s.Fill),
 				theme.Text(11, 500, theme.Body), s.TextColor(theme.Faint),
 			)
+		}
+		if sec.Approximate && sec.MatchReason != "" {
+			ui.Text(sec.MatchReason).Style(s.Width(s.Fill), s.SingleLine(false), s.MaxLines(2), theme.Text(11, 500, theme.Body), s.TextColor(theme.Muted))
 		}
 	})
 }

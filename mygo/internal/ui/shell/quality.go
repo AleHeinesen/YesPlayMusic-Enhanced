@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	trackmatch "github.com/AleHeinesen/music-track-match/reference/go"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/online"
@@ -43,7 +44,7 @@ func newQualityController(app App, toast func(string)) *QualityController {
 		loading: ui.NewSignal(false),
 		alts: ui.NewSignalFunc([]online.AlternativeSource(nil), func(a, b []online.AlternativeSource) bool {
 			return slices.EqualFunc(a, b, func(x, y online.AlternativeSource) bool {
-				return x.Source == y.Source && x.SourceName == y.SourceName && x.TrackID == y.TrackID && slices.Equal(x.Options, y.Options)
+				return x.Source == y.Source && x.SourceName == y.SourceName && x.TrackID == y.TrackID && x.Approximate == y.Approximate && x.Evidence == y.Evidence && x.MatchSummary == y.MatchSummary && slices.Equal(x.Options, y.Options)
 			})
 		}),
 		loadingAlts: ui.NewSignal(false),
@@ -219,13 +220,13 @@ func (q *QualityController) EnsureAlternatives(t *model.Track) {
 		if s == nil {
 			continue
 		}
-		running = append(running, s.ID())
+		running = append(running, q.app.Content.Space(s.ID()))
 		if !slices.Contains(exclude, s.ID()) && q.app.Content.SourceCan(s.ID(), "search") && q.app.Content.SourceCan(s.ID(), "stream") {
 			hasCandidate = true
 		}
 	}
 	slices.Sort(running)
-	altKey := l10n.Current() + "|" + strings.Join(running, ",") + "|" + strings.Join(exclude, ",") + "|" + t.Key()
+	altKey := l10n.Current() + "|" + strings.Join(running, ",") + "|" + strings.Join(exclude, ",") + "|" + online.MatchKey(t)
 	if !hasCandidate {
 		q.altsFetched = altKey
 		q.alts.Set(nil)
@@ -237,13 +238,18 @@ func (q *QualityController) EnsureAlternatives(t *model.Track) {
 	}
 	q.altsFetched = altKey
 	q.loadingAlts.Set(true)
-	q.app.Content.AlternativeQualities(t, exclude, func(alts []online.AlternativeSource, err error) {
+	q.alts.Set(nil)
+	q.app.Content.AlternativeQualityUpdates(t, exclude, func(alts []online.AlternativeSource) {
+		if q.altsFetched == altKey {
+			q.alts.Set(alts)
+		}
+	}, func(alts []online.AlternativeSource, err error) {
 		if q.altsFetched != altKey {
 			return
 		}
 		q.loadingAlts.Set(false)
 		q.alts.Set(alts)
-		if err != nil {
+		if err != nil || len(alts) == 0 {
 			// Allow reopening to retry failed plugins (succeeded ones stay cached in Content.Data).
 			q.altsFetched = ""
 		}
@@ -262,6 +268,23 @@ func (q *QualityController) Open() {
 		return
 	}
 	run()
+}
+
+func matchReason(score trackmatch.Score) string {
+	switch {
+	case score.Confident:
+		return ""
+	case score.Ambiguous:
+		return l10n.MatchAmbiguous()
+	case score.Path == "translation":
+		return l10n.MatchTranslation()
+	case !score.ArtistKnown || !score.DurationKnown:
+		return l10n.MatchIncomplete()
+	case score.ArtistRatio < 1:
+		return l10n.MatchCreditsDiffer()
+	default:
+		return l10n.MatchVersionUncertain()
+	}
 }
 
 // State builds the reactive state for the quality button and popover menu.
@@ -323,6 +346,7 @@ func (q *QualityController) State() widget.QualityMenuState {
 			if m, ok := q.app.Content.PeekMatchMeta(activeSrc, t); ok && m.TrackID == activeID {
 				sec.Approximate = m.Approximate
 				sec.MatchSummary = m.Summary()
+				sec.MatchReason = matchReason(m.Evidence)
 			}
 		}
 		sections = append(sections, sec)
@@ -348,6 +372,7 @@ func (q *QualityController) State() widget.QualityMenuState {
 				Primary:      false,
 				Approximate:  alt.Approximate,
 				MatchSummary: alt.MatchSummary,
+				MatchReason:  matchReason(alt.Evidence),
 				Options:      opts,
 			})
 		}

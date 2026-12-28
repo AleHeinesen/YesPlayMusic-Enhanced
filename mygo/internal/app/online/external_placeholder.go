@@ -2,6 +2,7 @@ package online
 
 import (
 	"cmp"
+	"context"
 	"crypto/md5"
 	"encoding/hex"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	trackmatch "github.com/AleHeinesen/music-track-match/reference/go"
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
 	"github.com/qier222/YesPlayMusic/mygo/internal/plugin"
 )
@@ -82,15 +84,15 @@ func applyRecoveredExternalMeta(t *model.Track, m *recoveredExternalMeta) {
 }
 
 func (c *Content) externalMetaCacheKey(source, hash string) string {
-	return "extmeta/" + source + "/" + hash
+	return c.key(source, "extmeta3/"+hash)
 }
 
 func (c *Content) peekRecoveredExternalMeta(source, hash string) (*recoveredExternalMeta, bool) {
 	if c == nil || c.Data == nil || source == "" || hash == "" {
 		return nil, false
 	}
-	raw, _, ok := c.Data.Peek(c.externalMetaCacheKey(source, hash), policyExternalMeta)
-	if !ok {
+	raw, age, ok := c.Data.Peek(c.externalMetaCacheKey(source, hash), policyExternalMeta)
+	if !ok || age >= policyExternalMeta.Fresh {
 		return nil, false
 	}
 	var m recoveredExternalMeta
@@ -147,6 +149,7 @@ func (c *Content) recoverCrossDevicePlaceholders(tracks []*model.Track) {
 		missing = missing[:maxRecover]
 	}
 
+	gen := matchGeneration(c.Data)
 	var wg sync.WaitGroup
 	for _, it := range missing {
 		wg.Add(1)
@@ -157,7 +160,7 @@ func (c *Content) recoverCrossDevicePlaceholders(tracks []*model.Track) {
 				return
 			}
 			if c.Data != nil {
-				c.Data.Put(c.externalMetaCacheKey(target.Source, hash), policyExternalMeta, m)
+				matchStore(c.Data, c.externalMetaCacheKey(target.Source, hash), policyExternalMeta, m, gen)
 			}
 			key := target.Source + "\x00" + hash
 			for _, tr := range byHash[key] {
@@ -193,47 +196,45 @@ func (c *Content) resolveCrossDevicePlaceholder(t *model.Track, hash string) *re
 		candidate *model.Track
 	}
 	ch := make(chan result, len(others))
-	query := strings.TrimSpace(t.Title + " " + t.ArtistNames())
-	if query == "" {
-		query = strings.TrimSpace(t.Title)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c.requests.mu.Lock()
+	if c.requests.recovery == nil {
+		c.requests.recovery = make(chan struct{}, 4)
 	}
-
-	for _, s := range others {
-		src := s
+	slots := c.requests.recovery
+	c.requests.mu.Unlock()
+	for _, src := range others {
 		go func() {
-			// Priority 1: cryptographic MD5 match against direct search results.
-			if res, err := src.Search(query, "tracks", 0); err == nil && res != nil {
-				for _, cand := range res.Tracks {
-					if cand != nil && externalMetaHash(src.ID(), cand.ID) == hash {
-						ch <- result{exact: true, score: 1 << 30, source: src.ID(), candidate: cand}
-						return
-					}
-				}
-			}
-			// Priority 1b + Priority 2: universal fingerprint recall (also checks MD5).
-			ranked, err := c.searchTrackMatches(src, t, 8)
-			if err != nil || len(ranked) == 0 {
+			select {
+			case slots <- struct{}{}:
+				defer func() { <-slots }()
+			case <-ctx.Done():
 				ch <- result{}
 				return
 			}
-			for _, r := range ranked {
-				if r.track != nil && externalMetaHash(src.ID(), r.track.ID) == hash {
-					ch <- result{exact: true, score: 1 << 30, source: src.ID(), candidate: r.track}
-					return
+			// Inspect each raw row before filtering. An exact source reference can
+			// recover renamed tracks even when the fingerprint would reject them.
+			work, stop := context.WithCancel(ctx)
+			defer stop()
+			var exact *model.Track
+			rows, err := c.recallObserved(work, src, t, "", trackmatch.RecallOptions{Limit: 8, MaxCalls: 4, Catalog: true}, func(tr *model.Track) {
+				if exact == nil && externalMetaHash(src.ID(), tr.ID) == hash {
+					exact = tr
+					stop()
 				}
+			})
+			if exact != nil {
+				ch <- result{exact: true, source: src.ID(), candidate: exact}
+				return
 			}
-			// High-confidence non-approximate fingerprint match when the original
-			// source plugin is not installed on this device.
-			best := ranked[0]
-			if best.track != nil && best.score.tier >= 2 {
-				sc := best.score.tier*1000 + int(best.score.artistRatio*100) + int(best.score.titleSim*100)
-				ch <- result{exact: false, score: sc, source: src.ID(), candidate: best.track}
+			if err == nil && len(rows) > 0 && rows[0].score.evidence.Confident {
+				ch <- result{source: src.ID(), candidate: rows[0].track, score: int(rows[0].score.evidence.Value * 100)}
 				return
 			}
 			ch <- result{}
 		}()
 	}
-
 	var winner result
 	for range len(others) {
 		r := <-ch
@@ -241,10 +242,11 @@ func (c *Content) resolveCrossDevicePlaceholder(t *model.Track, hash string) *re
 			continue
 		}
 		if r.exact && !winner.exact {
+			cancel()
 			winner = r
 			continue
 		}
-		if r.exact == winner.exact && r.score > winner.score {
+		if r.exact == winner.exact && (r.score > winner.score || r.score == winner.score && r.source < winner.source) {
 			winner = r
 		}
 	}

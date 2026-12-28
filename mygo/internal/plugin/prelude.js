@@ -264,6 +264,18 @@ class AbortSignal {
     const ev = { type: "abort", target: this };
     for (const fn of [...this._fns, this.onabort]) if (typeof fn === "function") try { fn.call(this, ev); } catch (e) { console.error(e); }
   }
+  static any(signals) {
+    const joined = new AbortSignal();
+    const abort = ({ target }) => {
+      for (const s of signals) s.removeEventListener("abort", abort);
+      joined._abort(target.reason);
+    };
+    for (const s of signals) {
+      if (s.aborted) { abort({ target: s }); break; }
+      s.addEventListener("abort", abort);
+    }
+    return joined;
+  }
   static abort(reason) { const s = new AbortSignal(); s._abort(reason); return s; }
   static timeout(ms) { const s = new AbortSignal(); setTimeout(() => { const e = new Error("The operation timed out"); e.name = "TimeoutError"; s._abort(e); }, ms); return s; }
 }
@@ -388,6 +400,7 @@ const normalizeUiDialogOptions = (options) => {
   return out;
 };
 g.host = Object.freeze({
+  matchTracks: (target, tracks) => sync("matchTracks", { target, tracks }),
   platform: info.platform,
   arch: info.arch,
   dir: info.dir,
@@ -523,12 +536,14 @@ g.host = Object.freeze({
 
 // ── Host drives the plugin ──
 let mod = null;
+const activeCalls = new Map();
 const describe = (e) => ({
   code: e && typeof e === "object" && typeof e.code === "string" ? e.code : "",
   message: e && typeof e === "object" && "message" in e ? String(e.message) : fmt(e),
   stack: e && typeof e === "object" && e.stack ? String(e.stack) : "",
 });
 const settle = (id, ok, value) => {
+  activeCalls.delete(id);
   try { sync("settle", ok ? { id, ok, value: value === undefined ? null : value } : { id, ok, error: describe(value) }); }
   catch (e) { sync("settle", { id, ok: false, error: describe(e) }); }
 };
@@ -542,7 +557,17 @@ Object.defineProperty(g, "__ypm", { value: Object.freeze({
       stack: e && e.stack ? String(e.stack) : "",
     }),
   ),
-  call: (id, name, params) => {
+  cancel: (id) => {
+    const controller = activeCalls.get(id);
+    activeCalls.delete(id);
+    if (controller) controller.abort();
+  },
+  call: (id, name, params, cancellable) => {
+    if (cancellable && params) {
+      const controller = new AbortController();
+      activeCalls.set(id, controller);
+      Object.defineProperty(params, "signal", { value: controller.signal });
+    }
     Promise.resolve().then(() => {
       const f = mod && mod[name];
       if (typeof f !== "function") { const e = new Error(`${name} is not exported`); e.code = "unsupported"; throw e; }

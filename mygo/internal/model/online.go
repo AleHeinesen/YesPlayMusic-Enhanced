@@ -98,12 +98,14 @@ func (e *SourceMissing) Error() string { return "source " + e.ID + " is not runn
 
 // SearchResult is a page of search or library results.
 type SearchResult struct {
-	Tracks    []*Track
-	Albums    []*Album
-	Artists   []*Artist
-	Playlists []*Playlist
-	More      bool
-	Total     int
+	Partial    bool
+	NextOffset int
+	Tracks     []*Track
+	Albums     []*Album
+	Artists    []*Artist
+	Playlists  []*Playlist
+	More       bool
+	Total      int
 }
 
 // TrackPage is a page of songs.

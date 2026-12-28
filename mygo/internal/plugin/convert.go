@@ -106,6 +106,16 @@ func artistRefs(v any) []model.ArtistRef {
 	return out
 }
 
+func trackAlbumArtist(j, album obj) string {
+	albumArtist := str(j["albumArtist"])
+	if albumArtist == "" {
+		if names := artistRefs(album["artists"]); len(names) == 1 {
+			albumArtist = names[0].Name
+		}
+	}
+	return albumArtist
+}
+
 func (s *Source) track(j obj) *model.Track {
 	album := asObj(j["album"])
 	cover, images := imageOf(album)
@@ -130,7 +140,12 @@ func (s *Source) track(j obj) *model.Track {
 		Duration:      time.Duration(intOf(j["duration"])) * time.Millisecond,
 		Cover:         cover, Images: images,
 		Added:       timeOf(j["added"]),
-		Year:        YearOf(released),
+		Year:        firstPositive(intOf(j["year"]), YearOf(released)),
+		Number:      firstPositive(intOf(j["trackNo"]), intOf(j["number"])),
+		Disc:        firstPositive(intOf(j["disc"]), intOf(j["discNo"])),
+		AlbumArtist: trackAlbumArtist(j, album),
+		ISRC:        str(j["isrc"]),
+		Aliases:     trackAliases(j["aliases"]),
 		Unavailable: j["unavailable"] == true,
 		URL:         str(j["url"]),
 		Fallback:    fallback,
@@ -243,7 +258,7 @@ func (s *Source) playlists(v any) []*model.Playlist {
 func (s *Source) searchResult(j obj) *model.SearchResult {
 	return &model.SearchResult{Tracks: s.tracks(j["tracks"]), Albums: s.albums(j["albums"]),
 		Artists: s.artists(j["artists"]), Playlists: s.playlists(j["playlists"]),
-		More: j["more"] == true, Total: intOf(j["total"])}
+		More: j["more"] == true, Total: intOf(j["total"]), NextOffset: intOf(j["nextOffset"]), Partial: j["partial"] == true}
 }
 
 func commentImages(v any) []string {
@@ -421,4 +436,21 @@ func decode(raw json.RawMessage) any {
 	var v any
 	_ = json.Unmarshal(raw, &v)
 	return v
+}
+
+func firstPositive(a, b int) int {
+	if a > 0 {
+		return a
+	}
+	return max(0, b)
+}
+func trackAliases(v any) []string {
+	var out []string
+	items, _ := v.([]any)
+	for _, item := range items[:min(len(items), 8)] {
+		if s := strings.TrimSpace(str(item)); s != "" && len(s) <= 512 {
+			out = append(out, s)
+		}
+	}
+	return out
 }

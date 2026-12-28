@@ -1,12 +1,14 @@
 package online
 
 import (
+	"context"
 	"errors"
 	"log"
 	"slices"
 	"strings"
 	"time"
 
+	trackmatch "github.com/AleHeinesen/music-track-match/reference/go"
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
 	"github.com/qier222/YesPlayMusic/mygo/internal/plugin"
 )
@@ -62,29 +64,16 @@ func samePlaylistSong(a, b *model.Track) bool {
 	if referencesSong(a, b) || referencesSong(b, a) {
 		return true
 	}
-	// A target can replace an external song with its own catalog ID. Require
-	// the full version title and artist credits, never just a fuzzy title hit.
-	if len(a.Artists) == 0 || len(b.Artists) == 0 {
+	// Apply the same version, timing and credit gates as a native catalog write.
+	if a.Duration > 0 && b.Duration > 0 && (a.Duration-b.Duration).Abs() > 2*time.Second && (a.ISRC == "" || b.ISRC == "") {
 		return false
 	}
-	if a.Duration > 0 && b.Duration > 0 {
-		if (a.Duration - b.Duration).Abs() > 2*time.Second {
-			return false
-		}
-	} else if !samePlaylistText(a.Album.Name, b.Album.Name) {
-		return false
+	candidate := toMatchTrack(b)
+	if candidate.ID == "" {
+		candidate.ID = "candidate"
 	}
-	if !samePlaylistText(a.Title, b.Title) {
-		return false
-	}
-	_, ratio := matchArtistSets(a.Artists, b.Artists)
-	return ratio == 1
-}
-
-// Keep brackets and their contents, including live, remix and edition names.
-func samePlaylistText(a, b string) bool {
-	a, b = strings.TrimSpace(a), strings.TrimSpace(b)
-	return a != "" && b != "" && trackMatcher.NormalizeInput(a) == trackMatcher.NormalizeInput(b)
+	score, ok := trackMatcher.CompareFingerprints(trackMatcher.BuildFingerprint(toMatchTrack(a)), candidate, 0)
+	return ok && score.SafeForWrite()
 }
 
 // PlaylistContains uses the editable rows when present. A playlist's summary
@@ -167,6 +156,7 @@ func (c *Content) writePlaylistTrack(target string, key playlistTarget, t *model
 	}
 	song := playlistInput(s, key.id, t)
 	readable := s.Can(plugin.OpPlaylist)
+	var prior *model.PlaylistDetail
 	if readable && !created {
 		before, err := s.Playlist(key.id)
 		if err != nil {
@@ -175,9 +165,23 @@ func (c *Content) writePlaylistTrack(target string, key playlistTarget, t *model
 		if before == nil {
 			return nil, errors.New("missing playlist")
 		}
+		prior = before
 		if PlaylistContains(before, t) {
 			result = "already_present"
 			return before, ErrPlaylistDuplicate
+		}
+	}
+	// Resolve a native ID only in catalogs that store native references.
+	// Other providers (including cloud placeholders) own their import format.
+	if song.Source != target && (target == "netease" || target == "multisource") && s.Can(plugin.OpSearch) {
+		native, err := c.catalogSong(s, key.id, song)
+		if err != nil {
+			return nil, err
+		}
+		song = native
+		if prior != nil && PlaylistContains(prior, song) {
+			result = "already_present"
+			return prior, ErrPlaylistDuplicate
 		}
 	}
 	if key.space != c.Space(target) {
@@ -208,11 +212,50 @@ func (c *Content) writePlaylistTrack(target string, key playlistTarget, t *model
 				continue
 			}
 			result = "missing_after_write"
-			if PlaylistContains(d, t) {
+			if PlaylistContains(d, song) || song.Source != target && PlaylistContains(d, t) {
 				result = "confirmed"
 				return d, nil
 			}
 		}
 	}
 	return nil, ErrPlaylistUnconfirmed
+}
+
+// Restrict a multisource write to the playlist's own provider and keep
+// that exact catalog ID for the post-write check.
+func (c *Content) catalogSong(s *plugin.Source, list string, t *model.Track) (*model.Track, error) {
+	provider := ""
+	if s.ID() == "multisource" {
+		provider, _, _ = strings.Cut(list, ":")
+		if provider != "netease" && provider != "qq" {
+			return nil, ErrPlaylistUnconfirmed
+		}
+	}
+	ref := playlistRef(t.Source, t.ID)
+	if provider != "" && ref.Source == provider || provider == "" && ref.Source == s.ID() {
+		tr := *t
+		tr.Source = s.ID()
+		tr.ID = ref.ID
+		if provider != "" {
+			tr.ID = provider + ":" + tr.ID
+		}
+		return &tr, nil
+	}
+	key := c.key(s.ID(), "catalog3/"+provider+"/"+inputKey(t))
+	if v, ok := peekMatch[model.Track](c.Data, key, PolicyAlbum); ok {
+		return v, nil
+	}
+	gen := matchGeneration(c.Data)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	rows, err := c.recall(ctx, s, t, provider, trackmatch.RecallOptions{Catalog: true, Limit: 3, Verify: func(v trackmatch.Candidate) (bool, error) { return v.Score.SafeForWrite(), nil }})
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, &model.SourceError{Kind: model.SourceUnavailable, Source: s.Info().Name, Op: plugin.OpAddToPlaylist}
+	}
+	tr := rows[0].track
+	matchStore(c.Data, key, PolicyAlbum, tr, gen)
+	return tr, nil
 }

@@ -46,3 +46,10 @@ func TestCleanTrackTitle(t *testing.T) {
 		}
 	}
 }
+
+func TestGroupFragmentIsNotAnArtistPrefix(t *testing.T) {
+	const title = "DC - Rain"
+	if got := CleanTrackTitle(title, []ArtistRef{{Name: "AC/DC"}}); got != title {
+		t.Fatalf("truncated track title: %q", got)
+	}
+}

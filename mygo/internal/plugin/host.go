@@ -80,6 +80,8 @@ func (r *Runtime) host(op, raw string) (any, error) {
 		}
 	}
 	switch op {
+	case "matchTracks":
+		return matchPluginTracks(a)
 	case "info":
 		return map[string]any{"platform": runtime.GOOS, "arch": runtime.GOARCH, "dir": r.opts.Dir,
 			"dataDir": r.opts.DataDir, "cacheDir": PluginCacheDir(r.opts.DataDir), "persistentDiagnostics": r.persistentDiagnostics(), "pid": os.Getpid()}, nil

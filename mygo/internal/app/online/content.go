@@ -2,6 +2,7 @@ package online
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -19,7 +20,8 @@ import (
 
 // Content is the pages of the music source in use, kept in Data.
 type Content struct {
-	Data *Data
+	requests matchRequests
+	Data     *Data
 	// Plugin is a running source by ID, nil if there is none.
 	Plugin func(id string) *plugin.Source
 	// Sources returns all currently running source plugins, used for on-demand
@@ -91,6 +93,9 @@ func (c *Content) Revision() ui.Reader[int] { return c.rev() }
 
 // Forgot tells what shows content that some was forgotten; any goroutine.
 func (c *Content) Forgot() {
+	c.requests.mu.Lock()
+	clear(c.requests.catalogs)
+	c.requests.mu.Unlock()
 	c.measurements.mu.Lock()
 	clear(c.measurements.byKey)
 	c.measurements.mu.Unlock()
@@ -271,23 +276,48 @@ func (c *Content) QualitiesFor(source, id string, done func([]model.QualityOptio
 }
 
 func (c *Content) qualitiesSync(source, id, lang string) ([]model.QualityOption, error) {
+	return c.qualitiesContext(context.Background(), source, id, lang, false)
+}
+
+func (c *Content) qualitiesContext(ctx context.Context, source, id, lang string, matching bool) ([]model.QualityOption, error) {
 	static := c.SourceQualities(source)
 	if !c.SourceCan(source, plugin.OpQualities) {
 		return static, nil
 	}
 	path := "qualities/" + url.PathEscape(id)
+	policy := PolicyQualities
+	if matching {
+		path = "checked3/" + path
+		policy.Fresh = time.Minute
+	}
 	type box struct {
 		Options []model.QualityOption
 	}
-	got, err := Get(c.Data, c.key(source, path), PolicyQualities,
-		on(c, source, func(s *plugin.Source) (*box, error) {
-			opts, err := s.Qualities(id)
+	key := c.key(source, path)
+	got, hit := peekMatch[box](c.Data, key, policy)
+	var err error
+	if !hit {
+		gen := matchGeneration(c.Data)
+		got, err = sharedMatchRequest(ctx, c, source, key, func(work context.Context) (*box, error) {
+			src := c.Plugin(source)
+			if src == nil {
+				return nil, &model.SourceMissing{ID: source}
+			}
+			opts, err := src.QualitiesContext(work, id, matching)
 			if err != nil {
 				return nil, err
 			}
-			return &box{Options: opts}, nil
-		}))
+			box := &box{Options: opts}
+			if work.Err() == nil && len(opts) > 0 {
+				matchStore(c.Data, key, policy, box, gen)
+			}
+			return box, nil
+		})
+	}
 	if err != nil || got == nil || len(got.Options) == 0 {
+		if matching && err == nil {
+			return nil, fmt.Errorf("no quality data from %s", source)
+		}
 		return static, err
 	}
 	byID := make(map[string]model.QualityOption, len(static))

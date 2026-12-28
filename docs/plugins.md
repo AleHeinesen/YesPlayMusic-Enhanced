@@ -222,6 +222,7 @@ Available globals:
 | `host.language()` | UI language, e.g. `zh-CN`, `zh-TW`, `en` or `ja`. |
 | `host.t(text)` | Translates using `locales/<language>.json` with locale fallbacks (e.g. `zh-CN` → `zh`, `zh-TW` → `zh-Hant`, `en` → `en-US`). Returns the original if untranslated. The same table translates `name`, `description`, `settings` (`label`, `help`, `options[].label`) in `plugin.json`. |
 | `host.openURL(url)` | Opens an HTTP(S) URL in the system browser. |
+| `host.matchTracks(target, tracks)` | Synchronously rank up to 200 tracks and return at most eight `{id, score, confident, write, path}` records. `score` is a ranking value. Check playback separately after `confident`. Require `write` for cross-provider writes. Feature-detect on older hosts. |
 | `host.crypto.md5(text)` | Returns a hexadecimal string. |
 | `host.crypto.aesEcbEncrypt(key, text)` | AES-128/192/256-ECB + PKCS7, returning a hexadecimal string. |
 | `host.crypto.aesCbcEncrypt(key, iv, text)` | AES-128/192/256-CBC + PKCS7, returning a hexadecimal string. |
@@ -435,7 +436,7 @@ Use ES module `export` to expose functions by operation name. The app only calls
 | --- | --- | --- | --- |
 | `home` | | `Browse` | Home. If omitted, the sidebar has no Home entry. |
 | `browse` | `{ page }` | `Browse` | Explore (empty `page`) and other plugin pages (`page` is the string supplied in a `Choice`). If omitted, the sidebar has no Explore entry. |
-| `search` | `{ query, kind, offset }` | `SearchResult` | `kind`: `tracks`, `albums`, `artists`, `playlists` or `shows`. `offset` is the number already fetched. Return `more: true` if another page is available. |
+| `search` | `{ query, kind, offset, provider?, matching?, deadline?, signal? }` | `SearchResult` | `kind`: `tracks`, `albums`, `artists`, `playlists` or `shows`. `offset` is the number already fetched. Return `more: true` if another page is available. |
 | `suggest` | `{ query }` | `string[]` | Search suggestions. |
 | `hotSearches` | | `(string \| { word, hint })[]` | Popular searches shown when the search box is empty. |
 
@@ -589,6 +590,12 @@ The official [Last.fm plugin](https://github.com/qier222/ypm-plugin-lastfm) uses
 
 All fields can be omitted; the app uses empty values. Durations are in milliseconds, and dates are ISO 8601 strings. IDs only need to be unique within your plugin.
 
+### Cross-source recording matching
+
+For `matching: true`, respect `provider` when a destination subcatalog is specified. Preserve namespaced IDs and omit presentation labels from titles. With `more: true`, supply the next positive integer cursor in `nextOffset`. Otherwise the host advances by result count. Set `partial: true` when only some subproviders succeeded. Throw on total failure so it cannot be cached as an empty response.
+
+`search`, `album` and `qualities` may receive an absolute Unix millisecond `deadline` and a cancellation `signal`. Pass the signal to `fetch`. Combine a local timeout using `AbortSignal.any([signal, AbortSignal.timeout(ms)])`. Check time remaining before paging or retrying. Throw if a matching quality probe fails. `trackNo` and `disc` are one-based. Omit unknown fields. `number` and `discNo` are accepted aliases. Supply only verified recording codes and genuine title aliases. `host.matchTracks` also accepts the `externalTracks` shape with artist and album strings. Durations remain milliseconds.
+
 ```ts
 type Images = { small?: string; medium?: string; large?: string };  // See Image sizes below
 
@@ -606,6 +613,8 @@ type Album = {
 
 type Track = {
   id: string; name: string; artists?: Artist[]; album?: Album;
+  trackNo?: number; disc?: number; year?: number; albumArtist?: string;
+  isrc?: string; aliases?: string[];
   contentRating?: "clean" | "explicit"; // Only return this when the source provides it. An omitted rating means unknown; only explicit shows an E badge. Rate tracks and albums independently.
   duration?: number;          // Milliseconds
   url?: string;               // Track URL on the service, for sharing
@@ -630,7 +639,7 @@ type Account = { id: string; name: string; imageUrl?: string; images?: Images };
 
 type SearchResult = {
   tracks?: Track[]; albums?: Album[]; artists?: Artist[]; playlists?: Playlist[];
-  more?: boolean; total?: number;
+  more?: boolean; total?: number; nextOffset?: number; partial?: boolean;
 };
 
 type TrackPage = { tracks: Track[]; more?: boolean };
