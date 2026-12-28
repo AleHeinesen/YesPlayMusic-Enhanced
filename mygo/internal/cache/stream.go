@@ -807,12 +807,7 @@ func (a *Audio) commitLive(ls *liveStream) error {
 	if err := os.Rename(ls.tmpPath, ls.finalPath); err != nil {
 		return err
 	}
-	s := ls.streamMeta
-	m := audioMeta{
-		Version: audioVersion, Key: ls.key, File: ls.metaName, Saved: a.now(),
-		Type: s.Type, Quality: s.Quality, BitRate: s.BitRate, Size: s.Size,
-		Peak: s.Peak, Gain: s.Gain, AlbumPeak: s.AlbumPeak, AlbumGain: s.AlbumGain,
-	}
+	m := newAudioMeta(ls.key, ls.metaName, a.now(), &ls.streamMeta)
 	b, _ := json.Marshal(m)
 	if err := os.WriteFile(ls.metaPath+".tmp", b, 0o644); err != nil {
 		_ = os.Remove(ls.finalPath)

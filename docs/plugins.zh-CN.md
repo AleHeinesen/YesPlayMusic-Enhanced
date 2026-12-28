@@ -616,6 +616,7 @@ type AudioStream = {
   url: string;                // http(s)://，或插件目录 / 数据目录里的 file://
   type?: string;              // mp3、flac、m4a…
   quality?: string; bitRate?: number; size?: number;
+  sampleRate?: number; bitDepth?: number;  // 实际返回的音频采样率（Hz）和位深（bit），未知时省略
   // 可选，仅用于 HTTP(S) 地址。使用毫秒单位的正安全整数 Unix 时间戳，
   // 例如 Date.now() + lifetimeMs。格式不合法的值会被忽略。
   // 切歌时才打开带期限的地址。已打开的连接可以继续播放。

@@ -1210,6 +1210,7 @@ func (s *Source) Stream(id, quality string) (*model.AudioStream, error) {
 		return nil, err
 	}
 	st := &model.AudioStream{URL: str(j["url"]), Type: str(j["type"]), Quality: str(j["quality"]),
+		SampleRate: intOf(j["sampleRate"]), BitDepth: intOf(j["bitDepth"]),
 		BitRate: intOf(j["bitRate"]), Size: intOf(j["size"]), Peak: floatOf(j["peak"]), Gain: floatOf(j["gain"]),
 		AlbumPeak: floatOf(j["albumPeak"]), AlbumGain: floatOf(j["albumGain"])}
 	if h, ok := j["headers"].(map[string]any); ok {

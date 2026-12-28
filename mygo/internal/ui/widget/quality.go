@@ -46,8 +46,9 @@ type QualityMenuState struct {
 	ActiveSource      string
 	Tooltip           string
 	Preferred         string
-	ActualSource      string
-	Actual            string
+	PlayingSource     string
+	PlayingOption     string
+	PlayingSpec       string
 	Spec              string
 	FallbackLabel     string
 	Loading           bool
@@ -143,9 +144,11 @@ func qualityMenuPanel(panel ui.Element, menu *ui.MenuParts, state func() Quality
 					b.WriteByte('|')
 					b.WriteString(st.Preferred)
 					b.WriteByte('|')
-					b.WriteString(st.ActualSource)
+					b.WriteString(st.PlayingSource)
 					b.WriteByte('|')
-					b.WriteString(st.Actual)
+					b.WriteString(st.PlayingOption)
+					b.WriteByte('|')
+					b.WriteString(st.PlayingSpec)
 					for _, sec := range st.Sections {
 						b.WriteString("||")
 						b.WriteString(sec.Source)
@@ -206,7 +209,7 @@ func qualityMenuPanel(panel ui.Element, menu *ui.MenuParts, state func() Quality
 								qualityGroupHeader(opt.Group)
 								lastGroup = opt.Group
 							}
-							qualityOptionRow(menu, sec, opt, st.AutoBestActive, st.ActiveSource, st.Preferred, st.ActualSource, st.Actual, multiSource, onSelect)
+							qualityOptionRow(menu, sec, opt, st, multiSource, onSelect)
 						}
 					}
 				})
@@ -236,7 +239,7 @@ func qualityHeader(state func() QualityMenuState) {
 		})
 		ui.Show(func() bool { return state().Spec != "" }, func() {
 			ui.Text(func() string { return l10n.AudioQualityCurrent(state().Spec) }).
-				Style(theme.Text(12, 500, theme.Body), s.TextColor(theme.Muted))
+				Style(s.Width(s.Fill), theme.Text(12, 500, theme.Body), s.SingleLine(false), s.MaxLines(2), s.TextColor(theme.Muted))
 		})
 		ui.Show(func() bool { return state().FallbackLabel != "" }, func() {
 			ui.Text(func() string { return l10n.AudioQualityFallback(state().FallbackLabel) }).
@@ -309,10 +312,13 @@ func qualityAutoBestRow(menu *ui.MenuParts, active bool, onSelect func(source, t
 	})
 }
 
-func qualityOptionRow(menu *ui.MenuParts, sec QualitySection, opt model.QualityOption, autoBestActive bool, activeSource, preferred, actualSource, actual string, multiSource bool, onSelect func(source, trackID, qualityID string)) {
-	selected := !autoBestActive && sec.Source == activeSource && opt.ID == preferred
-	activeDot := !selected && ((actual != "" && sec.Source == actualSource && opt.ID == actual) || (autoBestActive && actual == "" && sec.Source == activeSource && opt.ID == preferred))
+func qualityOptionRow(menu *ui.MenuParts, sec QualitySection, opt model.QualityOption, st QualityMenuState, multiSource bool, onSelect func(source, trackID, qualityID string)) {
+	selected := !opt.Unavailable && !st.AutoBestActive && sec.Source == st.ActiveSource && opt.ID == st.Preferred
+	playing := !opt.Unavailable && sec.Source == st.PlayingSource && opt.ID == st.PlayingOption
 	sub := qualityOptionSubtitle(opt)
+	if playing && st.PlayingSpec != "" {
+		sub = st.PlayingSpec
+	}
 	rowHeight := float32(36)
 	if sub != "" {
 		rowHeight = 48
@@ -364,7 +370,7 @@ func qualityOptionRow(menu *ui.MenuParts, sec QualitySection, opt model.QualityO
 		switch {
 		case selected:
 			Icon("check", 16, theme.Accent).Style(s.NoShrink(true))
-		case activeDot:
+		case playing:
 			ui.Box().Style(s.Size(6), s.Radius(3), s.NoShrink(true), s.Background(theme.Accent))
 		}
 	})
@@ -375,10 +381,8 @@ func qualityOptionSubtitle(opt model.QualityOption) string {
 	if opt.Description != "" {
 		parts = append(parts, opt.Description)
 	}
-	if opt.BitDepth > 0 && opt.SampleRate > 0 {
-		parts = append(parts, fmt.Sprintf("%d-bit / %s", opt.BitDepth, l10n.SampleRate(opt.SampleRate)))
-	} else if opt.SampleRate > 0 {
-		parts = append(parts, l10n.SampleRate(opt.SampleRate))
+	if resolution := l10n.AudioResolution(opt.BitDepth, opt.SampleRate); resolution != "" {
+		parts = append(parts, resolution)
 	}
 	if br := l10n.BitRate(opt.BitRate); br != "" && !strings.Contains(strings.ToLower(opt.Description), strings.ToLower(br)) {
 		parts = append(parts, br)

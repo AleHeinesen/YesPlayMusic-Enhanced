@@ -106,18 +106,29 @@ func NewAudio(cacheDir string) *Audio {
 }
 
 type audioMeta struct {
-	Version   int       `json:"version"`
-	Key       string    `json:"key"`
-	File      string    `json:"file"`
-	Saved     time.Time `json:"saved"`
-	Type      string    `json:"type"`
-	Quality   string    `json:"quality"`
-	BitRate   int       `json:"bitRate"`
-	Size      int       `json:"size"`
-	Peak      float64   `json:"peak"`
-	Gain      float64   `json:"gain"`
-	AlbumPeak float64   `json:"albumPeak"`
-	AlbumGain float64   `json:"albumGain"`
+	Version    int       `json:"version"`
+	Key        string    `json:"key"`
+	File       string    `json:"file"`
+	Saved      time.Time `json:"saved"`
+	Type       string    `json:"type"`
+	Quality    string    `json:"quality"`
+	BitRate    int       `json:"bitRate"`
+	SampleRate int       `json:"sampleRate,omitempty"`
+	BitDepth   int       `json:"bitDepth,omitempty"`
+	Size       int       `json:"size"`
+	Peak       float64   `json:"peak"`
+	Gain       float64   `json:"gain"`
+	AlbumPeak  float64   `json:"albumPeak"`
+	AlbumGain  float64   `json:"albumGain"`
+}
+
+func newAudioMeta(key, name string, saved time.Time, s *model.AudioStream) audioMeta {
+	return audioMeta{
+		Version: audioVersion, Key: key, File: name, Saved: saved,
+		Type: s.Type, Quality: s.Quality, BitRate: s.BitRate, Size: s.Size,
+		SampleRate: s.SampleRate, BitDepth: s.BitDepth,
+		Peak: s.Peak, Gain: s.Gain, AlbumPeak: s.AlbumPeak, AlbumGain: s.AlbumGain,
+	}
 }
 
 // Cacheable reports whether a stream can be kept: a single file on the web,
@@ -203,6 +214,7 @@ func (a *Audio) get(key string, play bool) (*model.AudioStream, bool) {
 	}
 	return &model.AudioStream{
 		URL: model.FileURL(audio), Type: m.Type, Quality: m.Quality,
+		SampleRate: m.SampleRate, BitDepth: m.BitDepth,
 		BitRate: m.BitRate, Size: m.Size, Peak: m.Peak, Gain: m.Gain, AlbumPeak: m.AlbumPeak, AlbumGain: m.AlbumGain,
 		Headers: map[string]string{},
 	}, true
@@ -370,8 +382,7 @@ func (a *Audio) download(ctx context.Context, key string, s *model.AudioStream, 
 		_ = os.Remove(tmp)
 		return err
 	}
-	m := audioMeta{Version: audioVersion, Key: key, File: name, Saved: a.now(), Type: s.Type, Quality: s.Quality,
-		BitRate: s.BitRate, Size: s.Size, Peak: s.Peak, Gain: s.Gain, AlbumPeak: s.AlbumPeak, AlbumGain: s.AlbumGain}
+	m := newAudioMeta(key, name, a.now(), s)
 	b, _ := json.Marshal(m)
 	if err := os.WriteFile(mp+".tmp", b, 0o644); err != nil {
 		_ = os.Remove(audio)

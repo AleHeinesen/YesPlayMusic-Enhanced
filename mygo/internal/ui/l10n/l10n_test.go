@@ -220,6 +220,12 @@ func TestAudioQualityFormatting(t *testing.T) {
 	}
 
 	Set("de")
+	if got := AudioResolution(24, 44100); got != "24-bit / 44,1 kHz" {
+		t.Errorf("de AudioResolution(24, 44100) = %q", got)
+	}
+	if AudioResolution(0, 48000) != "48 kHz" || AudioResolution(16, 0) != "16-bit" || AudioResolution(0, 0) != "" {
+		t.Error("unexpected formatting for partial audio metadata")
+	}
 	if got := SampleRate(44100); got != "44,1 kHz" {
 		t.Errorf("de SampleRate(44100) = %q", got)
 	}

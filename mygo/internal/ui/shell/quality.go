@@ -358,51 +358,48 @@ func (q *QualityController) State() widget.QualityMenuState {
 		preferred = q.Preferred(activeSrc)
 	}
 	info := q.app.Playback.Stream().Get()
-	actualSource := ""
-	actual := ""
-	requested := preferred
+	displaySource, requested, delivered := activeSrc, preferred, ""
 	if info.TrackKey == t.Key() {
-		actualSource = info.Source
-		if actualSource == "" {
-			actualSource = activeSrc
+		if info.Source != "" {
+			displaySource = info.Source
 		}
-		actual = info.Quality
-		if info.Requested != "" {
+		delivered = info.Quality
+		if info.Requested != "" || displaySource != activeSrc {
 			requested = info.Requested
 		}
 	}
-
-	sectionOpts := func(src string) []model.QualityOption {
-		for _, sec := range sections {
-			if sec.Source == src {
-				return sec.Options
-			}
-		}
-		return q.SourceOptions(src)
-	}
-
-	// Pick display source and option: actual delivered tier when recognized,
-	// else active source's preferred tier.
-	displaySource := activeSrc
-	displayID := preferred
-	if actual != "" && actualSource != "" {
-		if _, ok := findQuality(sectionOpts(actualSource), actual); ok {
-			displaySource = actualSource
-			displayID = actual
+	var opts []model.QualityOption
+	for _, sec := range sections {
+		if sec.Source == displaySource {
+			opts = sec.Options
+			break
 		}
 	}
-	shortLabel, fullLabel := displayID, displayID
-	if opt, ok := findQuality(sectionOpts(displaySource), displayID); ok {
-		shortLabel = opt.ShortLabel
-		if shortLabel == "" {
-			shortLabel = opt.Label
-		}
-		fullLabel = opt.Label
+	if len(opts) == 0 {
+		opts = q.SourceOptions(displaySource)
+	}
+	option, fallbackLabel := menuQuality(opts, requested, delivered)
+	if displaySource != activeSrc {
+		fallbackLabel = ""
+	}
+	shortLabel := option.ShortLabel
+	if shortLabel == "" {
+		shortLabel = option.Label
 	}
 	displaySourceName := q.sourceName(displaySource)
 	alternateSource := displaySource != "" && displaySource != t.Source
 
-	spec := formatStreamSpec(info, t.Key())
+	var spec, playingSpec string
+	if info.TrackKey == t.Key() {
+		spec = formatStreamSpec(strings.ToUpper(info.Type), info)
+		// Show measured specs only on the playing row. The catalog may
+		// describe a different file, especially for a fallback provider.
+		if resolution := l10n.AudioResolution(info.BitDepth, info.SampleRate); resolution != "" {
+			playingSpec = formatStreamSpec(resolution, info)
+		} else if delivered != "" && delivered != option.ID {
+			playingSpec = spec
+		}
+	}
 	if displaySourceName != "" {
 		if spec != "" {
 			spec = displaySourceName + " · " + spec
@@ -410,21 +407,16 @@ func (q *QualityController) State() widget.QualityMenuState {
 			spec = displaySourceName
 		}
 	}
-	tip := l10n.AudioQuality() + " · " + fullLabel
+	tip := l10n.AudioQuality()
 	if displaySourceName != "" {
-		tip = l10n.AudioQuality() + " · " + displaySourceName + " · " + fullLabel
+		tip += " · " + displaySourceName
+	}
+	if option.Label != "" {
+		tip += " · " + option.Label
 	}
 	if info.TrackKey == t.Key() {
 		if br := l10n.BitRate(info.BitRate); br != "" {
 			tip += " · " + br
-		}
-	}
-	fallbackLabel := ""
-	if actual != "" && requested != "" && actualSource == activeSrc && actual != requested {
-		if opt, ok := findQuality(sectionOpts(actualSource), actual); ok {
-			fallbackLabel = opt.Label
-		} else {
-			fallbackLabel = actual
 		}
 	}
 	return widget.QualityMenuState{
@@ -435,8 +427,9 @@ func (q *QualityController) State() widget.QualityMenuState {
 		ActiveSource:      activeSrc,
 		Tooltip:           tip,
 		Preferred:         preferred,
-		ActualSource:      actualSource,
-		Actual:            actual,
+		PlayingSource:     displaySource,
+		PlayingOption:     option.ID,
+		PlayingSpec:       playingSpec,
 		Spec:              spec,
 		FallbackLabel:     fallbackLabel,
 		Loading:           q.loading.Get(),
@@ -626,6 +619,23 @@ func (q *QualityController) refreshAhead() {
 	q.app.Ahead(cur, upcoming, q.app.Playback.Playing().Peek())
 }
 
+// A source can deliver higher resolution through a lower, selectable tier.
+// Keep the menu tied to a playable option and leave the stream metadata intact.
+func menuQuality(opts []model.QualityOption, requested, delivered string) (model.QualityOption, string) {
+	want, _ := findQuality(opts, requested)
+	got, ok := findQuality(opts, delivered)
+	if ok && !got.Unavailable {
+		if rank := online.QualityRank(got); rank > 0 && rank < online.QualityRank(want) {
+			return got, got.Label
+		}
+		return got, ""
+	}
+	if !want.Unavailable {
+		return want, ""
+	}
+	return model.QualityOption{}, ""
+}
+
 func findQuality(opts []model.QualityOption, id string) (model.QualityOption, bool) {
 	for _, o := range opts {
 		if o.ID == id {
@@ -635,13 +645,10 @@ func findQuality(opts []model.QualityOption, id string) (model.QualityOption, bo
 	return model.QualityOption{}, false
 }
 
-func formatStreamSpec(info playback.StreamInfo, trackKey string) string {
-	if info.TrackKey != trackKey {
-		return ""
-	}
+func formatStreamSpec(description string, info playback.StreamInfo) string {
 	var parts []string
-	if info.Type != "" {
-		parts = append(parts, strings.ToUpper(info.Type))
+	if description != "" {
+		parts = append(parts, description)
 	}
 	if br := l10n.BitRate(info.BitRate); br != "" {
 		parts = append(parts, br)

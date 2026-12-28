@@ -1347,3 +1347,53 @@ export function comments() {
 			w.HasText("匹配自：玉淩 · 未锈的夏天（《龙族》楚子航&夏弥角色主题曲）")
 	})
 }
+
+func TestAutoBestKeepsPlayableOptionWhenStreamExceedsCatalog(t *testing.T) {
+	dir := writeQualityPlugin(t, "qbest.src", `,"qualities":[
+		{"id":"lossless","label":"无损 FLAC","shortLabel":"无损","description":"16-bit FLAC","default":true},
+		{"id":"hires","label":"Hi-Res 无损","shortLabel":"Hi-Res"}
+	]`, `
+export function stream({ id, quality }) {
+  if (quality !== "lossless") throw new Error("unexpected quality");
+  return { url: "https://stream.test/" + id, type: "flac", quality: "hires", bitRate: 1702000, sampleRate: 48000, bitDepth: 24 };
+}
+export function qualities() {
+  return [
+    { id: "lossless", bitRate: 1709000, size: 52428800, format: "flac" },
+    { id: "hires", available: false, reason: "此歌曲暂无" }
+  ];
+}`)
+	qs := newTestQualityStreams()
+	w, _ := openWithOnlineQuality(t, dir, "qbest.src", qs)
+	track := &model.Track{Source: "qbest.src", ID: "t1", Title: "Higher Resolution", Duration: 244 * time.Second}
+	src, id, q, ok := w.content.ResolveBestTarget(track)
+	if !ok || q != "lossless" {
+		t.Fatalf("auto-best chose %q, want lossless", q)
+	}
+	st, err := w.content.Stream(src, id, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	qs.cur[src] = q
+	qs.streams[id+":"+q] = st
+	w.playback.Play(playback.Songs{Tracks: []*model.Track{track}}, 0)
+	w.step(300 * time.Millisecond)
+	name, _ := hasQualityButton(w)
+	if err := w.Click(name); err != nil {
+		t.Fatal(err)
+	}
+	w.until(func() bool { return w.HasText("此歌曲暂无") && w.HasText("1702 kbps") })
+	w.step(300 * time.Millisecond)
+	if name, _ := hasQualityButton(w); !strings.Contains(name, "无损 FLAC") {
+		t.Errorf("button = %q, want the available lossless option", name)
+	}
+	if !w.HasText("24-bit / 48 kHz · 1702 kbps") || w.HasText("16-bit FLAC") || w.HasText("1709 kbps") {
+		t.Errorf("expected only measured specs on the playing option: %q", w.Texts())
+	}
+	if w.HasText("已回落至") || !w.HasText("自动最高音质") {
+		t.Errorf("unexpected quality status: %q", w.Texts())
+	}
+	if info := w.playback.Stream().Peek(); info.Requested != "lossless" || info.Quality != "hires" {
+		t.Errorf("stream metadata changed: %+v", info)
+	}
+}

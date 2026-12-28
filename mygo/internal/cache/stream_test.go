@@ -54,7 +54,7 @@ func TestOpenStreamSingleConnectionProgressiveAndCached(t *testing.T) {
 		URL:     srv.URL + "/song.flac",
 		Type:    "flac",
 		Quality: "hires",
-		BitRate: 2800000,
+		BitRate: 2800000, SampleRate: 96000, BitDepth: 24,
 		Headers: map[string]string{"Referer": "https://music.example/"},
 	}
 	proxied, ok := a.OpenStream(ctx, "src@u1/hires/t1", st, func() { close(doneCh) })
@@ -99,6 +99,9 @@ func TestOpenStreamSingleConnectionProgressiveAndCached(t *testing.T) {
 	cached, ok := a.Get("src@u1/hires/t1")
 	if !ok {
 		t.Fatal("expected stream committed to audio cache")
+	}
+	if cached.SampleRate != st.SampleRate || cached.BitDepth != st.BitDepth {
+		t.Errorf("cached resolution = %d Hz, %d bits", cached.SampleRate, cached.BitDepth)
 	}
 	diskBytes, err := os.ReadFile(cached.Path())
 	if err != nil || !bytes.Equal(diskBytes, payload) {
