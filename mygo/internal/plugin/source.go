@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -406,6 +407,10 @@ func (s *Source) failure(kind model.SourceErrorKind, op, reason, detail string) 
 
 // Invoke calls one of the plugin's functions and gives its JSON value.
 func (s *Source) Invoke(op string, params map[string]any) (any, error) {
+	return s.invokeContext(context.Background(), op, params)
+}
+
+func (s *Source) invokeContext(ctx context.Context, op string, params map[string]any) (any, error) {
 	started := time.Now()
 	s.mu.Lock()
 	closed := s.closed
@@ -416,7 +421,11 @@ func (s *Source) Invoke(op string, params map[string]any) (any, error) {
 		err = s.fault(model.SourceStopped, op, Stopped, "")
 	} else {
 		var raw json.RawMessage
-		raw, err = s.rt.Call(op, params)
+		raw, err = s.rt.callContext(ctx, op, params)
+		if ctx.Err() != nil {
+			s.traceCall(op, started, ctx.Err())
+			return nil, ctx.Err()
+		}
 		if err == nil {
 			v = decode(raw)
 		} else {
@@ -562,7 +571,19 @@ func (s *Source) Browse(page string) (*model.Browse, error) {
 
 // Search finds things of a kind.
 func (s *Source) Search(query string, kind model.SearchKind, offset int) (*model.SearchResult, error) {
-	j, err := s.object(OpSearch, map[string]any{"query": query, "kind": string(kind), "offset": offset})
+	return s.SearchContext(context.Background(), query, kind, offset, "", false)
+}
+
+// SearchContext keeps catalog matching separate from presentation labels.
+func (s *Source) SearchContext(ctx context.Context, query string, kind model.SearchKind, offset int, provider string, matching bool) (*model.SearchResult, error) {
+	params := map[string]any{"query": query, "kind": string(kind), "offset": offset}
+	if provider != "" {
+		params["provider"] = provider
+	}
+	if matching {
+		params["matching"] = true
+	}
+	j, err := s.contextObject(ctx, OpSearch, params)
 	if err != nil {
 		return nil, err
 	}
@@ -669,7 +690,11 @@ func (s *Source) Played(t *model.Track) {
 
 // Album is an album with its songs.
 func (s *Source) Album(id string) (*model.AlbumPage, error) {
-	j, err := s.object(OpAlbum, map[string]any{"id": id})
+	return s.AlbumContext(context.Background(), id)
+}
+
+func (s *Source) AlbumContext(ctx context.Context, id string) (*model.AlbumPage, error) {
+	j, err := s.contextObject(ctx, OpAlbum, map[string]any{"id": id})
 	if err != nil {
 		return nil, err
 	}
@@ -875,15 +900,22 @@ func (s *Source) AddExternalToPlaylist(id string, tracks []*model.Track) error {
 			}
 		}
 		ext = append(ext, map[string]any{
-			"source":      t.Source,
-			"id":          t.ID,
-			"name":        t.Title,
-			"artists":     artists,
-			"artistItems": artistItems,
-			"album":       t.Album.Name,
-			"albumId":     t.Album.ID,
-			"duration":    int(t.Duration / time.Millisecond),
-			"imageUrl":    t.Cover,
+			"source":        t.Source,
+			"id":            t.ID,
+			"name":          t.Title,
+			"artists":       artists,
+			"artistItems":   artistItems,
+			"isrc":          t.ISRC,
+			"trackNo":       t.Number,
+			"disc":          t.Disc,
+			"year":          t.Year,
+			"albumArtist":   t.AlbumArtist,
+			"contentRating": t.ContentRating,
+			"aliases":       t.Aliases,
+			"album":         t.Album.Name,
+			"albumId":       t.Album.ID,
+			"duration":      int(t.Duration / time.Millisecond),
+			"imageUrl":      t.Cover,
 		})
 	}
 	_, err := s.call(OpAddToPlaylist, map[string]any{"id": id, "trackIds": []string{}, "externalTracks": ext})
@@ -1197,7 +1229,21 @@ func (s *Source) LyricsChanged(answer map[string]any) error {
 
 // Qualities returns the audio quality tiers available for a track.
 func (s *Source) Qualities(id string) ([]model.QualityOption, error) {
-	v, err := s.call(OpQualities, map[string]any{"id": id})
+	return s.QualitiesContext(context.Background(), id, false)
+}
+
+func (s *Source) QualitiesContext(ctx context.Context, id string, matching bool) ([]model.QualityOption, error) {
+	if !s.Can(OpQualities) {
+		return nil, s.fault(model.SourceUnsupported, OpQualities, NoSuchOp, "")
+	}
+	params := map[string]any{"id": id}
+	if matching {
+		params["matching"] = true
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		params["deadline"] = deadline.UnixMilli()
+	}
+	v, err := s.invokeContext(ctx, OpQualities, params)
 	if err != nil || v == nil {
 		return nil, err
 	}
@@ -1374,4 +1420,21 @@ func IDIn(dir string) string {
 		}
 	}
 	return filepath.Base(dir)
+}
+
+func (s *Source) contextObject(ctx context.Context, op string, params map[string]any) (obj, error) {
+	if !s.Can(op) {
+		return nil, s.fault(model.SourceUnsupported, op, NoSuchOp, "")
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		params["deadline"] = deadline.UnixMilli()
+	}
+	v, err := s.invokeContext(ctx, op, params)
+	if err != nil {
+		return nil, err
+	}
+	if j, ok := v.(obj); ok {
+		return j, nil
+	}
+	return nil, s.fault(model.SourceFailed, op, NoObject, "")
 }

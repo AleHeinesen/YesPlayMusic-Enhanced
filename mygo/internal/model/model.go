@@ -67,7 +67,9 @@ type Track struct {
 
 	// Where the song is on its album, zero when unknown.
 	Year, Disc, Number int
-	AlbumArtist        string // who the album is by, empty when unknown
+	ISRC               string   `json:",omitempty"`
+	Aliases            []string `json:",omitempty"`
+	AlbumArtist        string   // who the album is by, empty when unknown
 	// Images are sizes of an online cover, whose canonical URL is Cover.
 	Images        ImageSet
 	ContentRating ContentRating `json:",omitempty"`

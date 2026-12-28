@@ -3,7 +3,7 @@ module github.com/qier222/YesPlayMusic/mygo
 go 1.27.3
 
 require (
-	github.com/AleHeinesen/music-track-match/reference/go v0.0.0-20261227104641-7442d6191bfe
+	github.com/AleHeinesen/music-track-match/reference/go v0.0.0-20261228134602-a82e5b6ac7a4
 	github.com/ebitengine/purego v0.11.1
 	github.com/egoist/mygo v1.0.0-beta.13
 	github.com/godbus/dbus/v5 v5.2.4

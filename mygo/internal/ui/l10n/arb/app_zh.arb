@@ -2144,6 +2144,26 @@
   "@commentHideReplies": {
     "description": "Button to collapse floor replies"
   },
+  "matchAmbiguous": "多个版本难以区分",
+  "@matchAmbiguous": {
+    "description": "Reason for approximate track match. Several versions match."
+  },
+  "matchTranslation": "根据专辑和时长推测译名",
+  "@matchTranslation": {
+    "description": "Reason for approximate track match. Translation inferred from album and length."
+  },
+  "matchIncomplete": "歌曲信息不完整",
+  "@matchIncomplete": {
+    "description": "Reason for approximate track match. Incomplete track details."
+  },
+  "matchCreditsDiffer": "歌手署名不同",
+  "@matchCreditsDiffer": {
+    "description": "Reason for approximate track match. Artist credits differ."
+  },
+  "matchVersionUncertain": "无法确认录音版本",
+  "@matchVersionUncertain": {
+    "description": "Reason for approximate track match. Recording version unconfirmed."
+  },
   "matchApproximate": "近似匹配",
   "@matchApproximate": {
     "description": "Badge indicating a low-confidence cross-source track match (title and duration only)"

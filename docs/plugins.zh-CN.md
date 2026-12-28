@@ -222,6 +222,7 @@ export async function stream({ id }) {
 | `host.language()` | 应用的界面语言，例如 `zh-CN`、`zh-TW`、`en`、`ja`。 |
 | `host.t(text)` | 用插件目录里 `locales/<语言>.json` 翻译一句话（支持按前缀回退，例如 `zh-CN` → `zh`、`zh-TW` → `zh-Hant`、`en` → `en-US`），没有翻译时原样返回。同一份翻译表也会用于翻译 `plugin.json` 里的 `name`、`description`和 `settings`（`label`、`help`、`options[].label`）。 |
 | `host.openURL(url)` | 用系统浏览器打开一个 http(s) 地址。 |
+| `host.matchTracks(target, tracks)` | 同步核对录音身份。传入歌曲对象和最多 200 条候选，返回最多 8 条按匹配度排序的 `{id, score, confident, write, path}`。`score` 是排序分，`confident` 还需配合可播检查，`write` 才可用于跨平台写入。旧宿主需先检测该函数。 |
 | `host.crypto.md5(text)` | 返回十六进制字符串。 |
 | `host.crypto.aesEcbEncrypt(key, text)` | AES-128-ECB + PKCS7，返回十六进制字符串。 |
 | `host.signInPrompt({ qr, text })` | 在应用的登录弹窗里显示二维码（`qr` 是要编码的内容）和一句说明。在 `signIn` 里反复调用来更新状态（比如「已扫码，请在手机上确认」）。 |
@@ -431,7 +432,7 @@ export async function playback() {
 | --- | --- | --- | --- |
 | `home` | | `Browse` | 首页。不提供时侧边栏不显示「首页」。 |
 | `browse` | `{ page }` | `Browse` | 发现页（`page` 为空）和插件自己的其他页面（`page` 是你在 `Choice` 里给的字符串）。不提供时侧边栏不显示「发现」。 |
-| `search` | `{ query, kind, offset }` | `SearchResult` | `kind` 是 `tracks`、`albums`、`artists`、`playlists`、`shows`。`offset` 是已经拿到的条数，用于翻页；还有下一页时返回 `more: true`。 |
+| `search` | `{ query, kind, offset, provider?, matching?, deadline?, signal? }` | `SearchResult` | `kind` 是 `tracks`、`albums`、`artists`、`playlists`、`shows`。`offset` 是已经拿到的条数，用于翻页；还有下一页时返回 `more: true`。 |
 | `suggest` | `{ query }` | `string[]` | 搜索联想。 |
 | `hotSearches` | | `(string \| { word, hint })[]` | 搜索框空着时显示的热门搜索。 |
 
@@ -576,6 +577,12 @@ export const scrobble = ({ track, startedAt }) =>
 
 所有字段都可以不填，应用会用空值。时间长度一律是毫秒，日期用 ISO 8601 字符串。id 只需要在你的插件里唯一。
 
+### 跨平台录音匹配
+
+匹配时 `matching: true`。多音源插件应遵守 `provider` 子平台约束，保留带命名空间的 ID，返回未拼接平台标记的标题。`more` 为真时，`nextOffset` 给出下一页使用的正整数游标，无游标时按返回条数推进。若仅部分子平台成功，返回 `partial: true`。所有来源失败时抛出错误。不要把临时失败当成空结果。
+
+`search`、`album` 和 `qualities` 可收到绝对毫秒时间戳 `deadline` 以及可取消的 `signal`。将信号传给 `fetch`，如需额外超时可用 `AbortSignal.any([signal, AbortSignal.timeout(ms)])`。在翻页和重试前检查剩余时间。匹配模式下的音质验证失败应抛出错误。`trackNo`、`disc` 从 1 开始，缺失时省略。`number` 与 `discNo` 是兼容别名。仅传入来源提供的录音码和真实别名。`host.matchTracks` 也接受 `externalTracks` 格式的字符串歌手数组和专辑名，时长单位仍为毫秒。
+
 ```ts
 type Images = { small?: string; medium?: string; large?: string };  // 见下文「图片尺寸」
 
@@ -593,6 +600,8 @@ type Album = {
 
 type Track = {
   id: string; name: string; artists?: Artist[]; album?: Album;
+  trackNo?: number; disc?: number; year?: number; albumArtist?: string;
+  isrc?: string; aliases?: string[];
   contentRating?: "clean" | "explicit"; // 仅在音乐源明确提供评级时返回。省略表示未知，只有 explicit 显示 E 标记。歌曲与专辑各用自己的评级。
   duration?: number;          // 毫秒
   url?: string;               // 歌曲在服务上的网页，用于分享
@@ -617,7 +626,7 @@ type Account = { id: string; name: string; imageUrl?: string; images?: Images };
 
 type SearchResult = {
   tracks?: Track[]; albums?: Album[]; artists?: Artist[]; playlists?: Playlist[];
-  more?: boolean; total?: number;
+  more?: boolean; total?: number; nextOffset?: number; partial?: boolean;
 };
 
 type TrackPage = { tracks: Track[]; more?: boolean };

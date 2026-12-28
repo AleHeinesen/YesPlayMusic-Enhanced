@@ -973,6 +973,7 @@ export function stream({ id }) { return { url: "https://ne.test/" + id + ".mp3",
 	w.rightClick("仅网易云有的歌")
 	w.choose("添加到歌单")
 	w.until(func() bool { return w.HasText("我的云歌单") && w.HasText("ACG") })
+	w.requirePlaylistState("ACG", false)
 	w.choose("ACG")
 	w.until(func() bool { return strings.Contains(strings.Join(w.Texts(), " "), "已添加到") })
 
@@ -980,6 +981,7 @@ export function stream({ id }) { return { url: "https://ne.test/" + id + ".mp3",
 	w.rightClick("酷狗无版权歌")
 	w.choose("添加到歌单")
 	w.until(func() bool { return w.HasText("ACG") })
+	w.requirePlaylistState("ACG", false)
 	w.choose("ACG")
 	w.until(func() bool {
 		detail, err := w.plugins.Plugin("kugou-lite").Playlist("kg_pl_1")
@@ -1348,7 +1350,7 @@ export function comments() {
 		t.Fatalf("open quality popover: %v", err)
 	}
 	w.until(func() bool {
-		return w.HasText("网易云音乐") && w.HasText("近似匹配") &&
+		return w.HasText("网易云音乐") && w.HasText("近似匹配") && w.HasText("歌手署名不同") &&
 			w.HasText("玉淩 · 未锈的夏天（《龙族》楚子航&夏弥角色主题曲）")
 	})
 
