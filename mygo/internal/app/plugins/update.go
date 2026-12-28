@@ -2,6 +2,9 @@ package plugins
 
 import (
 	"log"
+	"slices"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/qier222/YesPlayMusic/mygo/internal/platform"
@@ -68,64 +71,143 @@ func (m *Manager) plays(id string) bool {
 	return at != nil && *at == id
 }
 
-// CheckUpdates checks every plugin that can be, then installs the updates
-// of those that update themselves.
-func (m *Manager) CheckUpdates() {
-	st := m.State()
-	ids := map[string]bool{}
-	for _, s := range st.Plugins {
-		ids[s.ID()] = true
-	}
-	for _, x := range st.Disabled {
-		ids[x.ID()] = true
-	}
-	for id := range ids {
-		if !m.CanCheckUpdate(id) {
-			continue
-		}
-		if _, err := m.CheckUpdate(id); err != nil {
-			log.Printf("plugin %s: update check: %v", id, err)
-		}
-	}
-	m.autoUpdate()
+// UpdateReport groups plugin display names by the outcome of a manual run.
+type UpdateReport struct {
+	Current                                       int
+	Updated, Failed, Unsupported, Review, Playing []string
 }
 
-// autoUpdate installs available updates of plugins that update themselves,
-// except versions that ask for more permissions or a newer app, and the plugin
-// whose song plays. One runs at a time.
-func (m *Manager) autoUpdate() {
+// Updating reports whether a batch is underway. Views subscribe via Watch.
+func (m *Manager) Updating() bool { return m.updating.Load() }
+
+// UpdateAll checks and updates all eligible plugins without changing their
+// automatic update preferences. A nil result means a batch is already running.
+func (m *Manager) UpdateAll() *UpdateReport { return m.runUpdates(true, true) }
+
+// CheckUpdates refreshes badges for everyone, but only installs opted-in updates.
+func (m *Manager) CheckUpdates() { m.runUpdates(true, false) }
+
+// autoUpdate applies already known updates when automatic updates are enabled.
+func (m *Manager) autoUpdate() { m.runUpdates(false, false) }
+
+type updateCandidate struct {
+	card            Card
+	origin, version string
+	err             error
+	pkg             *plugin.Package
+}
+
+func (m *Manager) runUpdates(check, manual bool) *UpdateReport {
 	if !m.updating.CompareAndSwap(false, true) {
-		return
+		return nil
 	}
-	defer m.updating.Store(false)
-	for _, id := range m.AutoUpdates() {
-		m.mu.Lock()
-		_, has := m.st.Updates[id]
-		m.mu.Unlock()
-		origin, cur := m.UpdateOrigin(id), m.ManifestOf(id)
-		if !has || origin == "" || cur == nil || m.plays(id) {
+	m.changed()
+	defer func() { m.updating.Store(false); m.changed() }()
+	report := &UpdateReport{}
+	var candidates []*updateCandidate
+	seen := map[string]bool{}
+	var checks sync.WaitGroup
+	slots := make(chan struct{}, 4)
+	for _, c := range m.Cards() {
+		if !c.CanCheckUpdate {
+			report.Unsupported = append(report.Unsupported, c.Name)
 			continue
 		}
-		p, err := m.Installer.Fetch(origin)
-		if err != nil {
-			log.Printf("plugin %s: auto update: %v", id, err)
+		if seen[c.ID] {
 			continue
 		}
-		_, conflict := m.Conflict(p)
-		if blocked := p.Blocked(m.o.AppVersion); blocked != "" || p.Manifest.ID() != id || conflict || plugin.PermissionsGrow(cur, p.Manifest) || m.plays(id) {
-			log.Printf("plugin %s: auto update skipped (blocked=%q idMatch=%v conflict=%v permsGrow=%v playing=%v)",
-				id, blocked, p.Manifest.ID() == id, conflict, plugin.PermissionsGrow(cur, p.Manifest), m.plays(id))
-			p.Discard()
+		seen[c.ID] = true
+		item := &updateCandidate{card: c, origin: m.UpdateOrigin(c.ID), version: c.Update}
+		candidates = append(candidates, item)
+		if check {
+			slots <- struct{}{}
+			checks.Go(func() {
+				defer func() { <-slots }()
+				item.version, item.err = m.CheckUpdate(c.ID)
+			})
+		}
+	}
+	checks.Wait()
+	// Stage downloads before taking the installation lock. Never hold it
+	// during network I/O or reload the whole plugin set once per download.
+	var staged []*updateCandidate
+	for _, item := range candidates {
+		c := item.card
+		switch {
+		case item.err != nil:
+			log.Printf("plugin %s: update check: %v", c.ID, item.err)
+			report.Failed = append(report.Failed, c.Name)
+		case item.version == "":
+			report.Current++
+		case !manual && !slices.Contains(m.AutoUpdates(), c.ID):
+			continue
+		case m.plays(c.ID):
+			report.Playing = append(report.Playing, c.Name)
+		case c.Linked:
+			report.Unsupported = append(report.Unsupported, c.Name)
+		default:
+			pkg, err := m.Installer.Fetch(item.origin)
+			if err != nil {
+				log.Printf("plugin %s: download update: %v", c.ID, err)
+				report.Failed = append(report.Failed, c.Name)
+				continue
+			}
+			defer pkg.Discard()
+			item.pkg = pkg
+			staged = append(staged, item)
+		}
+	}
+	if len(staged) > 0 {
+		m.applyUpdates(staged, manual, report)
+	}
+	return report
+}
+
+func (m *Manager) applyUpdates(staged []*updateCandidate, manual bool, report *UpdateReport) {
+	m.work.Lock()
+	defer m.work.Unlock()
+	var installed []*updateCandidate
+	reload := false
+	for _, item := range staged {
+		c, p := item.card, item.pkg
+		cur := m.ManifestOf(c.ID)
+		// Revalidate after downloads. A removed or replaced plugin must never
+		// be resurrected, downgraded or granted new permissions by a batch.
+		switch {
+		case !manual && !slices.Contains(m.AutoUpdates(), c.ID):
+			continue
+		case cur == nil || m.UpdateOrigin(c.ID) != item.origin || m.installedDir(c.ID) != c.Dir || m.IsLinked(c.ID) ||
+			!plugin.SameOrigin(item.origin, p.Origin) || p.Manifest.ID() != c.ID ||
+			strings.TrimPrefix(p.Release, "v") != item.version || plugin.CompareVersions(p.Manifest.Info.Version, item.version) != 0 ||
+			plugin.CompareVersions(p.Manifest.Info.Version, cur.Info.Version) <= 0:
+			log.Printf("plugin %s: update source or version changed", c.ID)
+			report.Failed = append(report.Failed, c.Name)
+		case p.Blocked(m.o.AppVersion) != "" || plugin.PermissionsGrow(cur, p.Manifest):
+			report.Review = append(report.Review, c.Name)
+		case m.plays(c.ID):
+			report.Playing = append(report.Playing, c.Name)
+		default:
+			reload = true
+			if err := m.installLocked(p); err != nil {
+				log.Printf("plugin %s: install update: %v", c.ID, err)
+				report.Failed = append(report.Failed, c.Name)
+				continue
+			}
+			installed = append(installed, item)
+		}
+	}
+	if reload {
+		m.load()
+	}
+	for _, item := range installed {
+		c := item.card
+		if cur := m.ManifestOf(c.ID); cur == nil || cur.Info.Version != item.pkg.Manifest.Info.Version {
+			report.Failed = append(report.Failed, c.Name)
 			continue
 		}
-		if err := m.Install(p); err != nil {
-			log.Printf("plugin %s: auto update: %v", id, err)
-			p.Discard()
-			continue
-		}
-		log.Printf("plugin %s: auto-updated to v%s", id, p.Manifest.Info.Version)
-		if m.o.Toast != nil && m.o.AutoUpdated != nil {
-			m.o.Toast(m.o.AutoUpdated(cur.Info.Name, p.Manifest.Info.Version))
+		report.Updated = append(report.Updated, c.Name)
+		if !manual && m.o.Toast != nil && m.o.AutoUpdated != nil {
+			m.o.Toast(m.o.AutoUpdated(c.Name, item.version))
 		}
 	}
 }

@@ -1686,6 +1686,59 @@
       }
     }
   },
+  "pluginUpdateAll": "检查并更新全部",
+  "@pluginUpdateAll": {
+    "description": "Check and install all available plugin updates"
+  },
+  "pluginUpdatingAll": "正在更新插件…",
+  "@pluginUpdatingAll": {
+    "description": "Plugin batch update in progress"
+  },
+  "pluginBatchCurrent": "已是最新版本的插件有 {count} 个",
+  "@pluginBatchCurrent": {
+    "description": "Number of plugins already up to date",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pluginBatchFailed": "更新失败：{names}",
+  "@pluginBatchFailed": {
+    "description": "Plugins whose update check or installation failed",
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginBatchReview": "请单独查看更新要求：{names}",
+  "@pluginBatchReview": {
+    "description": "Plugins requiring a separate review of compatibility or permissions",
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginBatchPlaying": "暂停播放后重试：{names}",
+  "@pluginBatchPlaying": {
+    "description": "Plugins skipped while playing audio",
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginBatchUnsupported": "不支持批量更新：{names}",
+  "@pluginBatchUnsupported": {
+    "description": "Plugins that cannot be updated in bulk",
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
   "pluginCheckUpdate": "检查更新",
   "@pluginCheckUpdate": {
     "description": "Plugin card menu item: check this plugin for a new Release now"

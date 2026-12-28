@@ -114,10 +114,28 @@ func (p *Pages) pluginsTab() {
 	tab := ui.Column().Style(s.MaxWidth(1048), s.Width(s.Fill))
 	widget.ComeIn(tab, 0)
 	tab.Children(func() {
-		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(8), s.Wrap(true), s.Width(s.Fill)).Children(func() {
 			ui.Text(l10n.SettingsPlugins()).Style(theme.Text(20, 700, theme.Semi), s.TextColor(theme.Ink), s.Grow(1))
+			ui.Dynamic(func() {
+				m.Watch()
+				state := m.State()
+				enabled := !m.Updating() && len(state.Plugins)+len(state.Disabled)+len(state.Failed) > 0
+				label := l10n.PluginUpdateAll()
+				if m.Updating() {
+					label = l10n.PluginUpdatingAll()
+				}
+				widget.Btn(label, "download", widget.BtnM, widget.Secondary, func() bool { return enabled }, false, p.updateAllPlugins)
+			})
 			widget.Btn(l10n.PluginFind(), "search", widget.BtnM, widget.Secondary, nil, false, func() { p.OpenURL(findPluginsURL) })
 			widget.Btn(l10n.PluginInstallTitle(), "", widget.BtnM, widget.Primary, nil, false, func() { p.openInstall("") })
+		})
+		ui.Dynamic(func() {
+			if report := p.pd.updateReport.Get(); report != nil {
+				ui.Row().Style(s.Width(s.Fill), s.MarginTop(16), s.Background(theme.Surface), s.Radius(16), s.Padding(16), s.Gap(12), s.Align(s.Center)).Children(func() {
+					ui.Text(pluginUpdateSummary(report)).Style(theme.Text(14, 500, theme.Body), s.SingleLine(false), s.TextColor(theme.Muted), s.Grow(1), s.Basis(0), s.MinWidth(0))
+					widget.RoundBtn("close", l10n.ActionClose(), func() { p.pd.updateReport.Set(nil) })
+				})
+			}
 		})
 		ui.Box().Style(s.Height(24))
 		p.sourcePicker()
@@ -151,6 +169,38 @@ func (p *Pages) pluginsTab() {
 			})
 		})
 	})
+}
+
+func (p *Pages) updateAllPlugins() {
+	m := p.Plugins
+	if m.Updating() {
+		return
+	}
+	p.pd.updateReport.Set(nil)
+	var report *plugins.UpdateReport
+	m.Background(func() { report = m.UpdateAll() }, func() {
+		if report != nil {
+			p.pd.updateReport.Set(report)
+		}
+	})
+}
+
+func pluginUpdateSummary(report *plugins.UpdateReport) string {
+	var lines []string
+	if report.Current > 0 {
+		lines = append(lines, l10n.PluginBatchCurrent(report.Current))
+	}
+	add := func(names []string, label func(string) string) {
+		if len(names) > 0 {
+			lines = append(lines, label(l10n.List(names)))
+		}
+	}
+	add(report.Updated, l10n.PluginUpdatedToast)
+	add(report.Failed, l10n.PluginBatchFailed)
+	add(report.Review, l10n.PluginBatchReview)
+	add(report.Playing, l10n.PluginBatchPlaying)
+	add(report.Unsupported, l10n.PluginBatchUnsupported)
+	return strings.Join(lines, "\n")
 }
 
 func (p *Pages) reloadPlugins() {
@@ -514,7 +564,7 @@ func (p *Pages) pluginCard(c plugins.Card) {
 							m.Background(func() { m.SetEnabled(c.ID, false) }, func() { p.Notify(l10n.PluginDisabledToast(c.Name)) })
 						}},
 					}, p.syncEntry(c)...),
-						menuEntry{icon: "download", label: l10n.PluginCheckUpdate(), disabled: !c.CanCheckUpdate, do: func() { p.checkUpdate(c) }},
+						menuEntry{icon: "download", label: l10n.PluginCheckUpdate(), disabled: !c.CanCheckUpdate || m.Updating(), do: func() { p.checkUpdate(c) }},
 						menuEntry{icon: "folder", label: l10n.SourceShowInFileManager(), do: func() { p.OpenPath(c.Dir) }},
 						menuEntry{icon: "refresh", label: l10n.PluginReload(), do: p.reloadPlugins},
 					),
@@ -550,7 +600,7 @@ func (p *Pages) pluginCard(c plugins.Card) {
 					append(append([]menuEntry{
 						{icon: "terminal", label: l10n.PluginDiagnostics(), do: func() { p.openDiagnostics(c.Dir, c.Name) }},
 					}, p.syncEntry(c)...),
-						menuEntry{icon: "download", label: l10n.PluginCheckUpdate(), disabled: !c.CanCheckUpdate, do: func() { p.checkUpdate(c) }},
+						menuEntry{icon: "download", label: l10n.PluginCheckUpdate(), disabled: !c.CanCheckUpdate || m.Updating(), do: func() { p.checkUpdate(c) }},
 						menuEntry{icon: "folder", label: l10n.SourceShowInFileManager(), do: func() { p.OpenPath(c.Dir) }},
 					),
 					{{icon: "trash", label: l10n.PluginUninstallEllipsis(), danger: true, do: func() { p.confirmUninstall(c.ID, c.Name, c.Dir) }}},
@@ -595,7 +645,7 @@ func (p *Pages) updateAction(c plugins.Card) []func() {
 		return nil
 	}
 	return []func(){func() {
-		widget.Btn(l10n.ActionUpdate(), "", widget.BtnS, widget.Secondary, nil, false, func() { p.openInstall(c.UpdateOrigin) })
+		widget.Btn(l10n.ActionUpdate(), "", widget.BtnS, widget.Secondary, func() bool { p.Plugins.Watch(); return !p.Plugins.Updating() }, false, func() { p.openInstall(c.UpdateOrigin) })
 	}}
 }
 
