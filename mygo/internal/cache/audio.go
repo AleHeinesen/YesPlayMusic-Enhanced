@@ -42,6 +42,8 @@ type Audio struct {
 	// Grew is called after a song is kept, for what trims the cache with
 	// others; without it the cache trims itself.
 	Grew func()
+	// Observed reports the active download header and any late file length.
+	Observed func(key string, facts AudioFacts)
 
 	// Optional overrides for multi-range streaming parameters (used by tests;
 	// zero values fall back to production defaults in stream.go).
@@ -185,39 +187,60 @@ func (a *Audio) Get(key string) (*model.AudioStream, bool) {
 	return a.get(key, true)
 }
 
+// Peek reads a completed file without changing its eviction order.
+func (a *Audio) Peek(key string) (*model.AudioStream, bool) {
+	return a.get(key, false)
+}
+
 // Has reports whether the song of key is kept, without counting it as
 // played: what is only looked at must not outlast what is listened to.
 func (a *Audio) Has(key string) bool {
-	_, ok := a.get(key, false)
-	return ok
+	m, _ := a.lookup(key)
+	return m != nil
 }
 
-func (a *Audio) get(key string, play bool) (*model.AudioStream, bool) {
+func (a *Audio) lookup(key string) (*audioMeta, string) {
 	mp := a.metaPath(key)
 	m, err := a.readMeta(mp)
 	if err != nil || m.Key != key {
-		return nil, false
+		return nil, ""
 	}
 	audio := filepath.Join(filepath.Dir(mp), m.File)
 	if m.Version != audioVersion || a.now().Sub(m.Saved) > a.TTL {
 		_ = os.Remove(audio)
 		_ = os.Remove(mp)
-		return nil, false
+		return nil, ""
 	}
-	if _, err := os.Stat(audio); err != nil {
+	fi, err := os.Stat(audio)
+	if err != nil || !fi.Mode().IsRegular() {
 		_ = os.Remove(mp)
+		return nil, ""
+	}
+	m.Size = int(fi.Size())
+	return m, audio
+}
+
+func (a *Audio) get(key string, play bool) (*model.AudioStream, bool) {
+	m, audio := a.lookup(key)
+	if m == nil {
 		return nil, false
 	}
 	if play {
 		t := time.Now()
 		_ = os.Chtimes(audio, t, t)
 	}
-	return &model.AudioStream{
+	st := &model.AudioStream{
 		URL: model.FileURL(audio), Type: m.Type, Quality: m.Quality,
 		SampleRate: m.SampleRate, BitDepth: m.BitDepth,
 		BitRate: m.BitRate, Size: m.Size, Peak: m.Peak, Gain: m.Gain, AlbumPeak: m.AlbumPeak, AlbumGain: m.AlbumGain,
 		Headers: map[string]string{},
-	}, true
+	}
+	st.SizeVerified = m.Size > 0
+	if f, err := os.Open(audio); err == nil {
+		audioFacts(f, int64(m.Size)).Apply(st)
+		_ = f.Close()
+	}
+	return st, true
 }
 
 // extension is the file name extension for a stream.
@@ -383,6 +406,7 @@ func (a *Audio) download(ctx context.Context, key string, s *model.AudioStream, 
 		return err
 	}
 	m := newAudioMeta(key, name, a.now(), s)
+	m.Size = int(written)
 	b, _ := json.Marshal(m)
 	if err := os.WriteFile(mp+".tmp", b, 0o644); err != nil {
 		_ = os.Remove(audio)

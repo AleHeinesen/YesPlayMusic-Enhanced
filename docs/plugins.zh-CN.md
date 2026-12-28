@@ -467,7 +467,8 @@ export async function playback() {
 
 | 函数 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
-| `stream` | `{ id, quality }` | `AudioStream` | 播放地址。`quality` 为用户选中的音质 ID（来自 `qualities`，未声明时为 `standard`、`high`、`lossless` 之一），按你有的返回最接近的，并在 `AudioStream.quality` 回传实际命中的档位 ID。最长等 60 秒。 |
+| `stream` | `{ id, quality, silent? }` | `AudioStream` | 播放地址。`quality` 为用户选中的音质 ID（来自 `qualities`，未声明时为 `standard`、`high`、`lossless` 之一），按你有的返回最接近的，并在 `AudioStream.quality` 回传实际命中的档位 ID。最长等 60 秒。`silent: true` 表示正在比较候选音源，请勿弹出播放或错误提示。 |
+| `streamSelected` | `{ id, quality }` | | 可选。本体已选中并复用静默取到的地址，可能用于播放或预取。此时可以显示或暂存音源提示。实际开播仍以播放事件为准。 |
 | `qualities` | `{ id }` | `QualityOption[]` 或 `{ qualities: QualityOption[] }` | 可选的单曲可用音质列表（包含文件大小、码率、是否可用及 VIP / 暂无等原因）。省略的标题或分组会自动继承清单里的 `qualities` 声明。 |
 | `lyrics` | `{ id }` | `Lyrics` | |
 | `similar` | `{ id }` | `Track[]` | 正在播放页的「相似歌曲」。 |
@@ -615,7 +616,10 @@ type TrackPage = { tracks: Track[]; more?: boolean };
 type AudioStream = {
   url: string;                // http(s)://，或插件目录 / 数据目录里的 file://
   type?: string;              // mp3、flac、m4a…
-  quality?: string; bitRate?: number; size?: number;
+  quality?: string; bitRate?: number; size?: number;  // 完整文件的字节数
+  // 仅在拿到文件实际字节数、HTTP 206 Content-Range 中的总长度
+  // 或完整 HTTP 200 响应的 Content-Length 时设为 true。平台估值请省略。
+  sizeVerified?: boolean;
   sampleRate?: number; bitDepth?: number;  // 实际返回的音频采样率（Hz）和位深（bit），未知时省略
   // 可选，仅用于 HTTP(S) 地址。使用毫秒单位的正安全整数 Unix 时间戳，
   // 例如 Date.now() + lifetimeMs。格式不合法的值会被忽略。

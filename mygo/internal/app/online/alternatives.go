@@ -73,6 +73,11 @@ type QualityCandidate struct {
 	Approximate bool // true when matched only approximately (title+duration, artist/album differed)
 }
 
+func (c QualityCandidate) playable() bool {
+	return c.Source != "" && c.TrackID != "" && model.ValidQualityID(c.Option.ID) &&
+		!model.IsProcessedQuality(c.Option.ID) && !c.Option.Unavailable
+}
+
 // QualityRank maps a quality option to a cross-platform comparable tier rank
 // (higher means better quality, capped at original Hi-Res = 40).
 func QualityRank(opt model.QualityOption) int {
@@ -109,16 +114,15 @@ func QualityRank(opt model.QualityOption) int {
 //     approximate matches are only selected when no non-approximate source has
 //     a playable quality.
 //  2. Highest quality tier (QualityRank)
-//  3. On equal tier, largest file size (Option.Size; falls back to BitRate
-//     only when both sizes are unknown)
+//  3. On equal tier, prefer verified sizes, then the largest file.
+//     Use bit rate only when both sizes are unknown.
 //  4. On equal tier and size, prefer currentSource (the active platform)
 //  5. Deterministic tie-breaker by Source ID, then Option ID.
 func SelectBestQuality(candidates []QualityCandidate, currentSource string) (QualityCandidate, bool) {
 	var best QualityCandidate
 	found := false
 	for _, c := range candidates {
-		if c.Source == "" || c.TrackID == "" || !model.ValidQualityID(c.Option.ID) ||
-			model.IsProcessedQuality(c.Option.ID) || c.Option.Unavailable {
+		if !c.playable() {
 			continue
 		}
 		if !found || betterQualityCandidate(c, best, currentSource) {
@@ -135,6 +139,9 @@ func betterQualityCandidate(a, b QualityCandidate, currentSource string) bool {
 	}
 	if ra, rb := QualityRank(a.Option), QualityRank(b.Option); ra != rb {
 		return ra > rb
+	}
+	if av, bv := a.Option.SizeVerified && a.Option.Size > 0, b.Option.SizeVerified && b.Option.Size > 0; av != bv {
+		return av
 	}
 	if a.Option.Size != b.Option.Size {
 		return a.Option.Size > b.Option.Size
@@ -295,19 +302,22 @@ func (c *Content) ResolveBestTarget(t *model.Track) (source, id, quality string,
 	}
 
 	skipBase := t.Unavailable && baseSrc == t.Source
-	var baseCh chan sourceResult
+	n := len(otherSources)
 	if !skipBase {
-		baseCh = make(chan sourceResult, 1)
+		n++
+	}
+	ch := make(chan sourceResult, n)
+	deadline := time.Now().Add(AutoBestTimeout)
+	if !skipBase {
 		go func() {
 			opts, _ := c.qualitiesSync(baseSrc, baseID, lang)
 			if len(opts) == 0 {
 				opts = defaultStaticQualities()
 			}
-			baseCh <- sourceResult{source: baseSrc, trackID: baseID, opts: opts}
+			ch <- sourceResult{source: baseSrc, trackID: baseID, opts: opts}
 		}()
 	}
 
-	altCh := make(chan sourceResult, len(otherSources))
 	for _, s := range otherSources {
 		src := s
 		go func() {
@@ -317,30 +327,24 @@ func (c *Content) ResolveBestTarget(t *model.Track) (source, id, quality string,
 				if len(opts) == 0 {
 					opts = defaultStaticQualities()
 				}
-				altCh <- sourceResult{source: alt.Source, trackID: alt.TrackID, opts: opts, approximate: alt.Approximate}
+				ch <- sourceResult{source: alt.Source, trackID: alt.TrackID, opts: opts, approximate: alt.Approximate}
 				return
 			}
-			altCh <- sourceResult{}
+			ch <- sourceResult{}
 		}()
 	}
 
 	var results []sourceResult
-	if baseCh != nil {
-		results = append(results, <-baseCh)
-	}
-
-	if len(otherSources) > 0 {
-		timer := time.NewTimer(AutoBestTimeout)
-		defer timer.Stop()
-		for range len(otherSources) {
-			select {
-			case r := <-altCh:
-				if r.source != "" && r.trackID != "" {
-					results = append(results, r)
-				}
-			case <-timer.C:
-				goto pick
+	timer := time.NewTimer(time.Until(deadline))
+	defer timer.Stop()
+	for range n {
+		select {
+		case r := <-ch:
+			if r.source != "" && r.trackID != "" {
+				results = append(results, r)
 			}
+		case <-timer.C:
+			goto pick
 		}
 	}
 
@@ -362,7 +366,7 @@ pick:
 			currentSource = ch
 		}
 	}
-	best, found := SelectBestQuality(candidates, currentSource)
+	best, found := c.selectBest(candidates, currentSource, deadline)
 	if !found {
 		return "", "", "", false
 	}
@@ -421,6 +425,7 @@ func (c *Content) ResolveAlternativeTarget(t *model.Track, excludeSource string)
 	}
 
 	var candidates []QualityCandidate
+	deadline := time.Now().Add(AutoBestTimeout)
 	timer := time.NewTimer(AutoBestTimeout)
 	defer timer.Stop()
 	for range len(others) {
@@ -447,7 +452,7 @@ func (c *Content) ResolveAlternativeTarget(t *model.Track, excludeSource string)
 	}
 
 pickAlt:
-	best, found := SelectBestQuality(candidates, "")
+	best, found := c.selectBest(candidates, "", deadline)
 	if !found {
 		return "", "", "", false
 	}
@@ -616,6 +621,9 @@ func (c *Content) AlternativeQualities(t *model.Track, exclude []string, done fu
 			go func(idx int, src *plugin.Source) {
 				defer wg.Done()
 				alt, ok, err := c.findAlternative(src, t, trackKey, lang)
+				if ok {
+					c.observeCachedOptions(alt.Source, alt.TrackID, alt.Options)
+				}
 				slots[idx] = slot{alt: alt, ok: ok, err: err}
 			}(i, s)
 		}

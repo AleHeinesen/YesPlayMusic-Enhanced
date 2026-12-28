@@ -32,6 +32,7 @@ func TestReopenBypassesOldLinkAndLeavesNewTracksCacheAlone(t *testing.T) {
 		return &model.AudioStream{URL: "https://media.test/renewed", Headers: map[string]string{"Referer": "example"}}, nil
 	}
 	s.preload(s.Key(tr), &model.AudioStream{URL: "https://media.test/old"})
+	s.keepPreview(s.Key(tr), &model.AudioStream{URL: "https://media.test/old-preview"})
 	st, err := s.Reopen(tr)
 	if err != nil || st.Path() != "https://media.test/renewed" || st.Headers["Referer"] != "example" || calls != 1 || s.playing != "new" {
 		t.Fatal(st, err, calls, s.playing)

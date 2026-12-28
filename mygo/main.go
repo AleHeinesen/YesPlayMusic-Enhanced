@@ -150,6 +150,17 @@ func run() error {
 			}
 			return settings.ResolveQuality(saved, declared)
 		},
+		Selected: func(src, id, quality string) {
+			if s := source(src); s != nil && s.Can(plugin.OpStreamSelected) {
+				go s.StreamSelected(id, quality)
+			}
+		},
+		Preview: func(src, id, quality string) (*models.AudioStream, error) {
+			if s := source(src); s != nil {
+				return s.PreviewStream(id, quality)
+			}
+			return nil, errors.New("no source " + src)
+		},
 		Stream: func(src, id, quality string) (*models.AudioStream, error) {
 			if s := source(src); s != nil {
 				return s.Stream(id, quality)
@@ -161,16 +172,18 @@ func run() error {
 	thumbs.Client = &http.Client{Timeout: 20 * time.Second, Transport: smartTransport}
 	space := cache.NewSpace(audio, thumbs, prefs.CacheLimit())
 	content := &online.Content{
-		Data:          &online.Data{Dir: filepath.Join(caching, "requests")},
-		Plugin:        source,
-		Sources:       func() []*plugin.Source { return extensions.Running() },
-		TrackOverride: prefs.TrackSource,
-		AutoBest:      func() bool { return prefs.On(settings.AutoBestQuality) },
-		Chosen:        prefs.Source,
-		Post:          post,
-		Account:       prefs.AccountID,
+		Data:           &online.Data{Dir: filepath.Join(caching, "requests")},
+		Plugin:         source,
+		Sources:        func() []*plugin.Source { return extensions.Running() },
+		TrackOverride:  prefs.TrackSource,
+		QualityStreams: streams,
+		AutoBest:       func() bool { return prefs.On(settings.AutoBestQuality) },
+		Chosen:         prefs.Source,
+		Post:           post,
+		Account:        prefs.AccountID,
 	}
 	content.SetLanguage(l10n.BCP47())
+	audio.Observed = content.ObserveAudio
 	streams.Space = content.Space
 	streams.Delegate = content.PlaybackSource
 	streams.OverrideQuality = content.PlaybackQualityOverride

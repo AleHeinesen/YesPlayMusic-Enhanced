@@ -50,6 +50,8 @@ type Content struct {
 	IdleAfter, IdleEvery time.Duration
 	idle                 idle
 
+	QualityStreams  *Streams
+	measurements    audioMeasurements
 	bestMu          sync.Mutex
 	best            map[string]QualityCandidate
 	runtimeFallback map[string]QualityCandidate
@@ -86,6 +88,9 @@ func (c *Content) Revision() ui.Reader[int] { return c.rev() }
 
 // Forgot tells what shows content that some was forgotten; any goroutine.
 func (c *Content) Forgot() {
+	c.measurements.mu.Lock()
+	clear(c.measurements.byKey)
+	c.measurements.mu.Unlock()
 	c.bestMu.Lock()
 	clear(c.best)
 	clear(c.runtimeFallback)
@@ -257,6 +262,7 @@ func (c *Content) QualitiesFor(source, id string, done func([]model.QualityOptio
 	lang, _ := c.language.Load().(string)
 	go func() {
 		opts, err := c.qualitiesSync(source, id, lang)
+		c.observeCachedOptions(source, id, opts)
 		c.Post(func() { done(opts, err) })
 	}()
 }

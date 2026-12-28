@@ -172,6 +172,24 @@ func Bytes(n int64) string {
 	return fmt.Sprintf("%.0f MB", mb)
 }
 
+// AudioSize uses binary units and marks unverified catalog values.
+func AudioSize(n int64, verified bool) string {
+	if n <= 0 {
+		return ""
+	}
+	prefix := ""
+	if !verified {
+		prefix = "≈"
+	}
+	unit, divisor := "MiB", float64(1<<20)
+	if n < 1<<20 {
+		unit, divisor = "KiB", 1024
+	} else if n >= 1<<30 {
+		unit, divisor = "GiB", 1<<30
+	}
+	return prefix + decimal(float64(n)/divisor, false) + " " + unit
+}
+
 // BitRate formats an audio bit rate in bits per second as kbps, or "" when
 // unknown.
 func BitRate(bps int) string {

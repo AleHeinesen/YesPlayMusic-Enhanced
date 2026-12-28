@@ -243,3 +243,24 @@ func TestAudioQualityFormatting(t *testing.T) {
 		t.Errorf("en AudioQualityFallback = %q", got)
 	}
 }
+
+func TestAudioSizeDistinguishesEstimates(t *testing.T) {
+	defer Set("zh")
+	for _, tc := range []struct {
+		lang     string
+		n        int64
+		verified bool
+		want     string
+	}{
+		{"zh", 51905883, true, "49.5 MiB"},
+		{"zh", 52428800, false, "≈50 MiB"},
+		{"zh", 0, false, ""},
+		{"de", 51905883, true, "49,5 MiB"},
+		{"de", 1536, false, "≈1,5 KiB"},
+	} {
+		Set(tc.lang)
+		if got := AudioSize(tc.n, tc.verified); got != tc.want {
+			t.Errorf("%s %d: got %q, want %q", tc.lang, tc.n, got, tc.want)
+		}
+	}
+}

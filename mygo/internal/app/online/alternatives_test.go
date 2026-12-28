@@ -270,12 +270,12 @@ export function qualities({ id }) {
   if (id === "kg_tie") return [{ id: "hires", bitRate: 1920000, size: 60000000 }];
   return [{ id: "lossless", bitRate: 960000, size: 30000000 }, { id: "hires", bitRate: 1920000, size: 55000000 }];
 }
-export function stream({ id, quality }) { return { url: "https://kg.test/" + id + "/" + quality, type: "flac", quality }; }
+export function stream({ id, quality, silent }) { return { url: "https://kg.test/" + id + "/" + quality, type: "flac", quality, size: 73000000, sizeVerified: silent === true }; }
 `)
 	ne := makePlugin("netease", "网易云音乐", `,"qualities":[{"id":"lossless","label":"无损"},{"id":"hires","label":"Hi-Res"}]`, `
 export function search() { return { tracks: [{ id: "ne1", name: "晴天", artists: [{ name: "周杰伦" }], duration: 269000 }] }; }
 export function qualities() { return [{ id: "hires", bitRate: 1920000, size: 60000000 }]; }
-export function stream({ id, quality }) { return { url: "https://ne.test/" + id + "/" + quality, type: "flac", quality }; }
+export function stream({ id, quality, silent }) { return { url: "https://ne.test/" + id + "/" + quality, type: "flac", quality, size: 42000000, sizeVerified: silent === true }; }
 `)
 
 	pluginsMap := map[string]*plugin.Source{"kugou-lite": kg, "netease": ne}
@@ -316,6 +316,20 @@ export function stream({ id, quality }) { return { url: "https://ne.test/" + id 
 	gotTie, err := st.Resolve(trTie)
 	if err != nil || gotTie.Quality != "hires" || len(streamed) != 2 || streamed[1] != "kugou-lite/kg_tie/hires" {
 		t.Fatalf("tie auto-best: got=%+v err=%v streamed=%v", gotTie, err, streamed)
+	}
+
+	// The measured files reverse the catalog ordering for the same pair.
+	c.ClearBestTarget(trLarger)
+	st.Preview = func(src, id, q string) (*model.AudioStream, error) {
+		return pluginsMap[src].PreviewStream(id, q)
+	}
+	c.QualityStreams = st
+	src, id, tier, ok := c.ResolveBestTarget(trLarger)
+	if !ok || src != "kugou-lite" || id != "kg1" || tier != "hires" {
+		t.Fatalf("actual sizes ignored: %s %s %s", src, id, tier)
+	}
+	if v := c.MeasuredAudio("netease", "ne1", "hires"); v.Size != 42000000 {
+		t.Fatalf("unselected stream metadata missing: %+v", v)
 	}
 }
 

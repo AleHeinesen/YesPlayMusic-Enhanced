@@ -23,6 +23,10 @@ type Streamer func(source, id, quality string) (*model.AudioStream, error)
 type Streams struct {
 	Audio  *cache.Audio
 	Stream Streamer
+	// Preview resolves a candidate without playback notifications.
+	Preview Streamer
+	// Selected confirms a silent preview when its URL is used.
+	Selected func(source, id, quality string)
 	// Space is the cache namespace of a source, "source@account".
 	Space func(source string) string
 	// Quality returns the preferred quality ID for a source; empty or nil uses
@@ -50,6 +54,7 @@ type Streams struct {
 	Now            func() time.Time
 
 	mu        sync.Mutex
+	previews  map[string]preloaded
 	preloaded map[string]preloaded // by cache key
 	playing   string               // key whose download is still in flight
 	streamKey string               // key whose progressive stream session is active
@@ -149,11 +154,14 @@ func (s *Streams) cached(key string) (*model.AudioStream, bool) {
 	return st, ok
 }
 
-// fresh asks the plugin once at the song's active quality, resolving
-// multi-source auto-best when enabled.
+// fresh resolves the lookahead target. Its cache key can change when
+// auto-best picks a different source or quality.
 func (s *Streams) fresh(t *model.Track) (*model.AudioStream, error) {
 	if s.AutoBestEnabled != nil && s.AutoBestEnabled() && s.ResolveBest != nil {
 		if src, id, q, ok := s.ResolveBest(t); ok {
+			if st, hit := s.Audio.Peek(s.keyForTarget(src, id, q)); hit {
+				return st, nil
+			}
 			st, err := s.freshTarget(src, id, q)
 			if err == nil {
 				return st, nil
@@ -170,6 +178,16 @@ func (s *Streams) freshTarget(source, id, quality string) (*model.AudioStream, e
 	if !model.ValidQualityID(quality) {
 		quality = defaultQuality
 	}
+	if st := s.takePreview(s.keyForTarget(source, id, quality)); st != nil {
+		if s.Selected != nil {
+			s.Selected(source, id, quality)
+		}
+		return st, nil
+	}
+	return s.newTicket(source, id, quality)
+}
+
+func (s *Streams) newTicket(source, id, quality string) (*model.AudioStream, error) {
 	st, err := s.Stream(source, id, quality)
 	if err != nil {
 		return nil, err
@@ -197,6 +215,11 @@ func (p preloaded) valid(now time.Time) bool {
 // Ready is where a song plays from, when that is known without asking its
 // source.
 func (s *Streams) Ready(t *model.Track) (*model.AudioStream, bool) {
+	// A cached base tier must not bypass pending cross-source selection.
+	if s.AutoBestEnabled != nil && s.AutoBestEnabled() && s.ResolveBest != nil &&
+		s.OverrideQuality != nil && s.OverrideQuality(t) == "" {
+		return nil, false
+	}
 	key := s.Key(t)
 	if st, ok := s.cached(key); ok {
 		return st, true
@@ -216,7 +239,8 @@ func (s *Streams) Reopen(t *model.Track) (*model.AudioStream, error) {
 	if st, ok := s.cached(s.Key(t)); ok {
 		return st, nil
 	}
-	return s.fresh(t)
+	src, id := s.target(t)
+	return s.newTicket(src, id, s.PreferredQuality(t))
 }
 
 // Resolve finds where a song plays from at its active quality, asking its
@@ -406,6 +430,11 @@ func (s *Streams) playingKey() string {
 func (s *Streams) forgetWhere(match func(key string) bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for k := range s.previews {
+		if match(k) {
+			delete(s.previews, k)
+		}
+	}
 	for k := range s.preloaded {
 		if match(k) {
 			delete(s.preloaded, k)

@@ -204,6 +204,7 @@ func TestOpenStreamMultiRangeParallelAndCached(t *testing.T) {
 		payload[i] = byte((i*31 + 17) % 251)
 	}
 
+	copy(payload, flacPrefix())
 	var rangeHits atomic.Int32
 	var inFlight atomic.Int32
 	var maxInFlight atomic.Int32
@@ -237,6 +238,8 @@ func TestOpenStreamMultiRangeParallelAndCached(t *testing.T) {
 	a.multiRangeMinBytes = 256 << 10
 	a.multiRangeChunkBytes = 256 << 10
 	a.multiRangeWorkers = 4
+	var observed AudioFacts
+	a.Observed = func(_ string, facts AudioFacts) { observed = facts }
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -262,6 +265,9 @@ func TestOpenStreamMultiRangeParallelAndCached(t *testing.T) {
 	}
 	<-doneCh
 
+	if observed.Size != int64(total) || observed.BitDepth != 24 || observed.SampleRate != 48000 {
+		t.Fatalf("multi-range measurements: %+v", observed)
+	}
 	if hits := rangeHits.Load(); hits < 3 {
 		t.Fatalf("rangeHits = %d, want >= 3", hits)
 	}
