@@ -18,7 +18,7 @@ import (
 // the main thread.
 type Caches struct {
 	Sizes func(done func(model.CacheSizes))
-	Clear func(kinds []model.CacheKind, done func())
+	Clear func(kinds []model.CacheKind, done func(int64, error))
 	// Limit is the cap of the caches in bytes, 0 for none.
 	Limit    func() int64
 	SetLimit func(int64)
@@ -283,14 +283,14 @@ func (p *Pages) storage() {
 		p.backupSettings()
 	}
 	p.clearCacheDialog(asking, sizes, func(kinds []model.CacheKind) {
-		freed := int64(0)
-		for _, k := range kinds {
-			freed += sizes.Peek()[k]
-		}
 		clearing.Set(true)
-		p.Caches.Clear(kinds, func() {
+		p.Caches.Clear(kinds, func(freed int64, err error) {
 			clearing.Set(false)
-			p.Notify(l10n.StorageCleared(l10n.Bytes(freed)))
+			if err != nil {
+				p.Notify(l10n.ToastActionFailed(l10n.StorageClearCache()))
+			} else {
+				p.Notify(l10n.StorageCleared(l10n.Bytes(freed)))
+			}
 			measure()
 		})
 	})

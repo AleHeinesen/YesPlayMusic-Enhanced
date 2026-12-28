@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -19,7 +20,8 @@ type Space struct {
 	Others func() int64 // what else counts toward the unified cache limit
 	// ExtraEvict reclaims additional bytes (archived logs, plugin caches) when
 	// evicting audio and thumbnails alone cannot bring total usage under cap.
-	ExtraEvict func(needBytes int64) int64
+	ExtraEvict func(needBytes, headroom int64) int64
+	trimming   sync.Mutex
 
 	limit atomic.Int64
 	soon  atomic.Bool
@@ -64,6 +66,8 @@ type kept struct {
 // Trim deletes what is out of date, and over the size what was used longest
 // ago, down to 90% of it.
 func (s *Space) Trim() {
+	s.trimming.Lock()
+	defer s.trimming.Unlock()
 	s.Audio.Trim()
 	limit := s.limit.Load()
 	if limit <= 0 {
@@ -86,8 +90,8 @@ func (s *Space) Trim() {
 			total -= k.bytes
 		}
 	}
-	if total > limit/10*9 && s.ExtraEvict != nil {
-		if freed := s.ExtraEvict(total - limit/10*9); freed > 0 {
+	if total > limit && s.ExtraEvict != nil {
+		if freed := s.ExtraEvict(total-limit+limit/10, limit/10); freed > 0 {
 			total -= freed
 		}
 	}

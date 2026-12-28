@@ -57,3 +57,19 @@ func TestPaletteOf(t *testing.T) {
 		t.Errorf("a gray cover got a hue: %+v", gray)
 	}
 }
+
+func TestPaletteResetCancelsPendingSave(t *testing.T) {
+	store := &memoryStore{saved: make(chan map[string]uint32, 2), start: map[string]uint32{"old": 0xff001122}}
+	p := NewPalettes(nil, nil, store)
+	p.scheduleSave()
+	p.Reset()
+	p.scheduleSave()
+	select {
+	case got := <-store.saved:
+		if len(got) > 0 {
+			t.Fatalf("old colors rewritten: %v", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("save did not run")
+	}
+}

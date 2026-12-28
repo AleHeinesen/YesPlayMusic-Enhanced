@@ -757,6 +757,6 @@
   "pluginClearUserData": "Xóa dữ liệu người dùng",
   "pluginClearUserDataDetail": "Đang dùng {size} · Gồm tài khoản đăng nhập, cài đặt tiện ích và dữ liệu đã nhập",
   "pluginClearUserDataTitle": "Xóa dữ liệu người dùng của {name}",
-  "pluginClearUserDataMessage": "Thao tác này sẽ đăng xuất tiện ích và xóa toàn bộ cài đặt, dữ liệu đã nhập và bộ nhớ đệm.",
+  "pluginClearUserDataMessage": "Bạn sẽ đăng xuất khỏi tiện ích. Cài đặt và quyền sẽ được đặt lại. Các tập lệnh đã nhập, dữ liệu ghép bài hát giữa các nền tảng, dữ liệu cục bộ khác, bộ nhớ đệm và nhật ký sẽ bị xóa. Tiện ích vẫn được cài đặt và giữ nguyên trạng thái bật hoặc tắt.",
   "pluginUserDataCleared": "Đã đặt lại dữ liệu người dùng của {name}"
 }

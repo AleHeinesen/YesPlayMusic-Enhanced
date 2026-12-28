@@ -1,44 +1,27 @@
 package platform
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/qier222/YesPlayMusic/mygo/internal/logstore"
 )
 
 // LogRetentionDays is how many past days of archived daily logs are kept
 // before automatic pruning. Today's active log lives in app.log; prior days
 // are archived as app-YYYY-MM-DD.log. There is no per-session write cap;
 // overall disk usage is counted against the app's unified cache limit.
-const LogRetentionDays = 3
+const LogRetentionDays = logstore.RetentionDays
 
 const logGrowNotifyBytes = 256 << 10
 
-var (
-	// A link is often signed, or has a name and password before its host.
-	linkUser    = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)[^/?#\s"'<>]*@`)
-	linkQuery   = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://[^?#\s"'<>]*)[?#][^\s"'<>]+`)
-	secretLine  = regexp.MustCompile(`(?i)\b((?:set-)?cookie|(?:proxy-)?authorization)(\s*[:=]\s*)[^\n]*`)
-	secretParam = regexp.MustCompile(`(?i)\b(\w*(?:token|password|passwd|secret))=[^&\s"']+`)
-	secretJSON  = regexp.MustCompile(`(?i)("\w*(?:token|password|passwd|secret)"\s*:\s*)"[^"]*"`)
-
-	dailyArchivePattern = regexp.MustCompile(`^(.+)-(\d{4}-\d{2}-\d{2})\.log$`)
-)
-
-// Redact masks the credentials in a line: cookies, authorizations, tokens
-// and passwords, and of a link all but its host and path.
-func Redact(s string) string {
-	s = linkUser.ReplaceAllString(s, "${1}***@")
-	s = linkQuery.ReplaceAllString(s, "${1}?***")
-	s = secretLine.ReplaceAllString(s, "${1}${2}***")
-	s = secretParam.ReplaceAllString(s, "${1}=***")
-	return secretJSON.ReplaceAllString(s, `${1}"***"`)
-}
+// Redact masks sensitive data in application and plugin diagnostics.
+func Redact(s string) string { return logstore.Redact(s) }
 
 // AppLog is the app's log file, as the log package's output: a line each
 // write, with its time, its level and its credentials masked.
@@ -47,6 +30,7 @@ type AppLog struct {
 	f           *os.File
 	path        string
 	day         string
+	closed      bool
 	sinceNotify int
 	now         func() time.Time
 	onGrow      func()
@@ -67,6 +51,14 @@ func openLogAt(dir string, nowFn func() time.Time) (*AppLog, error) {
 	}
 	now := nowFn()
 	today := now.Format("2006-01-02")
+	// Archive crash output before MyGo opens it for this process. Its
+	// built-in startup truncation must never discard the previous report.
+	crash := filepath.Join(dir, "crash.log")
+	if st, err := os.Stat(crash); err == nil && st.Size() > 0 {
+		if err := archiveDailyLog(crash, filepath.Join(dir, "crash-"+st.ModTime().Format("2006-01-02")+".log")); err != nil {
+			return nil, err
+		}
+	}
 	path := filepath.Join(dir, "app.log")
 	if st, err := os.Stat(path); err == nil && st.Size() > 0 {
 		modDay := st.ModTime().Format("2006-01-02")
@@ -107,14 +99,25 @@ func (l *AppLog) Write(p []byte) (int, error) {
 func (l *AppLog) Line(level, msg string) {
 	var notify func()
 	l.mu.Lock()
-	if l.f == nil {
+	if l.closed {
 		l.mu.Unlock()
 		return
+	}
+	if l.f == nil {
+		l.f, _ = os.OpenFile(l.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+		if l.f == nil {
+			l.mu.Unlock()
+			return
+		}
 	}
 	now := l.now()
 	today := now.Format("2006-01-02")
 	if l.day != "" && l.day != today {
 		l.rollDayLocked(l.day, today, now)
+		if l.f == nil {
+			l.mu.Unlock()
+			return
+		}
 	}
 	stamp := now.Format("2006-01-02T15:04:05.000000")
 	line := stamp + " " + level + " " + Redact(msg) + "\n"
@@ -171,87 +174,72 @@ func (l *AppLog) Clear() error {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	dir := filepath.Dir(l.path)
-	if l.f != nil {
-		_ = l.f.Close()
-		l.f = nil
-	}
-	entries, _ := os.ReadDir(dir)
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".log") {
-			continue
-		}
-		p := filepath.Join(dir, e.Name())
-		if p == l.path {
-			continue
-		}
-		_ = os.Remove(p)
-	}
-	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_TRUNC|os.O_APPEND|os.O_WRONLY, 0o600)
+	entries, err := os.ReadDir(l.Dir())
 	if err != nil {
 		return err
 	}
-	l.f = f
-	l.day = l.now().Format("2006-01-02")
+	var result error
+	for _, e := range entries {
+		if !e.Type().IsRegular() || !strings.HasSuffix(strings.ToLower(e.Name()), ".log") {
+			continue
+		}
+		path := filepath.Join(l.Dir(), e.Name())
+		if path == l.path || e.Name() == "crash.log" {
+			err = os.Truncate(path, 0)
+		} else {
+			err = os.Remove(path)
+		}
+		if err != nil && !os.IsNotExist(err) {
+			result = errors.Join(result, err)
+		}
+	}
 	l.sinceNotify = 0
-	return nil
+	return result
 }
 
-// EvictOldest removes oldest archived log files (and truncates the active log
-// only if still over target) until at least needBytes have been reclaimed.
-func (l *AppLog) EvictOldest(needBytes int64) int64 {
-	if l == nil || needBytes <= 0 {
-		return 0
+// Candidates lets the global budget order these files alongside plugin logs.
+func (l *AppLog) Candidates() []logstore.Candidate {
+	if l == nil {
+		return nil
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	dir := filepath.Dir(l.path)
-	type cand struct {
-		path string
-		mod  time.Time
-		size int64
-	}
-	var archives []cand
-	entries, _ := os.ReadDir(dir)
+	var files []logstore.Candidate
+	entries, _ := os.ReadDir(l.Dir())
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".log") {
+		if !strings.HasSuffix(strings.ToLower(e.Name()), ".log") {
 			continue
 		}
-		p := filepath.Join(dir, e.Name())
-		if p == l.path {
-			continue
-		}
-		if info, err := e.Info(); err == nil && info.Mode().IsRegular() {
-			archives = append(archives, cand{path: p, mod: info.ModTime(), size: info.Size()})
+		if st, err := e.Info(); err == nil && st.Mode().IsRegular() {
+			files = append(files, logstore.File(filepath.Join(l.Dir(), e.Name()), st, &l.mu, true))
 		}
 	}
-	slices.SortFunc(archives, func(a, b cand) int { return a.mod.Compare(b.mod) })
-	var freed int64
-	for _, c := range archives {
-		if freed >= needBytes {
-			return freed
-		}
-		if err := os.Remove(c.path); err == nil {
-			freed += c.size
-		}
+	return files
+}
+
+func (l *AppLog) EvictOldest(need int64) int64 {
+	return logstore.Evict(l.Candidates(), need, 0)
+}
+
+// Maintain also rolls an idle session across midnight.
+func (l *AppLog) Maintain() {
+	if l == nil {
+		return
 	}
-	if freed < needBytes && l.f != nil {
-		if st, err := os.Stat(l.path); err == nil && st.Size() > 0 {
-			_ = l.f.Close()
-			l.f = nil
-			if f, err := os.OpenFile(l.path, os.O_CREATE|os.O_TRUNC|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
-				l.f = f
-				l.sinceNotify = 0
-				freed += st.Size()
-			}
-		}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	today := now.Format("2006-01-02")
+	if l.f != nil && l.day != today {
+		l.rollDayLocked(l.day, today, now)
 	}
-	return freed
+	PruneDailyLogs(l.Dir(), now, LogRetentionDays)
 }
 
 // Close closes the file.
 func (l *AppLog) Close() error {
 	l.mu.Lock()
+	l.closed = true
 	defer l.mu.Unlock()
 	if l.f == nil {
 		return nil
@@ -305,8 +293,8 @@ func PruneDailyLogs(dir string, now time.Time, retentionDays int) {
 			continue
 		}
 		name := e.Name()
-		if m := dailyArchivePattern.FindStringSubmatch(name); m != nil {
-			if day, err := time.ParseInLocation("2006-01-02", m[2], now.Location()); err == nil && day.Before(cutoffDay) {
+		if day, ok := logstore.ArchiveDate(name, now.Location()); ok {
+			if day.Before(cutoffDay) {
 				_ = os.Remove(filepath.Join(dir, name))
 			}
 			continue

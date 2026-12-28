@@ -628,10 +628,82 @@ export async function clearCache() {
 
 	// ClearPluginUserData wipes everything in plugin-data/demo and reloads plugin cleanly.
 	e.m.ClearPluginUserData("demo")
-	if e.m.PluginUserDataSize("demo") != 0 || e.m.PluginCacheSize("demo") != 0 {
-		t.Fatalf("expected all plugin-data wiped, user=%d cache=%d", e.m.PluginUserDataSize("demo"), e.m.PluginCacheSize("demo"))
+	// A live plugin starts a new log on reload. Nothing else should return.
+	fresh, err := os.ReadFile(filepath.Join(e.m.o.DataRoot, "demo", "cache", "logs", "diagnostics.log"))
+	if err != nil || e.m.PluginUserDataSize("demo") != 0 || e.m.PluginCacheSize("demo") != int64(len(fresh)) ||
+		!strings.Contains(string(fresh), "lifecycle/loaded") || strings.Count(string(fresh), "\n") != 2 {
+		t.Fatalf("expected only the new startup log, got %q err=%v", fresh, err)
 	}
 	if e.m.Plugin("demo") == nil {
 		t.Fatal("expected demo plugin reloaded after ClearPluginUserData")
+	}
+}
+
+func TestDurablePluginTraceAndReset(t *testing.T) {
+	e := newEnv(t, nil)
+	dir := filepath.Join(e.tmp, "support", "plugins", "demo")
+	writePlugin(t, dir, pluginSpec{id: "demo", body: `export function home(){
+ for(let i=0;i<350;i++) console.log("item-"+i+" https://example.invalid/?token=private");
+ return {sections:[]}; }`})
+	e.m.Load()
+	s := e.m.Plugin("demo")
+	if _, err := s.Home(); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(e.m.o.DataRoot, "demo", "cache", "logs", "diagnostics.log")
+	b, err := os.ReadFile(path)
+	if err != nil || !bytes.Contains(b, []byte("lifecycle/loaded")) || !bytes.Contains(b, []byte("item-0 ")) || !bytes.Contains(b, []byte("item-349 ")) || !bytes.Contains(b, []byte("call/home")) || bytes.Contains(b, []byte("private")) {
+		t.Errorf("missing or unsafe trace %v size=%d", err, len(b))
+	}
+	e.m.SetCacheLimit("demo", 50<<20)
+	e.prefs.EditPlugins(func(p *platform.PluginPrefs) {
+		p.AllowPrograms = []string{"demo"}
+		p.AllowPlayback = []string{"demo"}
+		p.AutoUpdatePlugins = []string{"demo"}
+	})
+	e.m.ClearPluginUserData("demo")
+	before := e.m.PluginCacheSize("demo")
+	if _, err := s.Home(); err == nil {
+		t.Error("old source still running")
+	}
+	if e.m.PluginCacheSize("demo") != before {
+		t.Error("closed source wrote a new trace after reset")
+	}
+	pref := e.prefs.Plugins()
+	if e.m.CacheLimit("demo") != plugin.DefaultPluginCacheLimit || len(pref.AllowPrograms)+len(pref.AllowPlayback)+len(pref.AutoUpdatePlugins) > 0 {
+		t.Error("reset retained preferences")
+	}
+}
+
+func TestCacheClearReportsFailure(t *testing.T) {
+	e := newEnv(t, nil)
+	dir := filepath.Join(e.m.o.DataRoot, "demo")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "cache"), []byte("unexpected file"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.m.ClearPluginCache("demo", ""); err == nil {
+		t.Error("failed plugin clear reported success")
+	}
+	if err := e.m.ClearCaches(); err == nil {
+		t.Error("failed global clear reported success")
+	}
+}
+
+func TestMaintenanceIncludesInactivePlugins(t *testing.T) {
+	e := newEnv(t, nil)
+	dir := filepath.Join(e.m.o.DataRoot, "inactive")
+	if err := plugin.AppendPluginLog(dir, "probe", "expired", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().AddDate(0, 0, -10)
+	if err := os.Chtimes(filepath.Join(plugin.PluginLogsDir(dir), "probe.log"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	e.m.Load()
+	if e.m.PluginCacheSize("inactive") != 0 {
+		t.Error("inactive log survived startup")
 	}
 }

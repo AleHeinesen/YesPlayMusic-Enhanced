@@ -91,13 +91,14 @@ type Palettes struct {
 	post  func(func())
 	store ColorStore
 
-	shown map[string]*ui.Signal[Palette]
-	known map[string]color.RGBA // what was taken, or read from the store
-	used  map[string]int        // when each was last used, by a count
-	clock int
-	asked map[string]bool // being taken
-	save  *time.Timer
-	saves sync.Mutex // one write at a time
+	shown      map[string]*ui.Signal[Palette]
+	known      map[string]color.RGBA // what was taken, or read from the store
+	used       map[string]int        // when each was last used, by a count
+	clock      int
+	asked      map[string]bool // being taken
+	save       *time.Timer
+	generation uint64
+	saves      sync.Mutex // one write at a time
 
 	mu      sync.Mutex
 	waiting []string // the first asked for first
@@ -167,6 +168,7 @@ func (p *Palettes) work() {
 			p.mu.Unlock()
 			return
 		}
+		generation := p.generation
 		path := p.waiting[0]
 		p.waiting = p.waiting[1:]
 		p.mu.Unlock()
@@ -180,6 +182,10 @@ func (p *Palettes) work() {
 		}
 
 		p.mu.Lock()
+		if generation != p.generation {
+			p.mu.Unlock()
+			continue
+		}
 		p.arrived[path] = c
 		if !p.flush {
 			p.flush = true
@@ -231,7 +237,28 @@ func (p *Palettes) trim() {
 	}
 }
 
+// Reset runs on the UI thread. Discard samples and saves started before clearing.
+func (p *Palettes) Reset() {
+	if p.save != nil {
+		p.save.Stop()
+		p.save = nil
+	}
+	p.saves.Lock()
+	p.mu.Lock()
+	p.generation++
+	p.waiting = nil
+	clear(p.arrived)
+	p.mu.Unlock()
+	p.saves.Unlock()
+	clear(p.shown)
+	clear(p.known)
+	clear(p.used)
+	clear(p.asked)
+	p.clock = 0
+}
+
 func (p *Palettes) scheduleSave() {
+	generation := p.generation
 	if p.save != nil {
 		p.save.Stop()
 	}
@@ -243,6 +270,9 @@ func (p *Palettes) scheduleSave() {
 	p.save = time.AfterFunc(colorSaveWait, func() {
 		p.saves.Lock()
 		defer p.saves.Unlock()
+		if p.generation != generation {
+			return
+		}
 		if err := p.store.Save(colors); err != nil {
 			log.Printf("artwork: keep cover colors: %v", err)
 		}

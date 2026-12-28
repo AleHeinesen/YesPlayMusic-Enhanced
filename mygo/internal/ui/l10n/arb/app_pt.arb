@@ -757,6 +757,6 @@
   "pluginClearUserData": "Limpar dados do usuário",
   "pluginClearUserDataDetail": "Usando {size} · Inclui login, configurações do plugin e dados importados",
   "pluginClearUserDataTitle": "Limpar dados de usuário de {name}",
-  "pluginClearUserDataMessage": "Isso desconectará a conta do plugin e apagará todas as configurações, dados importados e cache.",
+  "pluginClearUserDataMessage": "Sua sessão no plugin será encerrada e as configurações e permissões serão redefinidas. Os scripts importados, as associações de faixas entre plataformas, os outros dados locais, o cache e os registros serão excluídos. O plugin continuará instalado e manterá seu estado de ativação.",
   "pluginUserDataCleared": "Dados do usuário de {name} redefinidos"
 }

@@ -2560,7 +2560,7 @@
       }
     }
   },
-  "pluginClearUserDataMessage": "这将退出该插件的账号登录，并删除所有插件设置、已导入数据与缓存，恢复到刚安装时的状态。",
+  "pluginClearUserDataMessage": "将退出该插件账号，重置设置和授权，删除导入的脚本、跨平台歌曲映射、其他本地数据、缓存和日志。插件仍会保留，启用状态不变。",
   "@pluginClearUserDataMessage": {
     "description": "Confirmation dialog warning before clearing plugin user data"
   },

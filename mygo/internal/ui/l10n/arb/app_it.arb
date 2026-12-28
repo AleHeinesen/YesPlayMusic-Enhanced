@@ -757,6 +757,6 @@
   "pluginClearUserData": "Cancella dati utente",
   "pluginClearUserDataDetail": "In uso {size} · Include accesso account, impostazioni plugin e dati importati",
   "pluginClearUserDataTitle": "Cancella dati utente di {name}",
-  "pluginClearUserDataMessage": "Disconnette il plugin ed elimina tutte le impostazioni, i dati importati e la cache.",
+  "pluginClearUserDataMessage": "Uscirai dall’account del plugin. Le impostazioni e le autorizzazioni verranno reimpostate. Gli script importati, le associazioni dei brani tra piattaforme, gli altri dati locali, la cache e i registri verranno eliminati. Il plugin resterà installato con lo stesso stato di attivazione.",
   "pluginUserDataCleared": "Dati utente di {name} ripristinati"
 }

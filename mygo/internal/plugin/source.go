@@ -458,6 +458,13 @@ func (s *Source) traceCall(op string, started time.Time, err error) {
 	}
 	t.Err = err
 	f(t)
+	// Serialize the final write with Close so a late result cannot recreate
+	// plugin data after reset or removal.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.closed && op != OpClearCache && s.rt != nil {
+		s.rt.recordDiagnostic(t.diagnostic())
+	}
 }
 
 func (s *Source) call(op string, params map[string]any) (any, error) {

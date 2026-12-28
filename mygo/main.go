@@ -451,6 +451,7 @@ func run() error {
 	mcpHTTP.HTTPServer.Changed = func() { post(mcpService.Changed) }
 	mcpService.OnTools = mcpCore.ToolsChanged
 	mcpService.Bridge = bridgeCommand()
+	palettes := artwork.NewPalettes(thumbs.Sample, post, colors)
 	shellApp := shell.App{
 		MCP:        mcpService,
 		Updater:    updater,
@@ -469,7 +470,7 @@ func run() error {
 		Playback:   playing,
 		Artwork:    covers,
 		Tone:       artwork.NewTone(thumbs.Sample, post),
-		Palettes:   artwork.NewPalettes(thumbs.Sample, post, colors),
+		Palettes:   palettes,
 		// Playlists come from an online source, as in the Flutter version.
 		Playlists: lists,
 		Plugins:   extensions,
@@ -482,7 +483,7 @@ func run() error {
 		Caches: caches(post, space, colors, content.Data, appLog, extensions, func() {
 			lists.ClearCache()
 			content.Forgot()
-		}, prefs, dirs.Cache),
+		}, palettes.Reset, prefs, dirs.Cache),
 		DataRoot: func() pages.DataRoot {
 			activeRoot := dirs.Data
 			activeCustom := dirs.Custom
@@ -653,6 +654,21 @@ func run() error {
 		}
 		songs.Open(folders, extensions.Chosen() != models.SourceLocal)
 		go content.Data.Trim()
+		// Retry after the fresh-file grace period and count out-of-process writes.
+		go func() {
+			ticker := time.NewTicker(time.Minute)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-stopUpdates:
+					return
+				case now := <-ticker.C:
+					appLog.Maintain()
+					extensions.MaintainCaches(now)
+					space.Trim()
+				}
+			}
+		}()
 		stopAdopting = adoptSongs(dirs, audio)
 		go func() {
 			extensions.Load()

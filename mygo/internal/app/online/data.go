@@ -47,8 +47,10 @@ var (
 // past its age is fetched before anything shows. Its methods may be called
 // from any goroutine.
 type Data struct {
-	Dir string // "" keeps nothing on disk
-	Now func() time.Time
+	Grew   func()
+	trimMu sync.Mutex
+	Dir    string // "" keeps nothing on disk
+	Now    func() time.Time
 	// MaxBytes caps the files kept, the least recently used going first;
 	// 0 is DefaultMaxBytes.
 	MaxBytes int64
@@ -244,7 +246,9 @@ func (d *Data) store(key string, p Policy, raw json.RawMessage, gen uint64) {
 	}
 	b, _ := json.Marshal(s)
 	if os.WriteFile(f+".tmp", b, 0o644) == nil {
-		_ = os.Rename(f+".tmp", f)
+		if os.Rename(f+".tmp", f) == nil && d.Grew != nil {
+			d.Grew()
+		}
 	}
 	if d.trimming == nil {
 		d.trimming = time.AfterFunc(2*time.Second, func() {
@@ -259,10 +263,23 @@ func (d *Data) store(key string, p Policy, raw json.RawMessage, gen uint64) {
 // Trim deletes the files read or kept longest ago until they are under 90%
 // of the cap, once they are over it, and those past the longest age any
 // kind of data is shown.
-func (d *Data) Trim() {
-	if d.dir() == "" {
-		return
+func (d *Data) Trim() { d.trim(0) }
+
+// Evict makes request data available to the shared budget even below its own cap.
+func (d *Data) Evict(need int64) int64 {
+	if need <= 0 {
+		return 0
 	}
+	return d.trim(need)
+}
+
+func (d *Data) trim(need int64) int64 {
+	d.trimMu.Lock()
+	defer d.trimMu.Unlock()
+	if d.dir() == "" {
+		return 0
+	}
+	var freed int64
 	limit := d.MaxBytes
 	if limit <= 0 {
 		limit = DefaultMaxBytes
@@ -283,26 +300,35 @@ func (d *Data) Trim() {
 		if err != nil {
 			return nil
 		}
+		if strings.HasSuffix(path, ".tmp") && time.Since(info.ModTime()) < time.Hour {
+			return nil
+		}
 		if info.ModTime().Before(oldest) {
-			_ = os.Remove(path)
+			if os.Remove(path) == nil {
+				freed += info.Size()
+			}
 			return nil
 		}
 		files = append(files, file{path, info.ModTime(), info.Size()})
 		total += info.Size()
 		return nil
 	})
-	if total <= limit {
-		return
+	if total > limit {
+		need = max(need, freed+total-limit*9/10)
+	}
+	if freed >= need {
+		return freed
 	}
 	slices.SortFunc(files, func(a, b file) int { return a.at.Compare(b.at) })
 	for _, f := range files {
-		if total <= limit*9/10 {
+		if freed >= need {
 			break
 		}
 		if os.Remove(f.path) == nil {
-			total -= f.size
+			freed += f.size
 		}
 	}
+	return freed
 }
 
 // maxAge is the longest any kind of data is shown.
@@ -444,7 +470,9 @@ func (d *Data) forgettingWhere(match func(key string) bool) (done func()) {
 }
 
 // Clear forgets everything.
-func (d *Data) Clear() {
+func (d *Data) Clear() error {
+	d.trimMu.Lock()
+	defer d.trimMu.Unlock()
 	d.mu.Lock()
 	d.gen++
 	d.mem, d.used, d.memBytes, d.failed = nil, nil, 0, nil
@@ -452,8 +480,9 @@ func (d *Data) Clear() {
 	d.mu.Unlock()
 	defer done()
 	if d.dir() != "" {
-		_ = os.RemoveAll(d.dir())
+		return os.RemoveAll(d.dir())
 	}
+	return nil
 }
 
 // Result is data a view shows as it comes: kept data at once, then what the

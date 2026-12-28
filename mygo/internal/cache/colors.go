@@ -16,6 +16,7 @@ const colorsVersion = 2 // 2: sampled as Flutter samples a cover
 type Colors struct {
 	mu   sync.RWMutex
 	file string
+	Grew func()
 }
 
 // NewColors returns the colors kept in cacheDir.
@@ -57,12 +58,18 @@ func (c *Colors) Save(colors map[string]uint32) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(c.path()), 0o755); err != nil {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := os.MkdirAll(filepath.Dir(c.file), 0o755); err != nil {
 		return err
 	}
-	tmp := c.path() + ".tmp"
+	tmp := c.file + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, c.path())
+	err = os.Rename(tmp, c.file)
+	if err == nil && c.Grew != nil {
+		c.Grew()
+	}
+	return err
 }

@@ -757,6 +757,6 @@
   "pluginClearUserData": "Clear user data",
   "pluginClearUserDataDetail": "Using {size} · Includes account sign-in, plugin settings, and imported local data",
   "pluginClearUserDataTitle": "Clear user data for {name}",
-  "pluginClearUserDataMessage": "This signs out of the plugin and deletes all settings, imported data, and caches, resetting it to a fresh install.",
+  "pluginClearUserDataMessage": "This signs you out of the plugin, resets its settings and permissions, and deletes imported scripts, cross-platform track mappings, other local data, caches and logs. The plugin stays installed with its enabled or disabled state unchanged.",
   "pluginUserDataCleared": "Reset user data for {name}"
 }

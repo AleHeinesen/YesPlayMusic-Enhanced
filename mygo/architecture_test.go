@@ -24,6 +24,7 @@ const (
 
 var layers = map[string]int{
 	"model":     model,
+	"logstore":  model,
 	"player":    backend,
 	"library":   backend,
 	"analytics": backend,
@@ -66,7 +67,7 @@ func TestImportsGoDown(t *testing.T) {
 // player.
 func TestInterfaceStaysOffTheSystem(t *testing.T) {
 	backends := []string{"os", "os/exec", "net", "net/http"}
-	for _, name := range []string{"player", "library", "cache", "platform"} {
+	for _, name := range []string{"player", "library", "cache", "platform", "logstore"} {
 		backends = append(backends, module+"/internal/"+name)
 	}
 	for _, p := range packages(t) {

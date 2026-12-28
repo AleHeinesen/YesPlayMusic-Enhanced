@@ -47,10 +47,12 @@ func (t *Thumbs) Clear() error {
 }
 
 // Size is the bytes of the file of colors.
-func (c *Colors) Size() int64 { return Size(c.file) }
+func (c *Colors) Size() int64 { return Size(c.path()) }
 
 // Clear deletes the colors kept.
 func (c *Colors) Clear() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if err := os.Remove(c.file); err != nil && !os.IsNotExist(err) {
 		return err
 	}

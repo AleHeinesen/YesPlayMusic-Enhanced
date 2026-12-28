@@ -757,6 +757,6 @@
   "pluginClearUserData": "Effacer les données",
   "pluginClearUserDataDetail": "Utilisé {size} · Inclut la connexion, les réglages du plugin et les données importées",
   "pluginClearUserDataTitle": "Effacer les données de {name}",
-  "pluginClearUserDataMessage": "Déconnecte le plugin et supprime tous les réglages, données importées et caches.",
+  "pluginClearUserDataMessage": "Vous serez déconnecté du module. Ses réglages et autorisations seront réinitialisés. Les scripts importés, les correspondances de titres entre plateformes, les autres données locales, le cache et les journaux seront supprimés. Le module restera installé et gardera son état d’activation.",
   "pluginUserDataCleared": "Données utilisateur de {name} réinitialisées"
 }

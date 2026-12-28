@@ -757,6 +757,6 @@
   "pluginClearUserData": "사용자 데이터 삭제",
   "pluginClearUserDataDetail": "{size} 사용 중 · 계정 로그인, 플러그인 설정 및 가져온 로컬 데이터 포함",
   "pluginClearUserDataTitle": "{name} 사용자 데이터 삭제",
-  "pluginClearUserDataMessage": "플러그인 계정에서 로그아웃되고 모든 설정, 가져온 데이터 및 캐시가 삭제되어 초기 상태로 돌아갑니다.",
+  "pluginClearUserDataMessage": "플러그인에서 로그아웃하고 설정 및 권한을 초기화합니다. 가져온 스크립트, 플랫폼 간 곡 연결 정보, 기타 로컬 데이터, 캐시 및 로그를 삭제합니다. 플러그인은 설치된 상태로 유지되며 활성화 여부도 바뀌지 않습니다.",
   "pluginUserDataCleared": "{name} 사용자 데이터를 초기화했습니다"
 }

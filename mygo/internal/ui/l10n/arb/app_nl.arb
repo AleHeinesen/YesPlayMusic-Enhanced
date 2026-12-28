@@ -757,6 +757,6 @@
   "pluginClearUserData": "Gebruikersgegevens wissen",
   "pluginClearUserDataDetail": "In gebruik {size} · Bevat accountgegevens, instellingen en geïmporteerde lokale data",
   "pluginClearUserDataTitle": "Gebruikersgegevens van {name} wissen",
-  "pluginClearUserDataMessage": "Meldt de plug-in af en verwijdert alle instellingen, geïmporteerde gegevens en cache.",
+  "pluginClearUserDataMessage": "Je wordt afgemeld bij de plug-in. Instellingen en rechten worden hersteld. Geïmporteerde scripts, koppelingen tussen nummers op verschillende platforms, andere lokale gegevens, cache en logboeken worden verwijderd. De plug-in blijft geïnstalleerd en blijft in- of uitgeschakeld.",
   "pluginUserDataCleared": "Gebruikersgegevens van {name} gereset"
 }

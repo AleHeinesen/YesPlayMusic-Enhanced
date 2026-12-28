@@ -757,6 +757,6 @@
   "pluginClearUserData": "Wyczyść dane użytkownika",
   "pluginClearUserDataDetail": "Zajmuje {size} · Zawiera dane logowania, ustawienia i zaimportowane pliki",
   "pluginClearUserDataTitle": "Wyczyścić dane użytkownika wtyczki {name}?",
-  "pluginClearUserDataMessage": "Wyloguje wtyczkę i usunie wszystkie ustawienia, zaimportowane dane oraz pamięć podręczną.",
+  "pluginClearUserDataMessage": "Nastąpi wylogowanie z wtyczki i zresetowanie jej ustawień oraz uprawnień. Zaimportowane skrypty, powiązania utworów między platformami, pozostałe dane lokalne, pamięć podręczna i dzienniki zostaną usunięte. Wtyczka pozostanie zainstalowana, a jej stan włączenia się nie zmieni.",
   "pluginUserDataCleared": "Zresetowano dane użytkownika wtyczki {name}"
 }

@@ -209,10 +209,12 @@ Available globals:
 | `host.cacheDir` | Absolute plugin unified cache directory path (`<dataDir>/cache`). |
 | `host.pid` | The app's process ID. |
 | `host.storage.get(key)` / `.set(key, value)` / `.remove(key)` | Synchronous key-value store for JSON values, saved in `storage.json` (8 MB total). Useful for login state and user configuration. |
+| `host.storage.replace(from, key, value)` | Writes a non-null JSON value at `key` and removes `from` in one save. The 8 MiB quota applies to the final state. On failure both keys keep their previous values. Check for this method before using it on older hosts. |
 | `host.cache.invalidate(paths?)` | Invalidates this plugin's cached data (never another source's): no argument for everything, a string or an array of strings for specific logical paths. See [Caching](#caching). |
 | `host.cache.write(name, data)` / `.read(name)` / `.readText(name)` / `.remove(name)` / `.clear()` | Reads, writes, removes, or clears temporary cache files inside `<dataDir>/cache/<name>`. Files here are separated from user config/credentials, subject to the plugin's cache limit and the app's unified cache limit, and cleared when the user clears plugin cache. |
 | `host.cache.appendLog(name, text)` | Appends text to `<dataDir>/cache/logs/<name>.log` with automatic daily archiving (`<name>-YYYY-MM-DD.log`), 3-day retention, and no per-session write cap. |
-| `host.files.write(name, data)` | Writes `data` (a UTF-8 string, `Uint8Array` or `ArrayBuffer`) to `files/<name>` under the plugin data directory, returning a `file://` URL for use as an `imageUrl` or `AudioStream.url`. Use a relative `name`; subdirectories are allowed (e.g. `covers/1.jpg`), but not `..`, `:`, empty segments or a leading `/`. Maximum 32 MB per file. Useful for cover art and data too large for `storage`. |
+| `host.cache.persistentDiagnostics` | When true, the host writes console messages, call traces and lifecycle events to `<dataDir>/cache/logs/diagnostics.log`. Do not mirror them again. |
+| `host.files.write(name, data)` | Writes `data` (a UTF-8 string, `Uint8Array` or `ArrayBuffer`) to `files/<name>` under the plugin data directory, returning a `file://` URL for use as an `imageUrl` or `AudioStream.url`. Use a relative `name`; subdirectories are allowed (e.g. `covers/1.jpg`), but not `..`, `:`, empty segments or a leading `/`. Maximum 32 MB per file. Use it for persistent imports and other user data too large for `storage`. |
 | `host.files.read(name)` / `.readText(name)` | Reads `files/<name>` as a `Uint8Array` or string, or returns `null` if missing. |
 | `host.files.url(name)` | Returns the file's `file://` URL if it exists, otherwise `null`. |
 | `host.files.remove(name)` | Deletes the file. Doesn't error if it is missing. |
@@ -790,6 +792,12 @@ throw e;
 ## Caching
 
 The app caches plugin data and can show it on the next visit while refetching in the background. Home data stays fresh for 5 minutes, albums for 1 day, artists for 1 hour, playlists for 10 minutes, lyrics for much longer, and searches for 5 minutes (memory only). Liked songs, the user's own playlists, the library and profiles are refetched each time they open. Accounts have separate caches. Plugins don't need their own page-level caches.
+
+### Disk cache and diagnostics
+
+Put disposable files in `host.cache`. Use `host.storage` or `host.files` for credentials, settings and user imports. A plugin that exports `clearCache` should cancel pending writes and discard in-memory results before returning. Throw on cleanup errors so the host can show the failure.
+
+Plugin logs and temporary files share a 200 MiB default limit per plugin and count toward the application's 5 GiB default limit. Both are configurable. Logs cover today and the previous three local calendar days, unless cleared manually or trimmed for space. The host reclaims rebuildable files first, then the oldest archives, then the beginning of current logs. The diagnostics panel shows a limited in-memory preview. Keep secrets out of logs even when the host masks common credentials.
 
 ### host.cache.invalidate (since 3.1.0)
 
