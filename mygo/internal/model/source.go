@@ -34,13 +34,14 @@ type QualityOption struct {
 	Group       string
 	Default     bool
 
-	BitRate     int
-	Size        int64
-	SampleRate  int
-	BitDepth    int
-	Format      string
-	Unavailable bool
-	Reason      string
+	BitRate      int
+	Size         int64
+	SizeVerified bool
+	SampleRate   int
+	BitDepth     int
+	Format       string
+	Unavailable  bool
+	Reason       string
 }
 
 // ValidQualityID reports whether id can be used as a quality identifier and

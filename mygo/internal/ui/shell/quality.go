@@ -369,9 +369,10 @@ func (q *QualityController) State() widget.QualityMenuState {
 		}
 	}
 	var opts []model.QualityOption
+	var displayID string
 	for _, sec := range sections {
 		if sec.Source == displaySource {
-			opts = sec.Options
+			opts, displayID = sec.Options, sec.TrackID
 			break
 		}
 	}
@@ -391,15 +392,36 @@ func (q *QualityController) State() widget.QualityMenuState {
 
 	var spec, playingSpec string
 	if info.TrackKey == t.Key() {
+		// A higher-resolution file can arrive under a lower requested
+		// tier. The cache is keyed by the request, not the delivered tier.
+		if q.app.Content != nil && displayID != "" {
+			facts := q.app.Content.MeasuredAudio(displaySource, displayID, requested)
+			if facts.Size > 0 {
+				info.Size, info.SizeVerified = facts.Size, true
+			}
+			if facts.SampleRate > 0 {
+				info.SampleRate = facts.SampleRate
+			}
+			if facts.BitDepth > 0 {
+				info.BitDepth = facts.BitDepth
+			}
+			if facts.BitRate > 0 {
+				info.BitRate = facts.BitRate
+			}
+		}
+		if info.Size <= 0 {
+			info.Size, info.SizeVerified = option.Size, option.SizeVerified
+		}
 		spec = formatStreamSpec(strings.ToUpper(info.Type), info)
 		// Show measured specs only on the playing row. The catalog may
 		// describe a different file, especially for a fallback provider.
 		if resolution := l10n.AudioResolution(info.BitDepth, info.SampleRate); resolution != "" {
 			playingSpec = formatStreamSpec(resolution, info)
-		} else if delivered != "" && delivered != option.ID {
+		} else if info.SizeVerified || delivered != "" && delivered != option.ID {
 			playingSpec = spec
 		}
 	}
+	q.applyMeasurements(sections, displaySource, requested, option.ID)
 	if displaySourceName != "" {
 		if spec != "" {
 			spec = displaySourceName + " · " + spec
@@ -436,6 +458,44 @@ func (q *QualityController) State() widget.QualityMenuState {
 		LoadingOthers:     q.loadingAlts.Get(),
 		Switching:         info.TrackKey == t.Key() && info.Switching,
 		Sections:          sections,
+	}
+}
+
+// applyMeasurements copies only the rows for which a file was observed.
+// When a request delivers a different selectable tier, the playing row
+// already shows the result. Keep the original request's description intact.
+func (q *QualityController) applyMeasurements(sections []widget.QualitySection, displaySource, requested, playing string) {
+	if q.app.Content == nil {
+		return
+	}
+	for i := range sections {
+		sec := &sections[i]
+		var updated []model.QualityOption
+		for j, opt := range sec.Options {
+			if opt.Unavailable || sec.Source == displaySource && opt.ID == requested && playing != requested {
+				continue
+			}
+			facts := q.app.Content.MeasuredAudio(sec.Source, sec.TrackID, opt.ID)
+			if facts.Size > 0 {
+				opt.Size, opt.SizeVerified = facts.Size, true
+			}
+			if facts.SampleRate > 0 || facts.BitDepth > 0 {
+				opt.Description = ""
+				opt.SampleRate, opt.BitDepth = facts.SampleRate, facts.BitDepth
+			}
+			if facts.BitRate > 0 {
+				opt.BitRate = facts.BitRate
+			}
+			if opt != sec.Options[j] {
+				if updated == nil {
+					updated = slices.Clone(sec.Options)
+				}
+				updated[j] = opt
+			}
+		}
+		if updated != nil {
+			sec.Options = updated
+		}
 	}
 }
 
@@ -654,7 +714,7 @@ func formatStreamSpec(description string, info playback.StreamInfo) string {
 		parts = append(parts, br)
 	}
 	if info.Size > 0 {
-		parts = append(parts, l10n.Bytes(info.Size))
+		parts = append(parts, l10n.AudioSize(info.Size, info.SizeVerified))
 	}
 	return strings.Join(parts, " · ")
 }

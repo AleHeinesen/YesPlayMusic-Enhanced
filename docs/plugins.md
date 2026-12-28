@@ -481,7 +481,8 @@ For `reorderPlaylists`, `ids` is the ordered array of movable playlist IDs withi
 
 | Function | Parameters | Returns | Description |
 | --- | --- | --- | --- |
-| `stream` | `{ id, quality }` | `AudioStream` | Playback URL. `quality` is the chosen quality ID from `qualities` (or one of `standard`, `high`, `lossless` when the plugin declares none); return the closest match you have and set `AudioStream.quality` to the actual delivered ID. Times out after 60 seconds. |
+| `stream` | `{ id, quality, silent? }` | `AudioStream` | Playback URL. `quality` is the chosen quality ID from `qualities` (or one of `standard`, `high`, `lossless` when the plugin declares none); return the closest match you have and set `AudioStream.quality` to the actual delivered ID. Times out after 60 seconds. For `silent: true`, resolve the candidate without showing playback or failure notices. |
+| `streamSelected` | `{ id, quality }` | | Optional. The app reused this silent candidate for playback or prefetch. The plugin may now deliver or queue its source notice. This event does not indicate that playback started. |
 | `qualities` | `{ id }` | `QualityOption[]` or `{ qualities: QualityOption[] }` | Optional per-track available audio qualities (sizes, bitrates, availability and VIP/unavailable reasons). Omitted labels/groups inherit from manifest `qualities`. |
 | `lyrics` | `{ id }` | `Lyrics` | |
 | `similar` | `{ id }` | `Track[]` | Similar Songs on the Now Playing page. |
@@ -631,7 +632,10 @@ type TrackPage = { tracks: Track[]; more?: boolean };
 type AudioStream = {
   url: string;                // http(s)://, or a file:// in the plugin directory or its data directory
   type?: string;              // mp3, flac, m4a, etc.
-  quality?: string; bitRate?: number; size?: number;
+  quality?: string; bitRate?: number; size?: number;  // Complete file size in bytes
+  // Set only for the delivered file's byte count, an HTTP 206 Content-Range
+  // total, or a full HTTP 200 Content-Length. Omit for catalog estimates.
+  sizeVerified?: boolean;
   sampleRate?: number; bitDepth?: number;  // Sample rate (Hz) and bit depth of the delivered audio, when known
   // Optional HTTP(S) link deadline: a positive safe integer Unix timestamp
   // in milliseconds (e.g. Date.now() + lifetimeMs). Invalid values are ignored.

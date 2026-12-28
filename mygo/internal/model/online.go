@@ -203,6 +203,7 @@ type AudioStream struct {
 	URL, Type, Quality   string
 	BitRate, Size        int
 	SampleRate, BitDepth int
+	SizeVerified         bool // Size comes from the delivered file or its HTTP response.
 	Peak, Gain           float64
 	AlbumPeak            float64
 	AlbumGain            float64

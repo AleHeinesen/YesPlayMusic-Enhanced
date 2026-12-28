@@ -155,7 +155,7 @@ func (p *Prefetch) pass(gen int, audio []target, lyrics []*model.Track, covers [
 // playing downloads, and reads the targets again after each step, so a queue
 // that changed never gets stale work done.
 func (p *Prefetch) pump() {
-	failed := map[string]bool{}
+	handled := map[string]bool{}
 	for {
 		if k := p.Streams.playingKey(); k != "" {
 			p.Streams.Audio.Wait(k)
@@ -168,7 +168,7 @@ func (p *Prefetch) pump() {
 		var next *target
 		for i := range todo {
 			a := todo[i]
-			if failed[a.key] || a.key == current || p.Streams.Audio.Has(a.key) {
+			if handled[a.key] || a.key == current || p.Streams.Audio.Has(a.key) {
 				continue
 			}
 			next = &a
@@ -193,21 +193,21 @@ func (p *Prefetch) pump() {
 		p.running = next.key
 		p.mu.Unlock()
 
+		// Auto-best may resolve to a different cache key. Count the original
+		// queue entry as visited even if only the resolved key is cached.
+		handled[next.key] = true
 		st, err := p.Streams.fresh(next.track)
 		if err == nil {
 			actualKey := p.Streams.Key(next.track)
 			p.mu.Lock()
 			p.running = actualKey
 			p.mu.Unlock()
-			p.Streams.preload(actualKey, st)
-			if cache.Cacheable(st) {
-				err = p.Streams.Audio.Cache(actualKey, st)
-			} else {
-				failed[next.key] = true // found, and nothing to download
+			if !p.Streams.Audio.Has(actualKey) {
+				p.Streams.preload(actualKey, st)
+				if cache.Cacheable(st) {
+					_ = p.Streams.Audio.Cache(actualKey, st)
+				}
 			}
-		}
-		if err != nil {
-			failed[next.key] = true
 		}
 		p.mu.Lock()
 		p.running = ""

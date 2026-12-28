@@ -179,7 +179,7 @@ func qualityMenuPanel(panel ui.Element, menu *ui.MenuParts, state func() Quality
 							if o.Unavailable {
 								b.WriteByte('!')
 							}
-							fmt.Fprintf(&b, ":%d:%d:%d:%d", o.BitRate, o.Size, o.SampleRate, o.BitDepth)
+							fmt.Fprintf(&b, ":%d:%d:%t:%d:%d", o.BitRate, o.Size, o.SizeVerified, o.SampleRate, o.BitDepth)
 						}
 					}
 					return b.String()
@@ -388,7 +388,7 @@ func qualityOptionSubtitle(opt model.QualityOption) string {
 		parts = append(parts, br)
 	}
 	if opt.Size > 0 {
-		parts = append(parts, l10n.Bytes(opt.Size))
+		parts = append(parts, l10n.AudioSize(opt.Size, opt.SizeVerified))
 	}
 	return strings.Join(parts, " · ")
 }

@@ -4,8 +4,8 @@ From version 3.2, YesPlayMusic is written in Go with
 [MyGo](https://github.com/egoist/mygo), a native UI toolkit that needs no cgo.
 This folder is the whole app: the window and its pages, the player (libmpv,
 loaded at run time), the local library, the JavaScript plugin host, the MCP
-server and the system integration of macOS, Windows and Linux. Plugins and
-their API are unchanged; see [docs/plugins.md](../docs/plugins.md).
+server and the system integration of macOS, Windows and Linux. See the
+[plugin API](../docs/plugins.md) for online sources.
 
 ## Requirements
 
@@ -40,6 +40,25 @@ for os in darwin linux windows; do for arch in amd64 arm64; do
   CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -o /dev/null . || echo "$os/$arch failed"
 done; done
 ```
+
+## Audio quality
+
+The quality menu marks catalog file sizes with `≈`. A measured size uses
+the completed file length, the total in a valid HTTP 206 Content-Range, or
+the Content-Length of a complete HTTP 200 response. A download with no
+known total updates the menu when it finishes. The player reads sample rate
+and bit depth from FLAC STREAMINFO, including for older cache entries.
+For MP3, a readable frame header supplies the sample rate. A lossy bit
+rate alone cannot establish PCM bit depth.
+
+Automatic selection first compares match confidence and available original
+quality tiers. Only ties at the top trigger a size comparison. The player
+uses cached files and existing stream probes first. When needed, it requests
+up to 2 KiB from each competing URL. It waits at most 1.5 seconds within
+the 2.5-second discovery budget. Of the verified sizes, the largest byte
+count wins. If none is known, the player uses catalog sizes, then bit rate
+when both sizes are unknown, then the active source. A manual choice skips
+this comparison.
 
 ## Network diagnostics
 

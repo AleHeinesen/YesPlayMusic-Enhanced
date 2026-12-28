@@ -64,6 +64,7 @@ const (
 	OpLyrics              Op = "lyrics"
 	OpQualities           Op = "qualities"
 	OpStream              Op = "stream"
+	OpStreamSelected      Op = "streamSelected"
 	OpSimilar             Op = "similar"
 	OpStation             Op = "station"
 	OpDislike             Op = "dislike"
@@ -90,7 +91,7 @@ var KnownOps = []Op{OpSignIn, OpSignOut, OpAccount, OpTestConnection, OpProfile,
 	OpSearch, OpHotSearches, OpSuggest, OpLibrary, OpRecent, OpPlayed, OpLiked, OpIsLiked, OpLike,
 	OpAlbum, OpArtist, OpArtistSongs, OpSaveAlbum, OpFollowedArtists, OpFollowArtist, OpSavedAlbums, OpPlaylists, OpPlaylist,
 	OpSavePlaylist, OpCreatePlaylist, OpRenamePlaylist, OpUpdatePlaylist, OpUpdatePlaylistCover, OpDeletePlaylist, OpAddToPlaylist,
-	OpRemoveFromPlaylist, OpMovePlaylistTrack, OpReorderPlaylists, OpLyrics, OpLookupLyrics, OpQualities, OpStream, OpSimilar, OpStation, OpDislike,
+	OpRemoveFromPlaylist, OpMovePlaylistTrack, OpReorderPlaylists, OpLyrics, OpLookupLyrics, OpQualities, OpStream, OpStreamSelected, OpSimilar, OpStation, OpDislike,
 	OpTrackMenu, OpMenuAction, OpComments, OpCommentReplies, OpAlbumComments, OpAlbumCommentReplies, OpPostComment, OpLikeComment, OpTrackStats, OpChorus, OpNowPlaying, OpScrobble,
 	OpPlayEnded, OpPlayback, OpLyricsChanged, OpClearCache}
 
@@ -1205,7 +1206,26 @@ func (s *Source) Qualities(id string) ([]model.QualityOption, error) {
 // Stream is where to play a song from: a web address, or a file of the
 // plugin's own.
 func (s *Source) Stream(id, quality string) (*model.AudioStream, error) {
-	j, err := s.object(OpStream, map[string]any{"id": id, "quality": quality})
+	return s.stream(id, quality, false)
+}
+
+// PreviewStream resolves a candidate for comparison without announcing playback.
+func (s *Source) PreviewStream(id, quality string) (*model.AudioStream, error) {
+	return s.stream(id, quality, true)
+}
+
+// StreamSelected lets the winning plugin deliver its deferred source notice.
+func (s *Source) StreamSelected(id, quality string) error {
+	_, err := s.call(OpStreamSelected, map[string]any{"id": id, "quality": quality})
+	return err
+}
+
+func (s *Source) stream(id, quality string, silent bool) (*model.AudioStream, error) {
+	params := map[string]any{"id": id, "quality": quality}
+	if silent {
+		params["silent"] = true
+	}
+	j, err := s.object(OpStream, params)
 	if err != nil {
 		return nil, err
 	}
@@ -1213,6 +1233,7 @@ func (s *Source) Stream(id, quality string) (*model.AudioStream, error) {
 		SampleRate: intOf(j["sampleRate"]), BitDepth: intOf(j["bitDepth"]),
 		BitRate: intOf(j["bitRate"]), Size: intOf(j["size"]), Peak: floatOf(j["peak"]), Gain: floatOf(j["gain"]),
 		AlbumPeak: floatOf(j["albumPeak"]), AlbumGain: floatOf(j["albumGain"])}
+	st.SizeVerified = j["sizeVerified"] == true && st.Size > 0
 	if h, ok := j["headers"].(map[string]any); ok {
 		st.Headers = map[string]string{}
 		for k, v := range h {

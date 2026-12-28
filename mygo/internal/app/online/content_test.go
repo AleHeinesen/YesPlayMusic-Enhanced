@@ -127,9 +127,20 @@ export function qualities({ id }) {
 	if opts[2].ID != "custom" || opts[2].Label != "custom" || opts[2].ShortLabel != "custom" {
 		t.Errorf("opts[2] = %+v", opts[2])
 	}
+	// Reopening the menu after another tier has been cached uses that
+	// file's size, without modifying the cached plugin response.
+	g := newRig(t)
+	c.QualityStreams = g.streams
+	st, _ := g.r.stream("q", "t1", "lossless")
+	if err := g.streams.Audio.Cache("q@guest/lossless/t1", st); err != nil {
+		t.Fatal(err)
+	}
 	// Second call must hit memory cache (JS throws if called twice).
 	if opts2, err := run(); err != nil || len(opts2) != 3 {
 		t.Fatalf("cached call failed: %+v, %v", opts2, err)
+	}
+	if got := c.MeasuredAudio("q", "t1", "lossless"); got.Size != 1024 || opts[0].Size != 30000000 {
+		t.Fatalf("cached facts=%+v, original=%+v", got, opts[0])
 	}
 }
 

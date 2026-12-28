@@ -330,6 +330,11 @@ func (a *Audio) downloadLive(ctx context.Context, ls *liveStream, limit int64) e
 		_ = f.Close()
 		return fail(err)
 	}
+	// A large leading ID3 tag can put the first audio frame beyond the
+	// initial read. Retry once with the completed file in that case.
+	if resp.ContentLength <= 0 || written < 42 || ls.streamMeta.SampleRate == 0 {
+		ls.observe(f, written)
+	}
 	if cerr := f.Close(); cerr != nil {
 		return fail(cerr)
 	}
@@ -369,6 +374,9 @@ func downloadLiveSingle(ls *liveStream, f *os.File, body io.Reader, limit int64,
 			}
 			if _, werr := f.Write(buf[:n]); werr != nil {
 				return written, werr
+			}
+			if written < 42 && written+int64(n) >= 42 {
+				ls.observe(f, ls.total)
 			}
 			written += int64(n)
 			ls.mu.Lock()
@@ -454,7 +462,11 @@ func (a *Audio) downloadLiveMultiRange(
 
 	progress := make([]int64, numChunks)
 	frontier := 0
+	var header sync.Once
 	reportProgress := func(idx int, got int64) {
+		if idx == 0 && got >= 42 {
+			header.Do(func() { ls.observe(f, total) })
+		}
 		ls.mu.Lock()
 		idleTimer.Reset(idle)
 		if got > progress[idx] {

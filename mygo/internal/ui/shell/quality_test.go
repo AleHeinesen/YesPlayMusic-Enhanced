@@ -11,6 +11,7 @@ import (
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/navigation"
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/playback"
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/settings"
+	"github.com/qier222/YesPlayMusic/mygo/internal/cache"
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
 	"github.com/qier222/YesPlayMusic/mygo/internal/player"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/shell"
@@ -1395,5 +1396,15 @@ export function qualities() {
 	}
 	if info := w.playback.Stream().Peek(); info.Requested != "lossless" || info.Quality != "hires" {
 		t.Errorf("stream metadata changed: %+v", info)
+	}
+	if !w.HasText("≈50 MiB") {
+		t.Errorf("catalog size must be marked as estimated: %q", w.Texts())
+	}
+	w.content.ObserveAudio(w.content.Space(src)+"/"+q+"/"+id, cache.AudioFacts{
+		Size: 51905883, SampleRate: 48000, BitDepth: 24, BitRate: 1702000,
+	})
+	w.until(func() bool { return w.HasText("24-bit / 48 kHz · 1702 kbps · 49.5 MiB") })
+	if w.HasText("≈50 MiB") || w.HasText("已回落至") || !w.HasText("此歌曲暂无") {
+		t.Errorf("stale size or incorrect tier: %q", w.Texts())
 	}
 }
