@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+## [3.2.17] - 2026-12-28
+
+- 跨平台匹配会核对歌名词序、合作歌手、专辑和录音版本。音质菜单会标出近似匹配及原因。 / Cross-platform matching checks title order, featured artists, albums and recording versions. The quality menu explains approximate matches.
+- 自动换源时，首选歌曲不可播会继续查找，超时后停止补搜。修复最高音质标记落在不可用选项上的问题。 / Automatic source selection keeps looking when the first match is unavailable and stops searching at the deadline. The highest-quality marker now stays on an available option.
+- 音质菜单区分实测文件大小与平台估算值，同档可播音源优先比较实测大小。 / The quality menu distinguishes measured file sizes from catalog estimates. Playback compares measured sizes when playable tiers tie.
+- 已含该歌曲的歌单会保留在列表中并置灰，包括歌曲所在的原歌单。添加后会重新读取目标歌单，无法确认时会提示。 / Playlists that already contain a track stay visible but disabled, including the original playlist. After adding a track, the app reads the destination playlist again and warns if it cannot confirm the change.
+- 改进应用和插件的缓存与日志清理，保护账号设置及跨平台歌曲关联。 / Improved cleanup of app and plugin caches and logs while preserving account settings and cross-platform track references.
+
 ## [3.2.16] - 2026-12-28
 
 - 调整歌单顺序弹窗支持拖动边缘或四角改变大小：列表区随高度伸缩，窗口缩小时自动收回窗口内，再次打开沿用上次的大小，也可用方向键调整。 / The Reorder Playlists dialog can be resized by dragging its edges or corners: the list follows its height, the dialog stays within the window, reopens at the last size, and also resizes with the arrow keys.
@@ -177,7 +185,8 @@ YesPlayMusic 用 Flutter 重写的第一个版本。
 - 日志写进本地文件，设置 → 关于 里可以打开。
 - 匿名使用统计，可以在 设置 → 关于 里关闭。
 
-[Unreleased]: https://github.com/qier222/YesPlayMusic/compare/v3.2.0...HEAD
+[Unreleased]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.17...HEAD
+[3.2.17]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.16...v3.2.17
 [3.2.0]: https://github.com/qier222/YesPlayMusic/compare/v3.1.1...v3.2.0
 [3.1.1]: https://github.com/qier222/YesPlayMusic/compare/v3.1.0...v3.1.1
 [3.1.0]: https://github.com/qier222/YesPlayMusic/compare/v3.0.0...v3.1.0
