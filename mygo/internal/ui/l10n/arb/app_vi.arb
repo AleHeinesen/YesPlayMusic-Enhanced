@@ -745,6 +745,7 @@
   "playlistReorderSave": "Lưu thứ tự",
   "playlistReordered": "Đã đồng bộ thứ tự danh sách phát",
   "playlistReorderFail": "Không thể sắp xếp danh sách phát",
+  "playlistReorderResize": "Kéo cạnh để thay đổi kích thước cửa sổ",
   "storagePlugin": "Bộ nhớ đệm tiện ích {size}",
   "storageLogs": "Nhật ký ứng dụng {size}",
   "storageCategoryPlugin": "Bộ nhớ đệm & nhật ký tiện ích",

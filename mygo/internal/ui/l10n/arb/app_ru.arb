@@ -744,6 +744,7 @@
   "playlistReorderSave": "Сохранить порядок",
   "playlistReordered": "Порядок плейлистов синхронизирован",
   "playlistReorderFail": "Не удалось изменить порядок плейлистов",
+  "playlistReorderResize": "Потяните за края, чтобы изменить размер окна",
   "storagePlugin": "Кэш плагинов {size}",
   "storageLogs": "Журналы {size}",
   "storageCategoryPlugin": "Кэш и журналы плагинов",

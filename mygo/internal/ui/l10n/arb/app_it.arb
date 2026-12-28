@@ -745,6 +745,7 @@
   "playlistReorderSave": "Salva ordine",
   "playlistReordered": "Ordine playlist sincronizzato",
   "playlistReorderFail": "Impossibile riordinare le playlist",
+  "playlistReorderResize": "Trascina i bordi per ridimensionare la finestra",
   "storagePlugin": "Cache plugin {size}",
   "storageLogs": "Log app {size}",
   "storageCategoryPlugin": "Cache e log dei plugin",

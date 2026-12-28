@@ -744,6 +744,7 @@
   "playlistReorderSave": "Reihenfolge speichern",
   "playlistReordered": "Playlist-Reihenfolge synchronisiert",
   "playlistReorderFail": "Playlists konnten nicht neu angeordnet werden",
+  "playlistReorderResize": "Kanten ziehen, um das Fenster zu vergrößern",
   "storagePlugin": "Plugin-Cache {size}",
   "storageLogs": "App-Protokolle {size}",
   "storageCategoryPlugin": "Plugin-Cache & Protokolle",

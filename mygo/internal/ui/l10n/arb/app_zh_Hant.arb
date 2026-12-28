@@ -744,6 +744,7 @@
   "playlistReorderSave": "儲存順序",
   "playlistReordered": "歌單順序已同步",
   "playlistReorderFail": "調整歌單順序失敗",
+  "playlistReorderResize": "拖曳邊緣調整視窗大小",
   "storagePlugin": "外掛快取 {size}",
   "storageLogs": "應用程式紀錄 {size}",
   "storageCategoryPlugin": "外掛快取與紀錄",

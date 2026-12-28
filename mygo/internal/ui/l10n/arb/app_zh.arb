@@ -2462,6 +2462,10 @@
     "description": "Toast message shown after playlist order is saved to the cloud"
   },
   "playlistReorderFail": "调整歌单顺序失败",
+  "playlistReorderResize": "拖动边缘调整弹窗大小",
+  "@playlistReorderResize": {
+    "description": "Accessible name of the handle that resizes the reorder playlists dialog by dragging its edges or corners"
+  },
   "@playlistReorderFail": {
     "description": "Fallback error message when saving playlist order to the cloud fails"
   },
