@@ -762,6 +762,6 @@
   "pluginClearUserData": "Kullanıcı verilerini sil",
   "pluginClearUserDataDetail": "{size} kullanılıyor · Hesap oturumu, eklenti ayarları ve içe aktarılan verileri içerir",
   "pluginClearUserDataTitle": "{name} kullanıcı verilerini sil",
-  "pluginClearUserDataMessage": "Eklenti oturumunu kapatır ve tüm ayarları, içe aktarılan verileri ve önbelleği silerek sıfırlar.",
+  "pluginClearUserDataMessage": "Eklentideki oturumunuz kapatılır, ayarlar ve izinler sıfırlanır. İçe aktarılan betikler, platformlar arası şarkı eşleştirmeleri, diğer yerel veriler, önbellek ve günlükler silinir. Eklenti yüklü kalır ve etkinlik durumu değişmez.",
   "pluginUserDataCleared": "{name} kullanıcı verileri sıfırlandı"
 }

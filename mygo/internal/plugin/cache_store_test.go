@@ -1,12 +1,14 @@
 package plugin
 
 import (
-	"github.com/qier222/YesPlayMusic/mygo/internal/model"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/qier222/YesPlayMusic/mygo/internal/model"
 )
 
 func TestPluginCacheStoreReadWriteLogAndTrim(t *testing.T) {
@@ -130,5 +132,89 @@ func TestPluginDailyLogRotationRetentionAndTrim(t *testing.T) {
 	}
 	if _, err := os.Stat(active); err != nil {
 		t.Fatalf("expected active log preserved when evicting old cache is sufficient: %v", err)
+	}
+}
+
+func TestIdleLogsExpireAndLargeActiveLogKeepsItsTail(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	if err := AppendPluginLog(dir, "probe", "stale", now); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(PluginLogsDir(dir), "probe.log")
+	then := now.AddDate(0, 0, -10)
+	if err := os.Chtimes(p, then, then); err != nil {
+		t.Fatal(err)
+	}
+	PrunePluginLogs(dir, now)
+	if _, err := os.Stat(p); !os.IsNotExist(err) {
+		t.Error("idle log survived retention")
+	}
+	if err := AppendPluginLog(dir, "trace", strings.Repeat("x", 1024)+"newest", now); err != nil {
+		t.Fatal(err)
+	}
+	TrimPluginCache(PluginCacheDir(dir), 1000)
+	b, err := os.ReadFile(filepath.Join(PluginLogsDir(dir), "trace.log"))
+	if err != nil || len(b) > 1000 || !strings.HasSuffix(string(b), "newest") {
+		t.Errorf("active log tail missing or oversized: size=%d err=%v", len(b), err)
+	}
+}
+
+func TestFailedStorageWriteKeepsPreviousValues(t *testing.T) {
+	dir := t.TempDir()
+	r := &Runtime{opts: Options{DataDir: dir}, storage: map[string]json.RawMessage{"original": json.RawMessage(`"keep"`)}}
+	// A directory at the destination makes the final rename fail.
+	if err := os.Mkdir(r.storeFile(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.storeSet("new", json.RawMessage("1")); err == nil {
+		t.Fatal("expected failed write")
+	}
+	if err := r.storeSet("original", nil); err == nil {
+		t.Fatal("expected failed removal")
+	}
+	if len(r.storage) != 1 || string(r.storage["original"]) != `"keep"` {
+		t.Fatalf("storage mutated: %v", r.storage)
+	}
+}
+
+func TestStorageReplacementUsesFinalSizeAndRollsBackBothKeys(t *testing.T) {
+	// Exercise the quota outside the JS watchdog. Under the race detector,
+	// serializing several multi-megabyte strings in a single VM call can time out.
+	r := &Runtime{opts: Options{DataDir: t.TempDir()}}
+	value := json.RawMessage(`"` + strings.Repeat("x", 4200000) + `"`)
+	if err := r.storeSet("original", value); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.storeSet("current", json.RawMessage(`"keep"`)); err != nil {
+		t.Fatal(err)
+	}
+	tooLarge := json.RawMessage(`"` + strings.Repeat("x", 8<<20) + `"`)
+	if err := r.storeReplace("original", "current", tooLarge); err == nil {
+		t.Fatal("oversized replacement succeeded")
+	}
+	if len(r.storage["original"]) != len(value) || string(r.storage["current"]) != `"keep"` {
+		t.Fatal("failed replacement lost data")
+	}
+	if err := r.storeReplace("original", "current", value); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(r.storeFile())
+	var data map[string]string
+	if err != nil || json.Unmarshal(raw, &data) != nil || len(data) != 1 || len(data["current"]) != 4200000 {
+		t.Errorf("unexpected on-disk migration result: %v", err)
+	}
+}
+
+func TestStorageReplacementFromPlugin(t *testing.T) {
+	r := startJS(t, `
+export function migrate() {
+  const store = host.storage;
+  store.set("original", {id: 12});
+  store.replace("original", "current", {track: store.get("original").id});
+  return store.get("original") === undefined && store.get("current").track === 12;
+}`, nil, nil)
+	if call(t, r, "migrate", nil) != true {
+		t.Fatal("storage.replace failed")
 	}
 }

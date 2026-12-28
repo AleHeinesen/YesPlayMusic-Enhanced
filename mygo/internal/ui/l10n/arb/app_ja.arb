@@ -761,6 +761,6 @@
   "pluginClearUserData": "ユーザーデータを削除",
   "pluginClearUserDataDetail": "使用中 {size} · アカウント情報・設定・インポート済みデータを含みます",
   "pluginClearUserDataTitle": "{name} のユーザーデータを削除",
-  "pluginClearUserDataMessage": "プラグインからサインアウトし、設定・インポート済みデータ・キャッシュをすべて削除して初期状態に戻します。",
+  "pluginClearUserDataMessage": "プラグインからログアウトし、設定と権限をリセットします。インポートしたスクリプト、サービス間の楽曲の対応付け、その他のローカルデータ、キャッシュ、ログを削除します。プラグインはインストールされたままで、有効・無効の状態も変わりません。",
   "pluginUserDataCleared": "{name} のユーザーデータを初期化しました"
 }

@@ -397,9 +397,11 @@ g.host = Object.freeze({
   storage: Object.freeze({
     get: (key) => sync("storage.get", { key: String(key) }),
     set: (key, value) => { sync("storage.set", { key: String(key), value: value === undefined ? null : value }); },
+    replace: (from, key, value) => { sync("storage.set", { replace: String(from), key: String(key), value }); },
     remove: (key) => { sync("storage.remove", { key: String(key) }); },
   }),
   cache: Object.freeze({
+    persistentDiagnostics: !!info.persistentDiagnostics,
     invalidate: (paths) => {
       let out;
       if (paths === undefined) out = null;

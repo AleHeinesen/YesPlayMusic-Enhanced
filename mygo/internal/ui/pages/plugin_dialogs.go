@@ -535,9 +535,14 @@ func (p *Pages) settingsDialog() {
 							}
 							widget.Btn(label, "", widget.BtnS, widget.Secondary, func() bool { return !clearingCache.Get() }, false, func() {
 								clearingCache.Set(true)
-								m.Background(func() { m.ClearPluginCache(c.ID, c.Dir) }, func() {
+								var err error
+								m.Background(func() { err = m.ClearPluginCache(c.ID, c.Dir) }, func() {
 									clearingCache.Set(false)
-									p.Notify(l10n.PluginCacheCleared(c.Name))
+									if err != nil {
+										p.Notify(l10n.ToastActionFailed(l10n.PluginClearCache()))
+									} else {
+										p.Notify(l10n.PluginCacheCleared(c.Name))
+									}
 									refreshSizes()
 								})
 							})
@@ -804,7 +809,14 @@ func (p *Pages) confirmClearPluginUserData(id, name string) {
 		action: l10n.PluginClearUserData(), danger: true,
 		do: func() {
 			m := p.Plugins
-			m.Background(func() { m.ClearPluginUserData(id) }, func() { p.Notify(l10n.PluginUserDataCleared(name)) })
+			var err error
+			m.Background(func() { err = m.ClearPluginUserData(id) }, func() {
+				if err != nil {
+					p.Notify(l10n.ToastActionFailed(l10n.PluginClearUserData()))
+					return
+				}
+				p.Notify(l10n.PluginUserDataCleared(name))
+			})
 		},
 	})
 }

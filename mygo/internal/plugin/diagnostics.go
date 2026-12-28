@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/qier222/YesPlayMusic/mygo/internal/logstore"
 )
 
 // DiagnosticKind is what a diagnostics entry records.
@@ -60,6 +62,7 @@ func NewDiagnostics() *Diagnostics {
 }
 
 func clip(s string) string {
+	s = logstore.Redact(s)
 	r := []rune(s)
 	if len(r) <= MaxEntryChars {
 		return s
@@ -86,12 +89,17 @@ func (d *Diagnostics) Lifecycle(event, message, detail string) {
 	d.add(&DiagnosticEntry{At: d.Now(), Kind: DiagLifecycle, Event: event, Message: clip(message), Detail: clip(detail)})
 }
 
-func (d *Diagnostics) Call(t CallTrace) {
+func (t CallTrace) diagnostic() DiagnosticEntry {
 	if t.Error == "" && t.Err != nil {
 		t.Error = t.Err.Error()
 	}
-	d.add(&DiagnosticEntry{At: t.Started, Kind: DiagCall, Op: t.Op, Duration: t.Duration, OK: t.OK,
-		Message: clip(t.Error), Detail: clip(t.Detail)})
+	return DiagnosticEntry{At: t.Started, Kind: DiagCall, Op: t.Op, Duration: t.Duration, OK: t.OK, Message: t.Error, Detail: t.Detail}
+}
+
+func (d *Diagnostics) Call(t CallTrace) {
+	e := t.diagnostic()
+	e.Message, e.Detail = clip(e.Message), clip(e.Detail)
+	d.add(&e)
 }
 
 func (d *Diagnostics) add(e *DiagnosticEntry) {
@@ -140,6 +148,11 @@ func (d *Diagnostics) Text(format func(time.Time) string) string {
 		b.WriteString(EntryText(&e, format))
 	}
 	return b.String()
+}
+
+// LogText uses an unambiguous timestamp in the persistent log.
+func (e *DiagnosticEntry) LogText() string {
+	return EntryText(e, func(at time.Time) string { return at.Format("2006-01-02 15:04:05.000") })
 }
 
 // EntryText is one entry as Text writes it.
@@ -192,8 +205,9 @@ func millis(d time.Duration) string {
 
 // DiagnosticsStore holds each plugin folder's log in memory for the session.
 type DiagnosticsStore struct {
-	mu    sync.Mutex
-	byDir map[string]*Diagnostics
+	OnChange func()
+	mu       sync.Mutex
+	byDir    map[string]*Diagnostics
 }
 
 // Get is the log for dir, made on first use.
@@ -206,6 +220,7 @@ func (s *DiagnosticsStore) Get(dir string) *Diagnostics {
 	d := s.byDir[dir]
 	if d == nil {
 		d = NewDiagnostics()
+		d.OnChange = s.OnChange
 		s.byDir[dir] = d
 	}
 	return d

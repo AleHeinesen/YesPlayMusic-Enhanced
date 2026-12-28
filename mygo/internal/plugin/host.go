@@ -13,6 +13,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"maps"
 	"math/big"
 	"net/url"
 	"os"
@@ -81,7 +82,7 @@ func (r *Runtime) host(op, raw string) (any, error) {
 	switch op {
 	case "info":
 		return map[string]any{"platform": runtime.GOOS, "arch": runtime.GOARCH, "dir": r.opts.Dir,
-			"dataDir": r.opts.DataDir, "cacheDir": PluginCacheDir(r.opts.DataDir), "pid": os.Getpid()}, nil
+			"dataDir": r.opts.DataDir, "cacheDir": PluginCacheDir(r.opts.DataDir), "persistentDiagnostics": r.persistentDiagnostics(), "pid": os.Getpid()}, nil
 	case "log":
 		r.log(str(a["level"]), str(a["message"]))
 		return nil, nil
@@ -115,11 +116,18 @@ func (r *Runtime) host(op, raw string) (any, error) {
 		return v, nil
 	case "storage.set":
 		var s struct {
-			Key   string
-			Value json.RawMessage
+			Key     string
+			Value   json.RawMessage
+			Replace *string
 		}
 		if err := json.Unmarshal([]byte(raw), &s); err != nil {
 			return nil, err
+		}
+		if s.Replace != nil {
+			if len(s.Value) == 0 || string(s.Value) == "null" {
+				return nil, hostError("storage: replacement requires a value")
+			}
+			return nil, r.storeReplace(*s.Replace, s.Key, s.Value)
 		}
 		return nil, r.storeSet(s.Key, s.Value)
 	case "storage.remove":
@@ -470,29 +478,34 @@ func (r *Runtime) store() map[string]json.RawMessage {
 }
 
 func (r *Runtime) storeSet(key string, value json.RawMessage) error {
-	s := r.store()
-	old, had := s[key]
-	if value == nil || string(value) == "null" {
-		if !had {
-			return nil
-		}
-		delete(s, key)
-	} else {
-		s[key] = value
+	return r.storeReplace(key, key, value)
+}
+
+// Validate the final size and publish both keys only after the file was
+// replaced. Migrations can then use the full quota without a temporary copy.
+func (r *Runtime) storeReplace(from, key string, value json.RawMessage) error {
+	current := r.store()
+	remove := value == nil || string(value) == "null"
+	if _, had := current[key]; remove && !had {
+		return nil
 	}
-	text, err := json.Marshal(s)
-	if err == nil && len(text) > 8<<20 {
-		err = hostError("storage is full (8 MB)")
+	next := maps.Clone(current)
+	delete(next, from)
+	if !remove {
+		next[key] = value
 	}
+	text, err := json.Marshal(next)
 	if err != nil {
-		if had {
-			s[key] = old
-		} else {
-			delete(s, key)
-		}
 		return err
 	}
-	return writePrivate(r.storeFile(), text)
+	if len(text) > 8<<20 {
+		return hostError("storage is full (8 MB)")
+	}
+	if err := writePrivate(r.storeFile(), text); err != nil {
+		return err
+	}
+	r.storage = next
+	return nil
 }
 
 // ── Files: dataDir/files/ ──
@@ -618,13 +631,10 @@ func (r *Runtime) cacheFileWrite(a args) (any, error) {
 	if len(b) > r.opts.MaxBody {
 		return nil, hostErrorf("cache: %s is larger than %d MB", a["name"], r.opts.MaxBody>>20)
 	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return nil, hostErrorf("cache: can't write %s: %v", a["name"], err)
-	}
-	if err := os.WriteFile(p+".tmp", b, 0o644); err != nil {
-		return nil, hostErrorf("cache: can't write %s: %v", a["name"], err)
-	}
-	if err := os.Rename(p+".tmp", p); err != nil {
+	cacheMu.Lock()
+	err = writePrivate(p, b)
+	cacheMu.Unlock()
+	if err != nil {
 		return nil, hostErrorf("cache: can't write %s: %v", a["name"], err)
 	}
 	if limit := r.cacheLimit.Load(); limit > 0 {

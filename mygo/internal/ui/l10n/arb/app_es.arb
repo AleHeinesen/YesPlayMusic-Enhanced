@@ -761,6 +761,6 @@
   "pluginClearUserData": "Borrar datos de usuario",
   "pluginClearUserDataDetail": "En uso {size} · Incluye cuenta, ajustes del plugin y datos importados",
   "pluginClearUserDataTitle": "Borrar datos de usuario de {name}",
-  "pluginClearUserDataMessage": "Cerrará la sesión del plugin y eliminará todos sus ajustes, datos importados y caché.",
+  "pluginClearUserDataMessage": "Se cerrará la sesión del complemento, se restablecerán sus ajustes y permisos y se borrarán los scripts importados, las correspondencias de canciones entre plataformas, los demás datos locales, la caché y los registros. Seguirá instalado y conservará su estado de activación.",
   "pluginUserDataCleared": "Datos de usuario de {name} restablecidos"
 }

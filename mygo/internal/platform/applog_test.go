@@ -131,3 +131,45 @@ func TestCredentialsAreMasked(t *testing.T) {
 		t.Error(l.Dir())
 	}
 }
+
+func TestCrashLogAgesAndClearPreservesWriter(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "crash.log")
+	if err := os.WriteFile(path, []byte("old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().AddDate(0, 0, -10)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	l, err := OpenLog(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	if l.Size() != 0 {
+		t.Error("expired crash log retained")
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := l.Clear(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("after"); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(path); err != nil || string(b) != "after" {
+		t.Error("writer lost after clear")
+	}
+}
+
+func TestRedactJSONHeaders(t *testing.T) {
+	for _, msg := range []string{`{"Cookie":"SID=private"}`, `{"Authorization":"Bearer private"}`, "MUSIC_U=private", "token: private"} {
+		if strings.Contains(Redact(msg), "private") {
+			t.Errorf("unmasked %q", msg)
+		}
+	}
+}

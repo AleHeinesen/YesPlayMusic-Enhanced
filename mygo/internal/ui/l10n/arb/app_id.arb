@@ -762,6 +762,6 @@
   "pluginClearUserData": "Hapus data pengguna",
   "pluginClearUserDataDetail": "Terpakai {size} · Termasuk akun, pengaturan plugin, dan data lokal impor",
   "pluginClearUserDataTitle": "Hapus data pengguna {name}",
-  "pluginClearUserDataMessage": "Tindakan ini akan keluar dari akun plugin dan menghapus semua pengaturan, data impor, dan cache.",
+  "pluginClearUserDataMessage": "Anda akan keluar dari akun plugin. Pengaturan dan izin akan direset. Skrip impor, pemetaan lagu lintas platform, data lokal lainnya, cache, dan log akan dihapus. Plugin tetap terpasang dan status aktifnya tidak berubah.",
   "pluginUserDataCleared": "Data pengguna {name} telah direset"
 }

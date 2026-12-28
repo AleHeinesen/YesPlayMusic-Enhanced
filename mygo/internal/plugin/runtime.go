@@ -403,7 +403,22 @@ func describeJS(err error) string {
 	return err.Error()
 }
 
+func (r *Runtime) persistentDiagnostics() bool {
+	return r.opts.Log != nil && r.opts.DataDir != ""
+}
+
+func (r *Runtime) recordDiagnostic(e DiagnosticEntry) {
+	if !r.persistentDiagnostics() {
+		return
+	}
+	text := e.LogText()
+	if err := r.cacheAppendLog(args{"name": "diagnostics", "text": text}); err != nil {
+		r.opts.Log("warn", err.Error())
+	}
+}
+
 func (r *Runtime) log(level, msg string) {
+	r.recordDiagnostic(DiagnosticEntry{Kind: DiagConsole, At: time.Now(), Level: level, Message: msg})
 	if r.opts.Log != nil {
 		r.opts.Log(level, msg)
 	}

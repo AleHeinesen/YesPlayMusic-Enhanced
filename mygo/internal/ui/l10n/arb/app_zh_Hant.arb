@@ -761,6 +761,6 @@
   "pluginClearUserData": "清除使用者資料",
   "pluginClearUserDataDetail": "目前佔用 {size} · 包含帳號登入、外掛設定與已匯入的本機資料",
   "pluginClearUserDataTitle": "清除 {name} 的使用者資料",
-  "pluginClearUserDataMessage": "這將登出此外掛的帳號，並刪除所有外掛設定、已匯入資料與快取，還原至剛安裝時的狀態。",
+  "pluginClearUserDataMessage": "系統會登出此外掛的帳號、重設設定與權限，並刪除匯入的指令碼、跨平台歌曲對應資料、其他本機資料、快取及記錄。外掛會保留，啟用狀態不變。",
   "pluginUserDataCleared": "已重設 {name} 的使用者資料"
 }

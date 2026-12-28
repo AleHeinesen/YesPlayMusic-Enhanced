@@ -20,6 +20,7 @@ import (
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/plugins"
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/settings"
 	"github.com/qier222/YesPlayMusic/mygo/internal/cache"
+	"github.com/qier222/YesPlayMusic/mygo/internal/logstore"
 	models "github.com/qier222/YesPlayMusic/mygo/internal/model"
 	"github.com/qier222/YesPlayMusic/mygo/internal/platform"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/pages"
@@ -295,15 +296,27 @@ func sameDir(a, b string, caseInsensitive bool) bool {
 	return a == b
 }
 
-func caches(post func(func()), space *cache.Space, colors *cache.Colors, data *online.Data, appLog *platform.AppLog, extensions *plugins.Manager, onClearAPI func(), prefs *settings.Settings, def string) pages.Caches {
+func caches(post func(func()), space *cache.Space, colors *cache.Colors, data *online.Data, appLog *platform.AppLog, extensions *plugins.Manager, onClearAPI, resetColors func(), prefs *settings.Settings, def string) pages.Caches {
 	audio, thumbs := space.Audio, space.Thumbs
 	space.Others = func() int64 {
 		return data.Size() + colors.Size() + appLog.Size() + extensions.AllPluginCachesSize()
 	}
-	space.ExtraEvict = func(needBytes int64) int64 {
-		freed := extensions.EvictOldestCaches(needBytes)
-		if freed < needBytes {
-			freed += appLog.EvictOldest(needBytes - freed)
+	colors.Grew = space.TrimSoon
+	data.Grew = space.TrimSoon
+	space.ExtraEvict = func(need, headroom int64) int64 {
+		freed := data.Evict(need)
+		if freed < need-headroom && colors.Size() > 0 {
+			n := colors.Size()
+			if colors.Clear() == nil {
+				freed += n
+				if resetColors != nil {
+					post(resetColors)
+				}
+			}
+		}
+		if freed < need-headroom {
+			files := append(extensions.CacheCandidates(), appLog.Candidates()...)
+			freed += logstore.Evict(files, need-freed, headroom)
 		}
 		return freed
 	}
@@ -328,32 +341,50 @@ func caches(post func(func()), space *cache.Space, colors *cache.Colors, data *o
 				post(func() { done(c) })
 			}()
 		},
-		Clear: func(kinds []models.CacheKind, done func()) {
+		Clear: func(kinds []models.CacheKind, done func(int64, error)) {
+			if resetColors != nil {
+				for _, k := range kinds {
+					if k == models.CacheColors {
+						resetColors()
+						break
+					}
+				}
+			}
 			go func() {
+				var freed int64
+				var result error
+				clear := func(size func() int64, remove func() error) {
+					before := size()
+					result = errors.Join(result, remove())
+					freed += max(0, before-size())
+				}
 				for _, k := range kinds {
 					switch k {
 					case models.CacheImages:
-						_ = thumbs.Clear()
+						clear(thumbs.Size, thumbs.Clear)
 					case models.CacheAudio:
-						_ = audio.Clear()
+						clear(audio.Size, audio.Clear)
 					case models.CacheAPI:
-						data.Clear()
+						clear(data.Size, data.Clear)
 						if onClearAPI != nil {
 							post(onClearAPI)
 						}
 					case models.CacheColors:
-						_ = colors.Clear()
+						clear(colors.Size, colors.Clear)
 					case models.CachePlugin:
 						if extensions != nil {
-							extensions.ClearCaches()
+							clear(extensions.AllPluginCachesSize, extensions.ClearCaches)
 						}
 					case models.CacheLogs:
 						if appLog != nil {
-							_ = appLog.Clear()
+							clear(appLog.Size, appLog.Clear)
 						}
 					}
 				}
-				post(done)
+				if result != nil {
+					log.Printf("cache: clear: %v", result)
+				}
+				post(func() { done(freed, result) })
 			}()
 		},
 	}
@@ -366,6 +397,9 @@ func caches(post func(func()), space *cache.Space, colors *cache.Colors, data *o
 				dir = def
 			}
 			dir, from := filepath.Clean(dir), root
+			if resetColors != nil && !sameDir(dir, from, true) {
+				resetColors()
+			}
 			go func() {
 				if sameDir(from, dir, true) || os.MkdirAll(dir, 0o755) != nil {
 					post(func() { done(false) })

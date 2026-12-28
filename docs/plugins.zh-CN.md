@@ -206,10 +206,15 @@ export async function stream({ id }) {
 | `host.arch` | `arm64`、`amd64` 等。 |
 | `host.dir` | 插件目录的绝对路径。 |
 | `host.dataDir` | 插件数据目录的绝对路径。 |
+| `host.cacheDir` | 插件缓存目录的绝对路径，即 `<dataDir>/cache`。 |
 | `host.pid` | 应用的进程 id。 |
-| `host.storage.get(key)` / `.set(key, value)` / `.remove(key)` | 同步的键值存储，值是任意 JSON。存在 `storage.json`（整个最多 8 MB），适合放登录状态、缓存。 |
+| `host.storage.get(key)` / `.set(key, value)` / `.remove(key)` | 同步的键值存储，值是任意 JSON。存在 `storage.json`（整个最多 8 MB），适合放登录状态和用户配置。 |
+| `host.storage.replace(from, key, value)` | 一次保存即可将非空的 JSON 值写入 `key` 并移除 `from`。8 MiB 上限按替换后的大小计算，失败时两个键均保持原值。兼容旧宿主时应先判断该方法是否存在。 |
 | `host.cache.invalidate(paths?)` | 让这个插件的缓存失效（不会碰其他源）：不传参数表示全部，也可以传一个字符串或字符串数组指定逻辑路径。见[缓存](#缓存)。 |
-| `host.files.write(name, data)` | 把 `data`（字符串按 UTF-8 存，或 `Uint8Array` / `ArrayBuffer`）写进插件数据目录下的 `files/<name>`，返回它的 `file://` 地址，可以直接当 `imageUrl` 或 `AudioStream.url` 用。`name` 是相对路径，可以带子目录（`covers/1.jpg`），不能有 `..`、`:`、空段或开头的 `/`。单个文件最大 32 MB。适合存封面和放不进 `storage` 的大块数据。 |
+| `host.cache.write(name, data)` / `.read(name)` / `.readText(name)` / `.remove(name)` / `.clear()` | 在 `<dataDir>/cache` 下读写、删除或清空临时文件。 |
+| `host.cache.appendLog(name, text)` | 向 `<dataDir>/cache/logs/<name>.log` 追加日志。按日归档，不设单次运行写入上限。 |
+| `host.cache.persistentDiagnostics` | 为真时，宿主会将控制台消息、调用跟踪和生命周期事件写入 `<dataDir>/cache/logs/diagnostics.log`，插件无需重复写入。 |
+| `host.files.write(name, data)` | 把 `data`（字符串按 UTF-8 存，或 `Uint8Array` / `ArrayBuffer`）写进插件数据目录下的 `files/<name>`，返回它的 `file://` 地址，可以直接当 `imageUrl` 或 `AudioStream.url` 用。`name` 是相对路径，可以带子目录（`covers/1.jpg`），不能有 `..`、`:`、空段或开头的 `/`。单个文件最大 32 MB。适合存导入的脚本和放不进 `storage` 的其他用户数据。 |
 | `host.files.read(name)` / `.readText(name)` | 读 `files/<name>`，返回 `Uint8Array` / 字符串，没有这个文件返回 `null`。 |
 | `host.files.url(name)` | 文件存在时返回它的 `file://` 地址，否则 `null`。 |
 | `host.files.remove(name)` | 删掉这个文件，不存在也不报错。 |
@@ -772,6 +777,12 @@ throw e;
 ## 缓存
 
 应用会缓存插件返回的数据，下次打开先显示旧数据、后台再取新的：首页 5 分钟、专辑 1 天、歌手 1 小时、歌单 10 分钟、歌词很久、搜索 5 分钟（不存盘）；喜欢的歌、自己的歌单、音乐库和个人主页每次打开都重取。换账号后缓存会分开。插件自己不需要做页面级的缓存。
+
+### 磁盘缓存与诊断日志
+
+可重新生成的文件放在 `host.cache`，登录凭据、配置和用户导入的数据放在 `host.storage` 或 `host.files`。用户从插件设置或全局存储设置清理插件缓存时，宿主会调用运行中插件导出的 `clearCache`，再清空缓存目录。插件应取消待写入的旧任务、清空内存缓存，清理失败时抛出错误，方便宿主提示用户。
+
+每个插件的日志和临时文件默认共用 200 MiB 上限，同时计入应用默认的 5 GiB 总上限。用户可以修改这两个值。日志按本地日期保留今天及前三个自然日，手动清理或超限回收时可能提前移除。回收时优先清理可重新生成的文件，再从最早的归档开始清理，最后才裁掉当前日志的开头。诊断面板只展示有限的内存记录。宿主会遮盖常见凭据，插件仍应避免输出敏感信息。
 
 ### host.cache.invalidate（3.1.0 起）
 

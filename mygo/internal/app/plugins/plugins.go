@@ -20,6 +20,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/qier222/YesPlayMusic/mygo/internal/logstore"
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
 	"github.com/qier222/YesPlayMusic/mygo/internal/platform"
 	"github.com/qier222/YesPlayMusic/mygo/internal/plugin"
@@ -133,6 +134,7 @@ func New(o Options) *Manager {
 		m.rev = ui.NewSignalFunc(0, nil)
 		m.diagRev = ui.NewSignalFunc(0, nil)
 	}
+	m.diag.OnChange = m.diagChanged
 	m.Dialogs.OnChange = m.changed
 	return m
 }
@@ -243,11 +245,24 @@ func (m *Manager) event(name string, params map[string]any) {
 
 // Diagnostics is the log of the plugin in dir.
 func (m *Manager) Diagnostics(dir string) *plugin.Diagnostics {
-	d := m.diag.Get(dir)
-	if d.OnChange == nil {
-		d.OnChange = m.diagChanged
+	return m.diag.Get(dir)
+}
+
+func (m *Manager) lifecycle(dir, id, event, message, detail string) {
+	m.Diagnostics(dir).Lifecycle(event, message, detail)
+	if m.o.DataRoot == "" || id == "" {
+		return
 	}
-	return d
+	dataDir := filepath.Join(m.o.DataRoot, id)
+	entry := plugin.DiagnosticEntry{At: time.Now(), Kind: plugin.DiagLifecycle, Event: event, Message: message, Detail: detail}
+	if err := plugin.AppendPluginLog(dataDir, "diagnostics", entry.LogText(), entry.At); err != nil {
+		log.Printf("plugins: %s: %v", id, err)
+		return
+	}
+	plugin.TrimPluginCache(plugin.PluginCacheDir(dataDir), m.CacheLimit(id))
+	if m.o.OnCacheGrow != nil {
+		m.o.OnCacheGrow()
+	}
 }
 
 // SetLanguage tells the plugins the app's language.
@@ -354,6 +369,7 @@ func (m *Manager) explain(err error) string {
 func (m *Manager) Load() {
 	m.work.Lock()
 	defer m.work.Unlock()
+	m.MaintainCaches(time.Now())
 	// Left when the app ended in the middle of replacing one.
 	if left, _ := filepath.Glob(filepath.Join(m.o.DataRoot, replacedPrefix+"*")); m.o.DataRoot != "" {
 		for _, dir := range left {
@@ -370,7 +386,9 @@ func (m *Manager) load() {
 	first := !m.st.Loaded
 	m.mu.Unlock()
 	for _, s := range old {
-		m.Diagnostics(s.Dir()).Lifecycle("reload", "Stopped for reload", "")
+		if s.Running() {
+			m.lifecycle(s.Dir(), s.ID(), "reload", "Stopped for reload", "")
+		}
 		m.Dialogs.ClosePlugin(s)
 		s.Close()
 	}
@@ -384,11 +402,18 @@ func (m *Manager) load() {
 	for dir, e := range failed {
 		why := m.explain(e)
 		fails[dir] = Failure{Reason: why, Detail: e.Detail}
-		m.Diagnostics(dir).Lifecycle("loadFailed", why, e.Detail)
+		// Never choose a data directory from an invalid manifest.
+		var id string
+		if raw, err := os.ReadFile(filepath.Join(dir, "plugin.json")); err == nil {
+			if manifest, err := plugin.ParseManifest(raw); err == nil {
+				id = manifest.ID()
+			}
+		}
+		m.lifecycle(dir, id, "loadFailed", why, e.Detail)
 	}
 	for _, s := range started {
 		m.instrument(s)
-		m.Diagnostics(s.Dir()).Lifecycle("loaded", "Loaded", "")
+		m.lifecycle(s.Dir(), s.ID(), "loaded", "Loaded", "")
 	}
 	m.mu.Lock()
 	m.st.Plugins, m.st.Failed, m.st.Disabled, m.st.Loaded = started, fails, skipped, true
@@ -413,6 +438,8 @@ func (m *Manager) Close() {
 // stopped restarts a plugin that ran away or ran out of memory, once a
 // minute; a second stop within the minute leaves it failed until reloaded.
 func (m *Manager) stopped(s *plugin.Source) {
+	m.work.Lock()
+	defer m.work.Unlock()
 	why := m.explain(&plugin.Fault{Kind: plugin.Stopped, Plugin: s.Info().Name})
 	if e := s.Stopped(); e != nil {
 		why = m.explain(e)
@@ -431,12 +458,12 @@ func (m *Manager) stopped(s *plugin.Source) {
 	gen := m.gen
 	m.mu.Unlock()
 	m.Dialogs.ClosePlugin(s)
-	m.Diagnostics(s.Dir()).Lifecycle("stopped", why, "")
+	m.lifecycle(s.Dir(), s.ID(), "stopped", why, "")
 	if again {
 		m.drop(s, why)
 		return
 	}
-	m.Diagnostics(s.Dir()).Lifecycle("autoRestart", "Automatic restart", "")
+	m.lifecycle(s.Dir(), s.ID(), "autoRestart", "Automatic restart", "")
 	// Closed first, so the programs it started end and give back what they
 	// held, such as a port, before the new one starts them again.
 	s.Close()
@@ -450,7 +477,7 @@ func (m *Manager) stopped(s *plugin.Source) {
 		if errors.As(err, &se) {
 			detail = se.Detail
 		}
-		m.Diagnostics(s.Dir()).Lifecycle("restartFailed", reason, detail)
+		m.lifecycle(s.Dir(), s.ID(), "restartFailed", reason, detail)
 		m.drop(s, reason)
 		return
 	}
@@ -465,7 +492,7 @@ func (m *Manager) stopped(s *plugin.Source) {
 	m.st.Plugins[i] = next
 	m.mu.Unlock()
 	m.instrument(next)
-	m.Diagnostics(next.Dir()).Lifecycle("loaded", "Loaded after automatic restart", "")
+	m.lifecycle(next.Dir(), next.ID(), "loaded", "Loaded after automatic restart", "")
 	m.changed()
 }
 
@@ -481,7 +508,7 @@ func (m *Manager) drop(s *plugin.Source, why string) {
 	m.st.Failed[s.Dir()] = Failure{Reason: why}
 	// Logged before the lock is let go, so whoever sees the failure finds it
 	// in the log too.
-	m.Diagnostics(s.Dir()).Lifecycle("broken", why, "")
+	m.lifecycle(s.Dir(), s.ID(), "broken", why, "")
 	m.mu.Unlock()
 	s.Close()
 	if m.o.Toast != nil {
@@ -773,7 +800,9 @@ func (m *Manager) CacheLimit(id string) int64 {
 // SetCacheLimit updates a plugin's cache cap (0 = no per-plugin cap), trims
 // its cache directory immediately, and notifies the live runtime if running.
 func (m *Manager) SetCacheLimit(id string, maxBytes int64) {
-	if id == "" {
+	m.work.Lock()
+	defer m.work.Unlock()
+	if !filepath.IsLocal(id) || id == "." || filepath.Base(id) != id {
 		return
 	}
 	if maxBytes < 0 {
@@ -830,100 +859,134 @@ func (m *Manager) AllPluginCachesSize() int64 {
 	return total
 }
 
-// EvictOldestCaches evicts oldest plugin cache/log files across all plugins
-// until at least needBytes have been reclaimed.
-func (m *Manager) EvictOldestCaches(needBytes int64) int64 {
-	if m == nil || m.o.DataRoot == "" || needBytes <= 0 {
-		return 0
+// CacheCandidates includes disabled plugins and remnants from old installs.
+func (m *Manager) CacheCandidates() []logstore.Candidate {
+	if m == nil || m.o.DataRoot == "" {
+		return nil
 	}
-	entries, err := os.ReadDir(m.o.DataRoot)
-	if err != nil {
-		return 0
-	}
-	var dirs []string
-	for _, e := range entries {
-		if e.IsDir() {
-			dirs = append(dirs, plugin.PluginCacheDir(filepath.Join(m.o.DataRoot, e.Name())))
+	var all []logstore.Candidate
+	entries, _ := os.ReadDir(m.o.DataRoot)
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
 		}
+		dir := filepath.Join(m.o.DataRoot, entry.Name())
+		files, _ := plugin.CacheCandidates(plugin.PluginCacheDir(dir))
+		all = append(all, files...)
 	}
-	return plugin.EvictPluginCacheBytes(dirs, needBytes)
+	return all
 }
 
-// ClearPluginCache clears one plugin's cache and logs while preserving user
-// settings, credentials, and imported files.
-func (m *Manager) ClearPluginCache(id, dir string) {
+// MaintainCaches also catches independent console writes and inactive logs.
+func (m *Manager) MaintainCaches(now time.Time) {
+	if m == nil || m.o.DataRoot == "" {
+		return
+	}
+	entries, _ := os.ReadDir(m.o.DataRoot)
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		dir := filepath.Join(m.o.DataRoot, entry.Name())
+		plugin.PrunePluginLogs(dir, now)
+		plugin.TrimPluginCache(plugin.PluginCacheDir(dir), m.CacheLimit(entry.Name()))
+	}
+}
+
+func (m *Manager) EvictOldestCaches(need int64) int64 {
+	return logstore.Evict(m.CacheCandidates(), need, 0)
+}
+
+// ClearPluginCache leaves settings, credentials and imported files intact.
+func (m *Manager) ClearPluginCache(id, dir string) error {
+	m.work.Lock()
+	defer m.work.Unlock()
+	if !filepath.IsLocal(id) || id == "." || filepath.Base(id) != id {
+		return errors.New("invalid plugin id")
+	}
+	var result error
 	if s := m.Plugin(id); s != nil {
 		if s.Can(plugin.OpClearCache) {
-			if err := s.ClearCache(); err != nil {
-				log.Printf("plugins: clearCache %s: %v", id, err)
-			}
+			result = s.ClearCache()
 		}
-		if dir == "" {
-			dir = s.Dir()
-		}
+		dir = s.Dir()
 	}
-	if id != "" && m.o.DataRoot != "" {
-		if err := plugin.ClearPluginCacheDir(filepath.Join(m.o.DataRoot, id)); err != nil {
-			log.Printf("plugins: clearCacheDir %s: %v", id, err)
-		}
+	if m.o.DataRoot != "" {
+		result = errors.Join(result, plugin.ClearPluginCacheDir(filepath.Join(m.o.DataRoot, id)))
 	}
 	if dir != "" {
 		m.ClearDiagnostics(dir)
 	}
+	return result
 }
 
-// ClearCaches clears the unified cache directories of all plugins and invokes
-// clearCache on every running plugin that exports it.
-func (m *Manager) ClearCaches() {
+// ClearCaches attempts all plugins even if one fails.
+func (m *Manager) ClearCaches() error {
+	m.work.Lock()
+	defer m.work.Unlock()
 	m.mu.Lock()
 	list := slices.Clone(m.st.Plugins)
 	m.mu.Unlock()
+	var result error
 	for _, s := range list {
 		if s == nil {
 			continue
 		}
 		if s.Can(plugin.OpClearCache) {
-			if err := s.ClearCache(); err != nil {
-				log.Printf("plugins: clearCache %s: %v", s.ID(), err)
-			}
+			result = errors.Join(result, s.ClearCache())
 		}
 		m.ClearDiagnostics(s.Dir())
 	}
 	if m.o.DataRoot != "" {
-		if entries, err := os.ReadDir(m.o.DataRoot); err == nil {
-			for _, e := range entries {
-				if e.IsDir() {
-					_ = plugin.ClearPluginCacheDir(filepath.Join(m.o.DataRoot, e.Name()))
-				}
+		entries, err := os.ReadDir(m.o.DataRoot)
+		if err != nil && !os.IsNotExist(err) {
+			result = errors.Join(result, err)
+		}
+		for _, e := range entries {
+			if e.IsDir() {
+				result = errors.Join(result, plugin.ClearPluginCacheDir(filepath.Join(m.o.DataRoot, e.Name())))
 			}
 		}
 	}
+	return result
 }
 
-// ClearPluginUserData resets a plugin to a clean installed state by wiping
-// all of plugin-data/<id> (settings, login credentials, imported files, and
-// caches), forgetting its cached account, and reloading plugins.
-func (m *Manager) ClearPluginUserData(id string) {
-	if id == "" {
-		return
+// ClearPluginUserData keeps the installation and its enabled state. Reset
+// grants before starting the plugin again, even if persisting them fails.
+func (m *Manager) ClearPluginUserData(id string) error {
+	if !filepath.IsLocal(id) || id == "." || filepath.Base(id) != id || m.o.DataRoot == "" {
+		return errors.New("invalid plugin data path")
 	}
 	m.work.Lock()
 	defer m.work.Unlock()
 	if s := m.Plugin(id); s != nil {
 		m.Dialogs.ClosePlugin(s)
-		m.ClearDiagnostics(s.Dir())
 		s.Close()
+		m.ClearDiagnostics(s.Dir())
 	}
-	if m.o.DataRoot != "" {
-		if err := os.RemoveAll(filepath.Join(m.o.DataRoot, id)); err != nil {
-			log.Printf("plugins: clearUserData %s: %v", id, err)
-		}
+	if err := os.RemoveAll(filepath.Join(m.o.DataRoot, id)); err != nil {
+		m.load()
+		return err
 	}
+	m.control.mu.Lock()
+	if m.control.generation == nil {
+		m.control.generation = make(map[string]uint64)
+	}
+	m.control.generation[id]++
+	m.o.Prefs.EditPlugins(func(p *platform.PluginPrefs) {
+		p.AllowPrograms = toggle(p.AllowPrograms, id, false)
+		p.AllowPlayback = toggle(p.AllowPlayback, id, false)
+		p.AutoUpdatePlugins = toggle(p.AutoUpdatePlugins, id, false)
+		delete(p.PluginCacheLimits, id)
+	})
+	err := m.o.Prefs.SetPlaybackGrant(id, false)
+	m.control.mu.Unlock()
 	m.setAccount(id, nil)
 	if m.o.Dropped != nil {
 		m.o.Dropped(id)
 	}
 	m.load()
+	return err
 }
 
 // Uninstall deletes a plugin's folder and data. A plugin that failed to
