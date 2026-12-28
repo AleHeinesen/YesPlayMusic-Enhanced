@@ -114,7 +114,7 @@ type Manager struct {
 	acct     accounts
 
 	playing  atomic.Pointer[string] // the source of the song that plays
-	updating atomic.Bool            // plugins update themselves
+	updating atomic.Bool            // one manual or automatic batch at a time
 }
 
 // New makes the manager; Load starts the plugins.
@@ -652,6 +652,13 @@ const replacedPrefix = ".replaced-"
 func (m *Manager) Install(p *plugin.Package) error {
 	m.work.Lock()
 	defer m.work.Unlock()
+	defer m.load()
+	return m.installLocked(p)
+}
+
+// installLocked requires work to be held. The caller reloads once after
+// all attempted installations, including failures that stopped a source.
+func (m *Manager) installLocked(p *plugin.Package) error {
 	id := p.Manifest.ID()
 	old := m.installedDir(id)
 	_, replace := m.Conflict(p)
@@ -666,7 +673,6 @@ func (m *Manager) Install(p *plugin.Package) error {
 	if replace {
 		_ = os.RemoveAll(aside)
 		if err := os.Rename(data, aside); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			m.load()
 			return &plugin.InstallError{Kind: plugin.InstallFailed, Detail: err.Error()}
 		}
 	}
@@ -674,7 +680,6 @@ func (m *Manager) Install(p *plugin.Package) error {
 		if replace {
 			_ = os.Rename(aside, data)
 		}
-		m.load()
 		return err
 	}
 	if replace {
@@ -720,7 +725,6 @@ func (m *Manager) Install(p *plugin.Package) error {
 	m.mu.Lock()
 	delete(m.st.Updates, id)
 	m.mu.Unlock()
-	m.load()
 	return nil
 }
 

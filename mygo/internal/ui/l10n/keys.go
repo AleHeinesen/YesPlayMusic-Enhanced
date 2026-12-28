@@ -436,3 +436,11 @@ func MatchIncomplete() string { return t("matchIncomplete") }
 func MatchCreditsDiffer() string { return t("matchCreditsDiffer") }
 
 func MatchVersionUncertain() string { return t("matchVersionUncertain") }
+
+func PluginUpdateAll() string                    { return t("pluginUpdateAll") }
+func PluginUpdatingAll() string                  { return t("pluginUpdatingAll") }
+func PluginBatchCurrent(count int) string        { return f("pluginBatchCurrent", "count", Count(count)) }
+func PluginBatchFailed(names string) string      { return f("pluginBatchFailed", "names", names) }
+func PluginBatchReview(names string) string      { return f("pluginBatchReview", "names", names) }
+func PluginBatchPlaying(names string) string     { return f("pluginBatchPlaying", "names", names) }
+func PluginBatchUnsupported(names string) string { return f("pluginBatchUnsupported", "names", names) }

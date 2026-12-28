@@ -19,6 +19,8 @@ import (
 
 // pluginDialogs are the dialogs of the plugins settings, open one at a time.
 type pluginDialogs struct {
+	updateReport *ui.Signal[*plugins.UpdateReport]
+
 	confirmOpen *ui.Signal[bool]
 	confirmOf   *ui.Signal[*confirmSpec]
 
@@ -42,7 +44,8 @@ type pluginDialogs struct {
 
 func newPluginDialogs() *pluginDialogs {
 	return &pluginDialogs{
-		confirmOpen: ui.NewSignal(false), confirmOf: ui.NewSignal[*confirmSpec](nil),
+		updateReport: ui.NewSignal[*plugins.UpdateReport](nil),
+		confirmOpen:  ui.NewSignal(false), confirmOf: ui.NewSignal[*confirmSpec](nil),
 		diagOpen: ui.NewSignal(false), diagDir: ui.NewSignal(""), diagN: ui.NewSignal(""),
 		settingsOpen: ui.NewSignal(false), settingsOf: ui.NewSignal[*plugins.Card](nil),
 		installOpen: ui.NewSignal(false), link: ui.NewSignal(""), busy: ui.NewSignal(false),
