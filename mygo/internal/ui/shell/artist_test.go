@@ -75,6 +75,14 @@ func TestAnArtistOfASourceHasTabsSimilarAndFollow(t *testing.T) {
 }
 
 func TestArtistAllSongsPageSortsAndAlbumsExpandToGrid(t *testing.T) {
+	testArtistSongPages(t, false)
+}
+
+func TestArtistSearchContinuesPastFirstPage(t *testing.T) {
+	testArtistSongPages(t, true)
+}
+
+func testArtistSongPages(t *testing.T, search bool) {
 	dir := filepath.Join(t.TempDir(), "artistfull")
 	_ = os.MkdirAll(dir, 0o755)
 	manifest := `{"id":"test.artistfull","name":"Full Artist Source","version":"1.0.0","main":"index.js"}`
@@ -152,6 +160,18 @@ export function search() { return { tracks: [] }; }
 		r := w.app.Navigation.Route().Peek()
 		return r.Page == navigation.ArtistSongs && w.HasText("全部歌曲") && w.HasText("热门歌1")
 	})
+	if search {
+		w.click("搜索歌曲")
+		w.Type("翻页")
+		w.until(func() bool { return w.HasText("热门翻页歌3") })
+		w.Type("缺失")
+		w.until(func() bool { return w.HasText("去搜索") })
+		w.click("去搜索")
+		w.until(func() bool {
+			return w.app.Navigation.Route().Peek().Page == navigation.Search && w.HasText("翻页缺失 完整歌手")
+		})
+		return
+	}
 	// Load second page in hot sort.
 	w.click("加载更多")
 	w.until(func() bool { return w.HasText("热门翻页歌3") })

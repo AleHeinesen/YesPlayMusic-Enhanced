@@ -674,6 +674,7 @@
   "matchTranslation": "依專輯與曲長推測譯名",
   "matchIncomplete": "歌曲資訊不完整",
   "matchCreditsDiffer": "歌手署名不同",
+  "matchVerificationFailed": "歌曲驗證失敗",
   "matchVersionUncertain": "無法確認錄音版本",
   "matchApproximate": "近似比對",
   "matchMatchedFrom": "比對自：{info}",

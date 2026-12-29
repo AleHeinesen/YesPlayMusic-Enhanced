@@ -25,13 +25,13 @@ type IslandSong struct {
 
 type islandState struct {
 	on, playing, primaryDisplay bool
-	key                         string
+	key, cover                  string
 	duration, position          time.Duration
 }
 
 // showIsland keeps the island showing what plays while the user has it on. It
 // counts the position on by itself, and is told of jumps only.
-func showIsland(app App) {
+func showIsland(app App, artwork ui.Reader[playbackArt]) {
 	island := app.Island
 	if island == nil {
 		return
@@ -46,6 +46,9 @@ func showIsland(app App) {
 		st.primaryDisplay = app.Settings != nil && app.Settings.IslandPrimaryDisplay()
 		if t := pb.Current().Get(); t != nil {
 			st.key = t.Key()
+			if st.on {
+				st.cover = artwork.Get().cover
+			}
 		}
 		return st
 	}, func(st, _ islandState) {
@@ -61,7 +64,7 @@ func showIsland(app App) {
 		if !first && now == sent && jump < 1500*time.Millisecond && jump > -1500*time.Millisecond {
 			return
 		}
-		turned, another := st.on != sent.on || (st.on && st.primaryDisplay != sent.primaryDisplay), first || st.key != sent.key
+		turned, another := st.on != sent.on || (st.on && st.primaryDisplay != sent.primaryDisplay), first || st.key != sent.key || st.cover != sent.cover
 		used, sent, sentAt = true, st, time.Now()
 		if turned {
 			island.SetEnabled(st.on, st.primaryDisplay)
@@ -73,9 +76,9 @@ func showIsland(app App) {
 		}
 		if another {
 			island.SetArt(nil)
-			if t != nil && app.MediaArt != nil {
-				app.MediaArt(t.Cover, func(art []byte) {
-					if sent.key == st.key && art != nil {
+			if st.cover != "" && app.MediaArt != nil {
+				app.MediaArt(st.cover, func(art []byte) {
+					if sent.key == st.key && sent.cover == st.cover && art != nil {
 						island.SetArt(art)
 					}
 				})

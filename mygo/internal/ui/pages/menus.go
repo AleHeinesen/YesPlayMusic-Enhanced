@@ -38,6 +38,7 @@ type menuEntry struct {
 	checked                 bool // the one chosen of several
 	disabled                bool
 	disabledReason          func(ui.Element) func() string
+	album                   *model.Track // only the album action changes when metadata arrives
 	do                      func()
 	sub                     []menuEntry
 	// load builds groups as the sources answer, while the submenu is open.
@@ -156,6 +157,14 @@ func (p *Pages) menuGroups(m *ui.MenuParts, groups [][]menuEntry, header bool) {
 }
 
 func (p *Pages) menuEntry(m *ui.MenuParts, e menuEntry) {
+	if e.album != nil {
+		p.links.WatchAlbum(e.album, func(part widget.LinkPart) {
+			if part.Open != nil {
+				p.menuEntry(m, menuEntry{icon: e.icon, label: e.label, do: part.Open})
+			}
+		})
+		return
+	}
 	if e.heading {
 		widget.MenuSection(e.label)
 		return
@@ -194,8 +203,8 @@ func (p *Pages) trackMenuIn(t *model.Track, in string) menu {
 	go_ := func(r navigation.Route) func() { return func() { p.open(r) } }
 	src := p.links.TrackSource(t)
 	var places []menuEntry
-	if t.Album.ID != "" && p.links.Can(src, "album") {
-		places = append(places, menuEntry{id: "album", icon: "music", label: l10n.ViewAlbum(), do: go_(navigation.Route{Page: navigation.Album, ID: t.Album.ID, Source: src})})
+	if t.Album.ID != "" || t.FromPlugin() {
+		places = append(places, menuEntry{id: "album", icon: "music", label: l10n.ViewAlbum(), album: t})
 	}
 	var artists []menuEntry
 	for _, a := range t.Artists {
@@ -222,7 +231,7 @@ func (p *Pages) trackMenuIn(t *model.Track, in string) menu {
 		places = append(places, sh)
 	}
 	return menu{
-		title: t.Title, subtitle: t.ArtistNames(), cover: t.Cover,
+		title: t.Title, subtitle: t.ArtistNames(), cover: p.Content.CoverOf(t),
 		more: p.pluginEntries(t, in), moreAt: 3,
 		groups: [][]menuEntry{
 			{
@@ -419,15 +428,18 @@ func (p *Pages) playlistReason(visible ui.Reader[bool], target string, pl model.
 		}
 		v := d.Value().Get()
 		result := checked.Get()
-		if v == nil || result.list != v || result.duplicate && d.PreviewRefreshing() {
+		if v == nil || result.list != v || result.duplicate && d.PreviewRefreshing() && !d.RecentlyVerified() {
 			return l10n.StateLoadingShort()
 		}
 		return result.reason
 	})
 	// Disabled rows cannot generate a select event. Record only the duplicate
 	// actually presented after verification, never an interim cache match.
-	ui.Watch(reason.Get, func(value, _ string) {
-		if showing() && value == l10n.MenuSongExists() {
+	ui.Watch(func() bool {
+		d := detail.Get()
+		return d != nil && !d.PreviewRefreshing() && reason.Get() == l10n.MenuSongExists()
+	}, func(verified, _ bool) {
+		if showing() && verified {
 			playlists.LogDuplicatePreview(t, checked.Peek().list)
 		}
 	})
@@ -444,7 +456,7 @@ func playlistCheckReason(err error) string {
 	if errors.Is(err, online.ErrPlaylistVersion) {
 		return l10n.MatchVersionUncertain()
 	}
-	return l10n.StateLoadFailed()
+	return l10n.MatchVerificationFailed()
 }
 
 // addToSource puts t in a playlist on targetSource.

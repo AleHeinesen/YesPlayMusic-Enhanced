@@ -2213,6 +2213,10 @@
   "@matchCreditsDiffer": {
     "description": "Reason for approximate track match. Artist credits differ."
   },
+  "matchVerificationFailed": "歌曲核验失败",
+  "@matchVerificationFailed": {
+    "description": "Disabled playlist menu item when the playlist loaded but the catalog check failed."
+  },
   "matchVersionUncertain": "无法确认录音版本",
   "@matchVersionUncertain": {
     "description": "Reason for approximate track match. Recording version unconfirmed."

@@ -180,6 +180,10 @@ func (d *Detail) PreviewPending() bool {
 // PreviewRefreshing also covers a live check with cached rows already visible.
 func (d *Detail) PreviewRefreshing() bool { return d.previewPending.Get() }
 
+// RecentlyVerified only trusts live reads from this instance. A disk
+// snapshot may predate a removal made by another client.
+func (d *Detail) RecentlyVerified() bool { return time.Since(d.verifiedAt) < previewReuse }
+
 // PreviewFailed distinguishes a failed refresh from an empty playlist.
 func (d *Detail) PreviewFailed() bool { return d.previewFailed.Get() }
 
@@ -599,7 +603,7 @@ func (p *Playlists) Preview(source, id string, visible func() bool) *Detail {
 	if !visible() {
 		return d
 	}
-	if !d.previewPending.Peek() && !d.previewFailed.Peek() && !p.stale(d) && time.Since(d.verifiedAt) < previewReuse {
+	if !d.previewPending.Peek() && !d.previewFailed.Peek() && !p.stale(d) && d.RecentlyVerified() {
 		return d
 	}
 	p.queuePreview(k, d, visible)
@@ -672,7 +676,7 @@ func (p *Playlists) Detail(source, id string) *Detail {
 	d := p.cachedDetail(k)
 	v := d.value.Peek()
 	editable := v != nil && v.Mine && !v.Fixed
-	if !d.refreshing && (d.needsEnrich || p.stale(d) || editable && time.Since(d.verifiedAt) >= previewReuse) {
+	if !d.refreshing && (d.needsEnrich || p.stale(d) || editable && !d.RecentlyVerified()) {
 		if d.err.Peek() != nil {
 			d.err.Set(nil)
 		}

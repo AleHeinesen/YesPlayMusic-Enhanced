@@ -674,6 +674,7 @@
   "matchTranslation": "Vertaling afgeleid uit album en duur",
   "matchIncomplete": "Onvolledige nummerinformatie",
   "matchCreditsDiffer": "Andere artiestvermelding",
+  "matchVerificationFailed": "Nummercontrole mislukt",
   "matchVersionUncertain": "Opnameversie onbevestigd",
   "matchApproximate": "Ongeveer",
   "matchMatchedFrom": "Gekoppeld aan: {info}",

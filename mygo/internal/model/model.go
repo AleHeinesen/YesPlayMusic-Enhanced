@@ -45,6 +45,18 @@ func (a ArtistRef) NavigationID(source string) string {
 	return name
 }
 
+// MetadataSource owns the native album and artist IDs, including those
+// preserved by a cross-platform playlist placeholder.
+func (t *Track) MetadataSource() string {
+	if t == nil {
+		return ""
+	}
+	if f := t.Fallback; f != nil && f.Source != "" && f.Source != SourceLocal {
+		return f.Source
+	}
+	return t.Source
+}
+
 // HasCover excludes artist avatars used for albumless tracks in old queues.
 func (t *Track) HasCover() bool {
 	return t.Cover != "" && !(t.Source == "kugou-lite" && t.Album.ID == "" &&

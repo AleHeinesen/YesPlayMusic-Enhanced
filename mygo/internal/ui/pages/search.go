@@ -1052,7 +1052,7 @@ func (p *Pages) resultSong(r *searchRun, list []*model.Track, t *model.Track, i 
 				widget.Links(p.links.Artists(t), theme.Muted, theme.Ink, detail)
 			})
 			ui.Box().Style(s.Grow(3), s.Basis(0), s.MinWidth(0), s.MarginLeft(12)).Children(func() {
-				widget.Links(p.links.Album(t), theme.Muted, theme.Ink, detail)
+				albumLabel(p.links, t, detail)
 			})
 			faint := s.Of(theme.Text(13, 500, theme.Body), s.TextColor(theme.Faint), theme.Digits, s.NoShrink(true))
 			if r.multiSource && t.FromPlugin() && p.Content != nil {

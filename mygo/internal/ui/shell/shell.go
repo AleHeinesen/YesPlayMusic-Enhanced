@@ -293,13 +293,14 @@ func likeAtSource(app App, toast func(string)) {
 
 // setUp connects what goes with the current song, and styles the window.
 func setUp(app App) {
-	showMedia(app)
+	art := ui.NewMemo(func() playbackArt { return currentArt(app) })
+	showMedia(app, art)
 	showTray(app)
 	showTaskbar(app)
 	showMenuBar(app)
 	notifyTracks(app)
-	showDock(app)
-	showIsland(app)
+	showDock(app, art)
+	showIsland(app, art)
 	countUse(app)
 	if m := app.MCP; m != nil {
 		// Sources loading or going change the tools clients may call.

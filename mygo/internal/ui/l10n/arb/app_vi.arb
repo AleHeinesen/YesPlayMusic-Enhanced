@@ -674,6 +674,7 @@
   "matchTranslation": "Đoán tên dịch theo album và thời lượng",
   "matchIncomplete": "Thiếu thông tin bài hát",
   "matchCreditsDiffer": "Tên nghệ sĩ khác nhau",
+  "matchVerificationFailed": "Không thể xác minh bài hát",
   "matchVersionUncertain": "Chưa xác nhận phiên bản thu âm",
   "matchApproximate": "Khớp gần đúng",
   "matchMatchedFrom": "Khớp với: {info}",

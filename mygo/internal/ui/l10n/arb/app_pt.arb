@@ -674,6 +674,7 @@
   "matchTranslation": "Tradução inferida pelo álbum e duração",
   "matchIncomplete": "Dados da faixa incompletos",
   "matchCreditsDiffer": "Artistas diferentes",
+  "matchVerificationFailed": "Falha ao verificar a faixa",
   "matchVersionUncertain": "Versão não confirmada",
   "matchApproximate": "Aproximado",
   "matchMatchedFrom": "Correspondência: {info}",

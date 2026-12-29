@@ -122,16 +122,20 @@ func playlistOriginal(t *model.Track) *model.Track {
 	return t
 }
 
-// A menu may show many lists from the same catalog. Resolve at most once
-// per provider, including concurrent previews. Only verified IDs survive
-// menu closure in the managed disk cache.
+// Concurrent rows share one provider lookup. Keep definitive verdicts for
+// this menu, but let a later preview recover after a transient failure.
+// Only verified IDs survive menu closure in the managed disk cache.
 func (c *Content) playlistPlan(target string, t *model.Track) func(string, *model.PlaylistDetail) (*model.Track, error) {
 	var mu sync.Mutex
 	type scope struct {
 		space string
 		gen   uint64
 	}
-	lookups := map[scope]func() (*model.Track, error){}
+	type lookup struct {
+		run     func() (*model.Track, error)
+		retryAt time.Time
+	}
+	lookups := map[scope]*lookup{}
 	origin := playlistOriginal(t)
 	resolve := func(src *plugin.Source, list string) (*model.Track, error) {
 		provider := ""
@@ -140,13 +144,22 @@ func (c *Content) playlistPlan(target string, t *model.Track) func(string, *mode
 		}
 		k := scope{c.matchSpace(src.ID(), origin.Source, provider), matchGeneration(c.Data)}
 		mu.Lock()
-		lookup := lookups[k]
-		if lookup == nil {
-			lookup = sync.OnceValues(func() (*model.Track, error) { return c.catalogSong(src, list, origin) })
-			lookups[k] = lookup
+		entry := lookups[k]
+		if entry == nil || !entry.retryAt.IsZero() && time.Now().After(entry.retryAt) {
+			entry = &lookup{}
+			entry.run = sync.OnceValues(func() (*model.Track, error) {
+				song, err := c.catalogSong(src, list, origin)
+				if transientPlaylistRead(err) {
+					mu.Lock()
+					entry.retryAt = time.Now().Add(3 * time.Second)
+					mu.Unlock()
+				}
+				return song, err
+			})
+			lookups[k] = entry
 		}
 		mu.Unlock()
-		return lookup()
+		return entry.run()
 	}
 	return func(id string, d *model.PlaylistDetail) (*model.Track, error) {
 		if containsPlaylistRef(d, t) {
@@ -211,29 +224,178 @@ func (c *Content) playlistPlan(target string, t *model.Track) func(string, *mode
 	}
 }
 
-// A successful listening match may have stopped at the first search hit.
-// Require independent release evidence before reusing it for a catalog write.
-func (c *Content) cachedCatalogSong(target, provider string, t *model.Track) *model.Track {
-	if c.Data == nil {
-		return nil
+// Only the catalog key contains IDs confirmed for edits. A listening
+// result can supply a candidate, but missing credits need a round trip.
+func (c *Content) cachedCatalogCandidate(key, target, provider string, t *model.Track) (MatchMeta, bool) {
+	if m, ok := c.cachedIdentity(key); ok && (provider == "" || strings.HasPrefix(m.TrackID, provider+":")) &&
+		(m.Evidence.SafeForWrite() || needsCreditCheck(m.Evidence) && m.AlbumID != "") {
+		return m, true
 	}
-	space := c.matchSpace(target, t.Source, provider)
-	input := inputKey(t)
-	for _, key := range []string{space + "catalog/" + input, c.identityKey(target, t)} {
-		m, ok := c.cachedIdentity(key)
-		if !ok || !m.Evidence.SafeForWrite() || provider != "" && !strings.HasPrefix(m.TrackID, provider+":") {
+	m, ok := c.PeekMatchMeta(target, t)
+	if !ok || provider != "" && !strings.HasPrefix(m.TrackID, provider+":") {
+		return MatchMeta{}, false
+	}
+	if needsCreditCheck(m.Evidence) && t.Album.ID == "" && m.AlbumID != "" {
+		return m, false
+	}
+	if !m.Evidence.SafeForWrite() {
+		return MatchMeta{}, false
+	}
+	if t.Album.ID != "" {
+		p := sourceRecallProvider{space: c.matchSpace(target, t.Source, ""), target: t}
+		link, ok := peekMatch[releaseLink](c.Data, p.releaseKey(), identityPolicy)
+		if !ok || link.AlbumID != m.AlbumID || !link.supports(t) {
+			return MatchMeta{}, false
+		}
+	}
+	return m, true
+}
+
+func needsCreditCheck(score trackmatch.Score) bool {
+	return score.Confident && !score.Ambiguous && score.DurationKnown && score.Diff <= time.Second &&
+		(score.Path == "partial-credits" || score.Path == "attribution")
+}
+
+// Compare every plausible row before accepting a native ID. Ranking alone
+// may collapse different releases or hide a runner-up outside the margin.
+func uniqueCreditMatch(input *model.Track, rows []*model.Track, want model.TrackRef, path string) *model.Track {
+	fp := trackMatcher.BuildFingerprint(toMatchTrack(input))
+	var match *model.Track
+	for _, row := range rows {
+		if row == nil || row.ID == "" {
 			continue
 		}
-		if key != space+"catalog/"+input && t.Album.ID != "" {
-			p := sourceRecallProvider{space: c.matchSpace(target, t.Source, ""), target: t}
-			link, ok := peekMatch[releaseLink](c.Data, p.releaseKey(), identityPolicy)
-			if !ok || link.AlbumID != m.AlbumID || !link.supports(t) {
-				continue
-			}
+		score, ok := trackMatcher.CompareFingerprints(fp, toMatchTrack(row), 0)
+		if !ok || !score.Confident {
+			continue
 		}
-		return &model.Track{Source: target, ID: m.TrackID, Album: model.AlbumRef{ID: m.AlbumID}}
+		if model.PlaylistRef(row.Source, row.ID) != want || score.Path != path || !needsCreditCheck(score) {
+			return nil
+		}
+		match = row
 	}
-	return nil
+	return match
+}
+
+func transientPlaylistRead(err error) bool {
+	if err == nil || errors.Is(err, trackmatch.ErrRateLimited) || errors.Is(err, context.Canceled) {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var se *model.SourceError
+	if !errors.As(err, &se) || se.Kind != model.SourceFailed {
+		return false
+	}
+	reason := strings.ToLower(se.Reason)
+	for _, hint := range []string{"timeout", "timed out", "temporarily offline", "connection reset", "unexpected eof", "http 408", "http 500", "http 502", "http 503", "http 504"} {
+		if strings.Contains(reason, hint) {
+			return true
+		}
+	}
+	return false
+}
+
+// Reserve time inside the catalog deadline for one fresh read. Run this
+// inside the shared lookup so a slow source cannot cause a retry per row.
+// A completed response (including an empty or ambiguous one) is final.
+func playlistEvidence[T any](ctx context.Context, source, op string, read func(context.Context) (*T, error)) (*T, error) {
+	for attempt, limit := range []time.Duration{2 * time.Second, 4 * time.Second} {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		start := time.Now()
+		request, cancel := context.WithTimeout(ctx, limit)
+		result, err := read(request)
+		if err == nil {
+			err = request.Err()
+		}
+		cancel()
+		if err == nil {
+			if attempt > 0 {
+				log.Printf("playlist: verify source=%s op=%s recovered elapsed=%s", source, op, time.Since(start).Round(time.Millisecond))
+			}
+			return result, nil
+		}
+		retry := attempt == 0 && ctx.Err() == nil && transientPlaylistRead(err)
+		log.Printf("playlist: verify source=%s op=%s attempt=%d elapsed=%s timeout=%t limited=%t retry=%t", source, op, attempt+1, time.Since(start).Round(time.Millisecond), errors.Is(err, context.DeadlineExceeded), errors.Is(err, trackmatch.ErrRateLimited), retry)
+		if !retry {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return nil, ErrPlaylistUnconfirmed
+}
+
+func (c *Content) playlistAlbum(ctx context.Context, src *plugin.Source, id string, gen uint64) (*model.AlbumPage, error) {
+	return playlistEvidence(ctx, src.ID(), "album", func(request context.Context) (*model.AlbumPage, error) {
+		p := sourceRecallProvider{ctx: request, c: c, src: src, gen: gen, remaining: 1}
+		if page := p.cachedPage(src.ID(), id); page != nil {
+			return page, nil
+		}
+		return p.fetchPage(src, id)
+	})
+}
+
+// Re-read the candidate from its own album, then use its credit and the
+// shorter title to find the original catalog ID in the reverse direction.
+// This evidence is scoped to one recording, never to the entire artist.
+func (c *Content) confirmCredits(ctx context.Context, s *plugin.Source, provider string, t *model.Track, m MatchMeta, gen uint64) (*model.Track, error) {
+	if c.Plugin == nil || t.ID == "" || m.AlbumID == "" || !needsCreditCheck(m.Evidence) {
+		return nil, ErrPlaylistVersion
+	}
+	origin := c.Plugin(t.Source)
+	if origin == nil || origin.ID() != t.Source || !origin.Can(plugin.OpSearch) {
+		return nil, ErrPlaylistVersion
+	}
+	p := sourceRecallProvider{provider: provider}
+	if !p.accepts(m.AlbumID) || !p.accepts(m.TrackID) {
+		return nil, ErrPlaylistVersion
+	}
+	page, err := c.playlistAlbum(ctx, s, m.AlbumID, gen)
+	if err != nil {
+		return nil, err
+	}
+	if page == nil || yearsApart(t.Year, page.Album.Year) || m.Album != "" && page.Album.Name != "" && !strings.EqualFold(m.Album, page.Album.Name) {
+		return nil, ErrPlaylistVersion
+	}
+	song := uniqueCreditMatch(t, page.Tracks, model.PlaylistRef(s.ID(), m.TrackID), m.Evidence.Path)
+	if song == nil || song.ID != m.TrackID || song.Album.ID != m.AlbumID || song.Title != m.Title || song.ArtistNames() != m.Artist {
+		return nil, ErrPlaylistVersion
+	}
+	ref := model.PlaylistRef(t.Source, t.ID)
+	if t.Album.ID != "" {
+		srcPage, err := c.playlistAlbum(ctx, origin, t.Album.ID, gen)
+		if err != nil {
+			return nil, err
+		}
+		if srcPage == nil || differentReleaseDates(srcPage.Album, page.Album) {
+			return nil, ErrPlaylistVersion
+		}
+		if row := uniqueCreditMatch(song, srcPage.Tracks, ref, m.Evidence.Path); row == nil || row.Album.ID != t.Album.ID {
+			return nil, ErrPlaylistVersion
+		}
+	}
+	result, err := playlistEvidence(ctx, origin.ID(), "reverse", func(request context.Context) (*model.SearchResult, error) {
+		back := sourceRecallProvider{ctx: request, c: c, src: origin, gen: gen, remaining: 1}
+		if t.Source == "multisource" {
+			back.provider = ref.Source
+		}
+		back.space = c.matchSpace(t.Source, s.ID(), back.provider)
+		return back.search(t.Title+" "+song.ArtistNames(), model.SearchTracks, 0)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if result == nil || result.Partial || uniqueCreditMatch(song, result.Tracks, ref, m.Evidence.Path) == nil {
+		return nil, ErrPlaylistVersion
+	}
+	return song, nil
 }
 
 // A similar title in a refreshed list cannot confirm the write.
@@ -394,24 +556,46 @@ func (c *Content) catalogSong(s *plugin.Source, list string, t *model.Track) (*m
 		}
 		return &tr, nil
 	}
-	key := c.matchSpace(s.ID(), t.Source, provider) + "catalog/" + inputKey(t)
-	if v := c.cachedCatalogSong(s.ID(), provider, t); v != nil {
-		return v, nil
-	}
+	space := c.matchSpace(s.ID(), t.Source, provider)
+	key := space + "catalog/" + inputKey(t)
 	gen := matchGeneration(c.Data)
+	m, ready := c.cachedCatalogCandidate(key, s.ID(), provider, t)
+	if ready {
+		return &model.Track{Source: s.ID(), ID: m.TrackID, Album: model.AlbumRef{ID: m.AlbumID}}, nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	var stats trackmatch.RecallStats
-	rows, err := c.recall(ctx, s, t, provider, trackmatch.RecallOptions{Catalog: true, Observe: func(v trackmatch.RecallStats) { stats = v }, Limit: 3, Verify: func(v trackmatch.Candidate) (bool, error) { return v.Score.SafeForWrite(), nil }})
-	if err != nil {
-		return nil, err
+	var tr *model.Track
+	if m.TrackID == "" {
+		rows, err := c.recall(ctx, s, t, provider, trackmatch.RecallOptions{
+			Catalog: true, Limit: maxMatchCandidates,
+			Observe: func(v trackmatch.RecallStats) { stats = v },
+			Verify: func(v trackmatch.Candidate) (bool, error) {
+				return v.Score.SafeForWrite() || needsCreditCheck(v.Score) && v.Track.AlbumID != "", nil
+			},
+		})
+		if err != nil {
+			return nil, err
+		}
+		if len(rows) == 0 {
+			return nil, ErrPlaylistVersion
+		}
+		tr, m = rows[0].track, candidateMeta(rows[0])
 	}
-	if len(rows) == 0 || !rows[0].score.evidence.SafeForWrite() {
-		return nil, ErrPlaylistVersion
+	if !m.Evidence.SafeForWrite() {
+		if stats.Failures != 0 || stats.BudgetExhausted || stats.RateLimited {
+			return nil, ErrPlaylistVersion
+		}
+		var err error
+		tr, err = c.confirmCredits(ctx, s, provider, t, m, gen)
+		if err != nil {
+			return nil, err
+		}
 	}
-	tr := rows[0].track
-	if ctx.Err() == nil {
-		c.saveIdentity(key, gen, []MatchMeta{candidateMeta(rows[0])}, stats)
+	if ctx.Err() != nil || space != c.matchSpace(s.ID(), t.Source, provider) || gen != matchGeneration(c.Data) {
+		return nil, ErrPlaylistUnconfirmed
 	}
+	c.saveIdentity(key, gen, []MatchMeta{m}, stats)
 	return tr, nil
 }

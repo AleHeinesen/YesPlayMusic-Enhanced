@@ -674,6 +674,7 @@
   "matchTranslation": "Übersetzung nach Album und Dauer vermutet",
   "matchIncomplete": "Unvollständige Titeldaten",
   "matchCreditsDiffer": "Abweichende Interpreten",
+  "matchVerificationFailed": "Titelprüfung fehlgeschlagen",
   "matchVersionUncertain": "Aufnahmeversion unbestätigt",
   "matchApproximate": "Ungefährer Treffer",
   "matchMatchedFrom": "Zugeordnet: {info}",

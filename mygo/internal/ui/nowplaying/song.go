@@ -15,12 +15,10 @@ import (
 
 func (n *Page) links() links.Links { return links.Links{Navigation: n.Navigation, Content: n.Content} }
 
-func (n *Page) albumOpenButton(t *model.Track, side float32) {
-	parts := n.links().Album(t)
-	if len(parts) == 0 || parts[0].Open == nil {
+func (n *Page) albumOpenButton(open func(), side float32) {
+	if open == nil {
 		return
 	}
-	open := parts[0].Open
 	ui.ButtonBase().Label(l10n.ViewAlbum()).OnClick(open).Group().Style(
 		s.MarginLeft(5), s.Size(side), s.Radius(side/2), s.Align(s.Center), s.Justify(s.Center),
 		s.NoShrink(true), s.Background(white(0.08)), s.Hover(s.Background(white(0.2))),
@@ -56,7 +54,8 @@ func (n *Page) song() {
 					if artists != "" {
 						ui.Text(artists).Style(theme.Text(13, 600, theme.Body), s.TextColor(white(0.65)))
 					}
-					ui.DynamicOn(func() string { return n.Content.DisplayAlbumName(t) }, func(name string) {
+					n.links().WatchAlbum(t, func(part widget.LinkPart) {
+						name := part.Text
 						if name == "" {
 							return
 						}
@@ -64,7 +63,7 @@ func (n *Page) song() {
 							ui.Text(" · ").Style(theme.Text(13, 600, theme.Body), s.TextColor(white(0.45)))
 						}
 						ui.Text(name).Style(theme.Text(13, 600, theme.Body), s.TextColor(white(0.65)))
-						n.albumOpenButton(t, 20)
+						n.albumOpenButton(part.Open, 20)
 					})
 				})
 			})
@@ -104,14 +103,15 @@ func (n *Page) largeWords(song *model.Track) {
 				ui.Text(artists).Style(theme.Text(24, 700, theme.Semi), s.TextColor(white(0.75)))
 			})
 		}
-		ui.DynamicOn(func() string { return n.Content.DisplayAlbumName(song) }, func(name string) {
+		n.links().WatchAlbum(song, func(part widget.LinkPart) {
+			name := part.Text
 			if name == "" {
 				return
 			}
 			fadeIn(160*time.Millisecond, s.Of(s.Align(s.Start), s.MarginTop(8))).Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Wrap(true)).Children(func() {
 					ui.Text(name).Style(theme.Text(15, 600, theme.Body), s.TextColor(white(0.6)))
-					n.albumOpenButton(song, 22)
+					n.albumOpenButton(part.Open, 22)
 				})
 			})
 		})
