@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+## [3.2.18] - 2026-12-29
+
+- 设置中可以一次检查并更新所有插件。 / Check for and install updates for all plugins from Settings.
+- 酷狗缺少专辑信息时，尝试从匹配的其他平台歌曲补全专辑和封面，并保留专辑入口。 / When Kugou lacks album details, matching tracks on other services can supply artwork, album names and links.
+- 改进艺人页面跳转和跨平台匹配缓存，减少重复查找音源。 / Improved artist links and cross-platform match caching to reduce repeated source searches.
+- 添加到歌单时更准确地区分同名歌曲的不同版本，重新核验写入结果，并按平台分组显示歌单。 / The playlist menu groups destinations by service, distinguishes releases with identical track titles more reliably and checks that additions were saved.
+- 改进网易云歌单加载失败后的重试和 macOS Dock 图标刷新。 / Improved retries for failed NetEase playlist loads and icon refreshes in the macOS Dock.
+
 ## [3.2.17] - 2026-12-28
 
 - 跨平台匹配会核对歌名词序、合作歌手、专辑和录音版本。音质菜单会标出近似匹配及原因。 / Cross-platform matching checks title order, featured artists, albums and recording versions. The quality menu explains approximate matches.
@@ -185,7 +193,8 @@ YesPlayMusic 用 Flutter 重写的第一个版本。
 - 日志写进本地文件，设置 → 关于 里可以打开。
 - 匿名使用统计，可以在 设置 → 关于 里关闭。
 
-[Unreleased]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.17...HEAD
+[Unreleased]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.18...HEAD
+[3.2.18]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.17...v3.2.18
 [3.2.17]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.16...v3.2.17
 [3.2.0]: https://github.com/qier222/YesPlayMusic/compare/v3.1.1...v3.2.0
 [3.1.1]: https://github.com/qier222/YesPlayMusic/compare/v3.1.0...v3.1.1
