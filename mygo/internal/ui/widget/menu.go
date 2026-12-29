@@ -137,26 +137,23 @@ func BelowButtonShift(panel, button ui.Element, height float32) s.Attr {
 // BesideRow places a submenu beside its row, with besideRowShift.
 var BesideRow = ui.Placement{Side: ui.SideRight, Align: s.Start, Offset: rowMargin + menuGap, EdgeMargin: menuMargin}
 
-// besideRowShift lines the first item of a submenu height high up with its
-// row, or its last where it has more room above the row. A submenu may learn
-// its items as it shows, and moves above then when there is no room below.
-func besideRowShift(row ui.Element, height func() float32) s.Attr {
+// Keep the first visible items under the pointer when more sources arrive.
+// The initial loading row may move. Once destinations are shown, grow only
+// below them and scroll when the remaining space runs out.
+func besideRowShift(row ui.Element, height, first func() float32) s.Attr {
 	b, win := row.Bounds(), ui.Untrack(ui.Current().Size().Get)
 	down, up := win.Height-menuMargin-(b.Y-rowMargin), b.Y+b.H+rowMargin-menuMargin
-	above := func() bool { return height() > down && up > down }
-	room := func() float32 {
-		if above() {
-			return min(up, win.Height-2*menuMargin)
+	top := func() float32 {
+		h := first()
+		if h > down && up > down {
+			return max(menuMargin, b.Y+b.H+rowMargin-h)
 		}
-		return min(down, win.Height-2*menuMargin)
+		return max(menuMargin, b.Y-rowMargin)
 	}
+	room := func() float32 { return win.Height - menuMargin - top() }
 	return s.Of(s.Dynamic(func() s.Attr { return s.MaxHeight(room()) }), ui.LivePose(func() s.Transform {
 		h := min(height(), room())
-		y := b.Y - rowMargin
-		if above() {
-			y = b.Y + b.H + rowMargin - h
-		}
-		return s.Transform{Y: y - menuTop(b.Y, h, win.Height)}
+		return s.Transform{Y: top() - menuTop(b.Y, h, win.Height)}
 	}))
 }
 
@@ -167,6 +164,7 @@ func menuTop(y, height, window float32) float32 {
 
 // MenuRow is what an item of a menu shows.
 type MenuRow struct {
+	Subtitle    string // A playlist source stays visible when its section heading scrolls away.
 	Icon, Label string // Icon before the label, "" for none
 	Danger      bool   // for what cannot be undone
 	Checked     bool
@@ -199,11 +197,21 @@ func MenuItem(item ui.Element, r MenuRow) ui.Element {
 	if r.Open != nil {
 		item.Style(s.When(r.Open, lit))
 	}
+	if r.Subtitle != "" {
+		item.Value(r.Subtitle)
+	}
 	return item.Label(r.Label).Children(func() {
 		if r.Icon != "" {
 			Icon(r.Icon, 20, tint).Style(s.MarginRight(10))
 		}
-		ui.Text(r.Label).Style(s.Grow(1), s.MinWidth(0), theme.Text(14, 600, theme.Body), s.TextColor(text))
+		if r.Subtitle == "" {
+			ui.Text(r.Label).Style(s.Grow(1), s.MinWidth(0), theme.Text(14, 600, theme.Body), s.TextColor(text))
+		} else {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+				ui.Text(r.Label).Style(s.Width(s.Fill), theme.Text(13, 600, theme.Body), s.FixedLineHeight(16), s.TextColor(text))
+				ui.Text(r.Subtitle).Style(s.Width(s.Fill), theme.Text(10, 500, theme.Body), s.FixedLineHeight(12), s.TextColor(theme.Muted))
+			})
+		}
 		if r.DisabledReason != nil {
 			ui.Dynamic(func() {
 				if reason := r.DisabledReason(); reason != "" {
@@ -224,6 +232,34 @@ func MenuItem(item ui.Element, r MenuRow) ui.Element {
 // may tell its height as it changes; height is the one at first, 0 for not
 // known yet.
 func Submenu(menu *ui.MenuParts, r MenuRow, height float32, items func(sub *ui.MenuParts, height func(float32))) {
+	ScrollSubmenu(menu, r, height, func(sub *ui.MenuParts, set func(float32), _ MenuViewport) { items(sub, set) })
+}
+
+// MenuViewport tracks rows in a scrollable submenu.
+type MenuViewport struct {
+	panel  ui.Element
+	scroll *ui.ScrollState
+}
+
+// Visible compares both boxes in layout coordinates. The submenu's live
+// translation moves both boxes together, whereas InView compares the posed
+// row to an untransformed scroll clip and can miss the first several rows.
+func (v MenuViewport) Visible(item ui.Element) ui.Reader[bool] {
+	size, row := v.panel.Size(), item.Size()
+	return ui.NewMemo(func() bool {
+		h := size.Get().Height
+		if row.Get().Height == 0 || h <= 2*menuPad {
+			return false
+		}
+		v.scroll.Y() // Track scroll changes, which LayoutBounds alone does not.
+		r := item.LayoutBounds()
+		y := r.Y - v.panel.LayoutBounds().Y
+		return y+r.H > menuPad && y < h-menuPad
+	})
+}
+
+// ScrollSubmenu also supplies the viewport for lazy menu items.
+func ScrollSubmenu(menu *ui.MenuParts, r MenuRow, height float32, items func(sub *ui.MenuParts, height func(float32), view MenuViewport)) {
 	sub := menu.Submenu()
 	open := ui.NewSignal(false)
 	r.Open = open.Get
@@ -232,7 +268,16 @@ func Submenu(menu *ui.MenuParts, r MenuRow, height float32, items func(sub *ui.M
 		open.Set(true)
 		ui.OnCleanup(func() { open.Set(false) })
 		tall := ui.NewSignal(height)
-		MenuPanel(panel, besideRowShift(sub.Trigger, tall.Get), func() { items(sub, tall.Set) })
+		place := ui.NewScrollState()
+		first := ui.NewSignal(height)
+		menuPanel(panel, besideRowShift(sub.Trigger, tall.Get, first.Get), place, 16, nil, func() {
+			items(sub, func(h float32) {
+				if first.Peek() == 0 && h > MenuHeight(1, 0, false) {
+					first.Set(h)
+				}
+				tall.Set(h)
+			}, MenuViewport{panel, place})
+		})
 	}, BesideRow)
 }
 

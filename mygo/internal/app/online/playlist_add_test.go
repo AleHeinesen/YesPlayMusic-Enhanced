@@ -132,3 +132,104 @@ func TestPlaylistSongDoesNotDropVersionDuringNormalization(t *testing.T) {
 		t.Error("different versions collapsed")
 	}
 }
+
+func TestPlaylistSingleSearchHitMayBeAnotherRelease(t *testing.T) {
+	const fixture = `
+ const artists=[{name:"Nova"}]
+ function page(id){
+  const album={id,name:"Winter",artists,released:id==="original"?"2019-04-28":"2020-06-30"}
+  return {album,tracks:["Orbit","Rain","Snow","Sun","Cloud"].map((name,i)=>({id:id+i,name,album,artists,duration:180000}))}
+ }
+ export function album({id}){return page(id)}
+ export function search({kind}){
+  if(kind==="albums")return {albums:[page("other").album]}
+  return {tracks:[{...page("other").tracks[0],album:{id:"other",name:"Winter"}}]}
+ }`
+	s := startStatsTestPlugin(t, "netease", fixture)
+	src := startStatsTestPlugin(t, "base", fixture)
+	c := &Content{Plugin: func(id string) *plugin.Source {
+		if id == "base" {
+			return src
+		}
+		return s
+	}, Data: &Data{Dir: t.TempDir()}}
+	page, err := src.Album("original")
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := page.Tracks[0]
+	input.Year = 0
+	if got, err := c.catalogSong(s, "list", input); got != nil || err == nil {
+		t.Errorf("substituted the only available edition: %v", got)
+	}
+	c.Data = &Data{Dir: t.TempDir()}
+	_, _, _ = c.matchTrackInSource(s, input, input.Key())
+	if got, err := c.catalogSong(s, "list", input); got != nil || err == nil {
+		t.Errorf("listening cache substituted edition: %v", got)
+	}
+}
+
+func TestPlaylistClickRechecksAfterExternalAdd(t *testing.T) {
+	s := startStatsTestPlugin(t, "netease", `
+ let writes=0
+ export function playlist({id}){return {id,name:String(writes),tracks:host.setting("added")?[{id:"2020",name:"Orbit"}]:[]}}
+ export function addToPlaylist(){writes++}
+ `)
+	c := matchingContent(t, s)
+	track := &model.Track{Source: s.ID(), ID: "2020", Title: "Orbit"}
+	d, err := s.Playlist("list")
+	if err != nil || c.PlaylistCheck(s.ID(), track)(d) != nil {
+		t.Fatal("empty list was disabled")
+	}
+	if err := s.SetSetting("added", "1"); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := c.writePlaylistTrack(s.ID(), playlistTarget{c.Space(s.ID()), "list"}, track, false)
+	if err != ErrPlaylistDuplicate || fresh == nil || fresh.Name != "0" || !containsPlaylistRef(fresh, track) {
+		t.Fatal("lost concurrent edit", fresh, err)
+	}
+}
+
+func TestPlaylistNativeIdentityOverridesSameISRC(t *testing.T) {
+	a := matchingTarget("Orbit")
+	a.ISRC = "USABC2200001"
+	a.Source = "netease"
+	a.Album.ID = "old"
+	b := *a
+	b.ID, b.Album.ID = "new", "new"
+	if samePlaylistSong(a, &b) {
+		t.Error("recording shared by two distinct native editions")
+	}
+	b.Source, b.ID, b.Album.ID = "multisource", "netease:"+a.ID, "netease:old"
+	if !samePlaylistSong(a, &b) {
+		t.Error("lost original ID through wrapper")
+	}
+}
+
+func TestPlaylistRejectsWrongDestination(t *testing.T) {
+	for _, stage := range []string{"before", "after", "partial", "missing"} {
+		t.Run(stage, func(t *testing.T) {
+			s := startStatsTestPlugin(t, "netease", `
+ let writes=0
+ export function playlist({id}){
+ if(id==="stats")return {id,name:String(writes)};
+ const stage="`+stage+`"
+ if(stage==="partial")return {id,trackCount:42,tracks:[]}
+ if(stage==="missing")return {id}
+ return {id:stage==="before"||writes?"other":id,name:"Shared",tracks:writes?[{id:"2020",name:"Orbit"}]:[]}
+ }
+ export function addToPlaylist(){writes++}
+ `)
+			c := matchingContent(t, s)
+			d, err := c.writePlaylistTrack(s.ID(), playlistTarget{c.Space(s.ID()), "target"}, &model.Track{Source: s.ID(), ID: "2020", Title: "Orbit"}, false)
+			count, readErr := s.Playlist("stats")
+			want := "0"
+			if stage == "after" {
+				want = "1"
+			}
+			if readErr != nil || err != ErrPlaylistUnconfirmed || d != nil || count.Name != want {
+				t.Fatalf("err=%v detail=%v writes=%s want %s", err, d != nil, count.Name, want)
+			}
+		})
+	}
+}

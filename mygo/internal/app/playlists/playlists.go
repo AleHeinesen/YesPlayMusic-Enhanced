@@ -29,7 +29,13 @@ type Cache interface {
 	DeleteDetail(source, id string)
 }
 
-const defaultDetailFresh = 10 * time.Minute
+const (
+	defaultDetailFresh = 10 * time.Minute
+	previewReuse       = 30 * time.Second
+	previewLimit       = 4
+	previewBudget      = 12 * time.Second // Includes time waiting in the queue.
+	previewTimeout     = 8 * time.Second  // Leave room for another request if a slot stalls.
+)
 
 // Op is something a source can do with its playlists.
 type Op string
@@ -101,18 +107,22 @@ type Sources interface {
 // made since, and the songs of any playlist opened. A source is told by its
 // ID, "" for the one in use.
 type Playlists struct {
-	of         Sources
-	post       func(func())
-	list       *ui.Signal[[]model.Playlist]
-	loading    *ui.Signal[bool]
-	err        *ui.Signal[error]
-	shown      string                      // the source list is of
-	others     map[string][]model.Playlist // the lists of the sources used before
-	turn       int                         // of the reading whose answer counts
-	details    map[key]*Detail
-	previews   []func()
-	previewing int
-	moving     map[key]bool
+	of          Sources
+	post        func(func())
+	list        *ui.Signal[[]model.Playlist]
+	loading     *ui.Signal[bool]
+	err         *ui.Signal[error]
+	shown       string                      // the source list is of
+	others      map[string][]model.Playlist // the lists of the sources used before
+	turn        int                         // of the reading whose answer counts
+	details     map[key]*Detail
+	directories map[string]*directoryRead
+	previews    []preview
+	previewing  int
+	moving      map[key]bool
+	changes     map[key][]func()
+	// Space identifies the active account of a source, including during writes.
+	Space func(source string) string
 	// saved are the playlists of others in the user's library.
 	saved  *ui.Signal[map[key]bool]
 	saving map[key]bool
@@ -137,11 +147,15 @@ type key struct{ source, id string }
 
 // Detail is a playlist with its songs, as it is read.
 type Detail struct {
-	value       *ui.Signal[*model.PlaylistDetail]
-	err         *ui.Signal[error]
-	at          time.Time
-	refreshing  bool
-	needsEnrich bool
+	previewPending *ui.Signal[bool]
+	previewFailed  *ui.Signal[bool]
+	value          *ui.Signal[*model.PlaylistDetail]
+	err            *ui.Signal[error]
+	at             time.Time
+	verifiedAt     time.Time // Last live read, never inferred from disk freshness.
+	cancelPreview  context.CancelFunc
+	refreshing     bool
+	needsEnrich    bool
 }
 
 func (p *Playlists) detailFresh() time.Duration {
@@ -157,8 +171,20 @@ func (d *Detail) Value() ui.Reader[*model.PlaylistDetail] { return d.value }
 // Err is why it could not be read, nil when it could.
 func (d *Detail) Err() ui.Reader[error] { return d.err }
 
+// PreviewPending means there is no usable snapshot to check yet. A cached
+// result is provisional: every write still reads the provider independently.
+func (d *Detail) PreviewPending() bool {
+	return (d.value.Get() == nil || d.previewFailed.Get()) && d.previewPending.Get()
+}
+
+// PreviewRefreshing also covers a live check with cached rows already visible.
+func (d *Detail) PreviewRefreshing() bool { return d.previewPending.Get() }
+
+// PreviewFailed distinguishes a failed refresh from an empty playlist.
+func (d *Detail) PreviewFailed() bool { return d.previewFailed.Get() }
+
 func newDetail() *Detail {
-	return &Detail{value: ui.NewSignalFunc[*model.PlaylistDetail](nil, nil), err: ui.NewSignalFunc[error](nil, nil)}
+	return &Detail{previewPending: ui.NewSignal(false), previewFailed: ui.NewSignal(false), value: ui.NewSignalFunc[*model.PlaylistDetail](nil, nil), err: ui.NewSignalFunc[error](nil, nil)}
 }
 
 // only is the one source there is.
@@ -180,7 +206,27 @@ func NewOf(sources Sources, post func(func())) *Playlists {
 	return p
 }
 
+// A menu can still hold a detail after an account or cache change. Settle
+// those subscriptions before dropping the queued work or its late reply.
+func (p *Playlists) discard(k key) {
+	if d := p.details[k]; d != nil {
+		delete(p.details, k)
+		if d.cancelPreview != nil {
+			d.cancelPreview()
+		}
+		d.previewFailed.Set(true)
+		d.previewPending.Set(false)
+	}
+}
+
 func (p *Playlists) forget() {
+	for source := range p.directories {
+		p.cancelDirectory(source)
+	}
+	p.directories = map[string]*directoryRead{}
+	for k := range p.details {
+		p.discard(k)
+	}
 	p.details = map[key]*Detail{}
 	p.previews = nil
 	p.moving = map[key]bool{}
@@ -223,6 +269,18 @@ func (p *Playlists) Switch() {
 	p.Load()
 }
 
+type directoryRead struct {
+	cancel  context.CancelFunc
+	waiters []func([]model.Playlist, error)
+}
+
+func (p *Playlists) cancelDirectory(source string) {
+	if read := p.directories[source]; read != nil {
+		delete(p.directories, source)
+		read.cancel()
+	}
+}
+
 // Of gives done the playlists of any source, once read: those kept at once.
 func (p *Playlists) Of(source string, done func([]model.Playlist, error)) {
 	source = p.key(source, "").source
@@ -248,35 +306,55 @@ func (p *Playlists) Of(source string, done func([]model.Playlist, error)) {
 		done(nil, &model.SourceMissing{ID: source})
 		return
 	}
-	p.run(func(ctx context.Context) func() {
+	if read := p.directories[source]; read != nil {
+		read.waiters = append(read.waiters, done)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), previewBudget)
+	read := &directoryRead{cancel, []func([]model.Playlist, error){done}}
+	p.directories[source] = read
+	go func() {
+		defer cancel()
 		list, err := src.Playlists(ctx)
-		return func() {
-			if err == nil {
-				if p.Cache != nil {
-					p.Cache.WriteList(source, list)
-				}
-				if source != p.shown {
-					p.others[source] = list
+		p.post(func() {
+			if p.directories[source] != read {
+				list, err = nil, context.Canceled
+			} else {
+				delete(p.directories, source)
+				if err == nil {
+					if p.Cache != nil {
+						p.Cache.WriteList(source, list)
+					}
+					if source != p.shown {
+						p.others[source] = list
+					}
 				}
 			}
-			done(list, err)
-		}
-	})
+			for _, f := range read.waiters {
+				f(list, err)
+			}
+		})
+	}()
 }
 
 // Changed has what was kept of a playlist, whose songs changed elsewhere than
 // here, read again, and the playlists of its source. id is "" for a new one.
 func (p *Playlists) Changed(source, id string) {
 	k := p.key(source, id)
-	delete(p.details, k)
-	delete(p.others, k.source)
-	if p.Cache != nil {
-		if k.id != "" {
-			p.Cache.DeleteDetail(k.source, k.id)
-		}
-		p.Cache.DeleteList(k.source)
+	p.discard(k)
+	if p.Cache != nil && k.id != "" {
+		p.Cache.DeleteDetail(k.source, k.id)
 	}
-	if k.source == p.shown {
+	p.reloadDirectory(k.source)
+}
+
+func (p *Playlists) reloadDirectory(source string) {
+	p.cancelDirectory(source)
+	delete(p.others, source)
+	if p.Cache != nil {
+		p.Cache.DeleteList(source)
+	}
+	if source == p.shown {
 		p.Load()
 	}
 }
@@ -290,8 +368,13 @@ func (p *Playlists) ClearCache() {
 
 // Forget forgets the playlists of a source not in use, whose account changed.
 func (p *Playlists) Forget(source string) {
+	p.cancelDirectory(source)
 	delete(p.others, source)
-	maps.DeleteFunc(p.details, func(k key, _ *Detail) bool { return k.source == source })
+	for k := range p.details {
+		if k.source == source {
+			p.discard(k)
+		}
+	}
 }
 
 // Reset forgets all that was read, as another account came, and reads the
@@ -452,21 +535,21 @@ func (p *Playlists) keep(saved map[key]bool, change func(map[key]bool)) {
 // while detaching older requests that could otherwise restore stale rows.
 func (p *Playlists) Confirmed(source, id string, v *model.PlaylistDetail) {
 	k := p.key(source, id)
-	old := p.details[k]
-	p.Changed(source, id)
 	if v == nil {
+		p.Changed(source, id)
 		return
 	}
-	d := newDetail()
-	if old != nil {
-		d.value, d.err = old.value, old.err
-	}
-	p.details[k] = d
+	d := p.replaceDetail(k)
+	p.reloadDirectory(k.source)
+	p.refreshMirror(k)
 	fillMissingCover(v)
 	d.at = time.Now()
+	d.verifiedAt = d.at
 	d.needsEnrich = p.NeedsEnrich != nil && p.NeedsEnrich(v)
 	d.err.Set(nil)
 	d.value.Set(v)
+	d.previewFailed.Set(false)
+	d.previewPending.Set(false)
 	if p.Cache != nil {
 		p.Cache.WriteDetail(k.source, k.id, v)
 	}
@@ -501,41 +584,95 @@ func (p *Playlists) stale(d *Detail) bool {
 	return d.at.IsZero() || time.Since(d.at) >= p.detailFresh()
 }
 
-// Preview checks visible add-menu destinations without triggering artwork
-// or artist lookups. Discard queued reads once their rows leave the menu.
+type preview struct {
+	k        key
+	d        *Detail
+	visible  []func() bool
+	deadline time.Time
+}
+
+// Preview returns the cached snapshot immediately and refreshes visible
+// destinations. Reopening a menu or scrolling back shares a recent live read.
 func (p *Playlists) Preview(source, id string, visible func() bool) *Detail {
 	k := p.key(source, id)
 	d := p.cachedDetail(k)
-	if !d.refreshing && p.stale(d) {
-		p.previews = append(p.previews, func() {
-			if p.details[k] != d || d.refreshing || !p.stale(d) || !visible() || p.of.At(k.source) == nil {
-				return
-			}
-			p.previewing++
-			p.readDetail(k, d, true, func(*model.PlaylistDetail, error) {
-				p.previewing--
-				p.startPreviews()
-			})
-		})
-		p.startPreviews()
+	if !visible() {
+		return d
 	}
+	if !d.previewPending.Peek() && !d.previewFailed.Peek() && !p.stale(d) && time.Since(d.verifiedAt) < previewReuse {
+		return d
+	}
+	p.queuePreview(k, d, visible)
 	return d
 }
 
+// VerifyDuplicate gives an otherwise unclickable destination the same chance
+// to observe changes from another client as the pre-write check. A read made
+// since this row appeared already counts, including one shared by two menus.
+func (p *Playlists) VerifyDuplicate(source, id string, d *Detail, shownAt time.Time, visible func() bool) {
+	k := p.key(source, id)
+	if d == nil || p.details[k] != d || !d.verifiedAt.Before(shownAt) || d.previewPending.Peek() || d.previewFailed.Peek() || !visible() {
+		return
+	}
+	p.queuePreview(k, d, visible)
+}
+
+func (p *Playlists) queuePreview(k key, d *Detail, visible func() bool) {
+	d.previewPending.Set(true)
+	if d.refreshing {
+		return
+	}
+	for i := range p.previews {
+		q := &p.previews[i]
+		if q.d == d {
+			q.visible = append(q.visible, visible)
+			return
+		}
+	}
+	p.previews = append(p.previews, preview{k, d, []func() bool{visible}, time.Now().Add(previewBudget)})
+	p.startPreviews()
+}
+
 func (p *Playlists) startPreviews() {
-	for p.previewing < 2 && len(p.previews) > 0 {
-		next := p.previews[0]
-		p.previews[0] = nil
-		p.previews = p.previews[1:]
-		next()
+	for p.previewing < previewLimit && len(p.previews) > 0 {
+		// Cold rows need a network slot before background refreshes do.
+		i := slices.IndexFunc(p.previews, func(q preview) bool { return q.d.value.Peek() == nil || q.d.previewFailed.Peek() })
+		i = max(i, 0)
+		q := p.previews[i]
+		p.previews = slices.Delete(p.previews, i, i+1)
+		d := q.d
+		if p.details[q.k] != d || d.refreshing || !d.previewPending.Peek() {
+			continue
+		}
+		if !slices.ContainsFunc(q.visible, func(visible func() bool) bool { return visible() }) {
+			d.previewPending.Set(false)
+			continue
+		}
+		if p.of.At(q.k.source) == nil || time.Until(q.deadline) <= 0 {
+			d.previewFailed.Set(true)
+			d.previewPending.Set(false)
+			continue
+		}
+		deadline := time.Now().Add(previewTimeout)
+		if q.deadline.Before(deadline) {
+			deadline = q.deadline
+		}
+		p.previewing++
+		p.readDetail(q.k, d, deadline, func(*model.PlaylistDetail, error) {
+			p.previewing--
+			p.startPreviews()
+		})
 	}
 }
 
-// Detail shows cached songs immediately and refreshes stale details.
+// Detail shows cached songs immediately. Other instances can change an
+// editable list without invalidating this instance's disk snapshot.
 func (p *Playlists) Detail(source, id string) *Detail {
 	k := p.key(source, id)
 	d := p.cachedDetail(k)
-	if !d.refreshing && (d.needsEnrich || p.stale(d)) {
+	v := d.value.Peek()
+	editable := v != nil && v.Mine && !v.Fixed
+	if !d.refreshing && (d.needsEnrich || p.stale(d) || editable && time.Since(d.verifiedAt) >= previewReuse) {
 		if d.err.Peek() != nil {
 			d.err.Set(nil)
 		}
@@ -546,10 +683,10 @@ func (p *Playlists) Detail(source, id string) *Detail {
 
 // read reads a playlist into d, and gives it to done.
 func (p *Playlists) read(k key, d *Detail, done func(*model.PlaylistDetail, error)) {
-	p.readDetail(k, d, false, done)
+	p.readDetail(k, d, time.Time{}, done)
 }
 
-func (p *Playlists) readDetail(k key, d *Detail, preview bool, done func(*model.PlaylistDetail, error)) {
+func (p *Playlists) readDetail(k key, d *Detail, deadline time.Time, done func(*model.PlaylistDetail, error)) {
 	src := p.of.At(k.source)
 	if src == nil {
 		return
@@ -558,13 +695,30 @@ func (p *Playlists) readDetail(k key, d *Detail, preview bool, done func(*model.
 		return
 	}
 	d.refreshing = true
+	preview := !deadline.IsZero()
+	var previewCtx context.Context
+	var cancel context.CancelFunc
+	if preview {
+		previewCtx, cancel = context.WithDeadline(context.Background(), deadline)
+		d.cancelPreview = cancel
+	}
 	p.run(func(ctx context.Context) func() {
+		if preview {
+			defer cancel()
+			ctx = previewCtx
+		}
 		v, err := src.Playlist(ctx, k.id)
+		if err == nil && preview && (v.ID != k.id || v.Source != "" && v.Source != k.source) {
+			err = errUnconfirmed
+		}
 		if err == nil && !preview && p.Enrich != nil {
 			p.Enrich(&v)
 		}
 		return func() {
 			d.refreshing = false
+			if preview {
+				d.cancelPreview = nil
+			}
 			if p.details[k] != d {
 				if done != nil {
 					if err == nil {
@@ -582,6 +736,7 @@ func (p *Playlists) readDetail(k key, d *Detail, preview bool, done func(*model.
 				fillMissingCover(&v)
 				d.needsEnrich = preview && p.NeedsEnrich != nil && p.NeedsEnrich(&v)
 				d.at = time.Now()
+				d.verifiedAt = d.at
 				if p.Cache != nil {
 					p.Cache.WriteDetail(k.source, k.id, &v)
 				}
@@ -597,6 +752,10 @@ func (p *Playlists) readDetail(k key, d *Detail, preview bool, done func(*model.
 				}
 			} else if d.value.Peek() == nil {
 				d.err.Set(err)
+			}
+			if err == nil || d.previewPending.Peek() {
+				d.previewFailed.Set(err != nil)
+				d.previewPending.Set(false)
 			}
 			if done != nil {
 				done(d.value.Peek(), err)
@@ -892,38 +1051,10 @@ func (p *Playlists) Delete(source, id string, done func(error)) {
 				} else if p.Cache != nil {
 					p.Cache.DeleteList(k.source)
 				}
-				delete(p.details, k)
+				p.discard(k)
 				if p.Cache != nil {
 					p.Cache.DeleteDetail(k.source, k.id)
 				}
-			}
-			done(err)
-		}
-	})
-}
-
-// Remove takes a song out of a playlist, and tells done whether it did.
-func (p *Playlists) Remove(source, id string, t *model.Track, done func(error)) {
-	if !p.Can(source, OpRemove) {
-		return
-	}
-	k, src := p.key(source, id), p.at(source)
-	name := p.playlistName(k)
-	p.run(func(ctx context.Context) func() {
-		err := src.Remove(ctx, id, []string{t.ID})
-		return func() {
-			if err == nil {
-				p.edit(k, nil, func(rows []model.PlaylistRow) []model.PlaylistRow {
-					return slices.DeleteFunc(rows, func(r model.PlaylistRow) bool { return r.Track.Key() == t.Key() })
-				})
-				p.notifyChange(ChangeEvent{
-					Action:       "remove",
-					Source:       k.source,
-					PlaylistID:   k.id,
-					PlaylistName: name,
-					Summary:      t.Title,
-					Tracks:       []*model.Track{t},
-				})
 			}
 			done(err)
 		}

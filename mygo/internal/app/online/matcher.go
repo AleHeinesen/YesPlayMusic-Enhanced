@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log"
-	"net/url"
 	"reflect"
 	"strconv"
 	"strings"
@@ -89,14 +88,22 @@ func toMatchTrack(t *model.Track) trackmatch.Track {
 // retaining full *model.Track objects (including Cover and Album.ID) so
 // MatchMeta preserves rich display metadata after trackmatch finishes ranking.
 type sourceRecallProvider struct {
-	c               *Content
-	src             *plugin.Source
-	ctx             context.Context
-	provider, space string
-	gen             uint64
-	byID            map[string][]*model.Track
-	observe         func(*model.Track)
-	partial         bool
+	c                  *Content
+	src                *plugin.Source
+	ctx                context.Context
+	provider, space    string
+	gen                uint64
+	sample             []*model.Track
+	byID               map[string][]*model.Track
+	observe            func(*model.Track)
+	partial, failed    bool
+	target             *model.Track
+	link               *releaseLink
+	warm               *model.AlbumPage
+	checked, uncertain bool
+	catalog            bool
+	remaining          int
+	exhausted, limited bool
 }
 
 func (p *sourceRecallProvider) remember(t *model.Track) {
@@ -126,14 +133,22 @@ func (p *sourceRecallProvider) original(x trackmatch.Track) *model.Track {
 }
 
 func (p *sourceRecallProvider) search(query string, kind model.SearchKind, offset int) (*model.SearchResult, error) {
+	if !p.permitCall() {
+		return nil, nil
+	}
 	key := p.space + "query/" + string(kind) + "/" + strconv.Itoa(offset) + "/" + matchDigest(query)
 	res, err := sharedMatchRequest(p.ctx, p.c, p.src.ID(), key, func(ctx context.Context) (*model.SearchResult, error) {
-		result, err := p.src.SearchContext(ctx, query, kind, offset, p.provider, true)
-		if err == nil && result != nil && p.c != nil && ctx.Err() == nil {
-			p.c.requests.learn(p.space, result.Tracks)
-		}
-		return result, err
+		return p.src.SearchContext(ctx, query, kind, offset, p.provider, true)
 	})
+	if err == nil && res != nil && !res.Partial && p.c != nil {
+		p.sample = append(p.sample, res.Tracks[:min(len(res.Tracks), 2048-len(p.sample))]...)
+	}
+	if err != nil {
+		p.failed = true
+	}
+	if errors.Is(err, trackmatch.ErrRateLimited) {
+		p.limited = true
+	}
 	if res != nil && res.Partial {
 		p.partial = true
 	}
@@ -145,18 +160,20 @@ func (p *sourceRecallProvider) SearchTracks(query string) ([]trackmatch.Track, e
 	return rows, err
 }
 func (p *sourceRecallProvider) SearchTrackPage(query string, offset int) ([]trackmatch.Track, int, error) {
+	if page := p.warm; page != nil {
+		p.warm = nil
+		if rows := p.matchingRows(page.Tracks); len(trackMatcher.RankCandidates(toMatchTrack(p.target), rows, 1)) > 0 {
+			return rows, 0, nil
+		}
+	}
 	res, err := p.search(query, model.SearchTracks, offset)
 	if err != nil || res == nil {
 		return nil, 0, err
 	}
-	var out []trackmatch.Track
-	for _, tr := range res.Tracks {
-		if tr == nil || tr.ID == "" || p.provider != "" && !strings.HasPrefix(tr.ID, p.provider+":") {
-			continue
-		}
-		p.remember(tr)
-		out = append(out, toMatchTrack(tr))
+	if page := p.resolveRelease(res.Tracks); page != nil {
+		return p.matchingRows(page.Tracks), 0, nil
 	}
+	out := p.matchingRows(res.Tracks)
 	next := 0
 	if res.More && len(res.Tracks) > 0 {
 		next = res.NextOffset
@@ -168,7 +185,7 @@ func (p *sourceRecallProvider) SearchTrackPage(query string, offset int) ([]trac
 }
 
 func (p *sourceRecallProvider) SearchAlbums(query string) ([]trackmatch.Album, error) {
-	if !p.src.Can(plugin.OpAlbum) {
+	if p.link != nil || !p.src.Can(plugin.OpAlbum) {
 		return nil, trackmatch.ErrUnsupported
 	}
 	res, err := p.search(query, model.SearchAlbums, 0)
@@ -192,96 +209,46 @@ func (p *sourceRecallProvider) SearchAlbums(query string) ([]trackmatch.Album, e
 }
 
 func (p *sourceRecallProvider) GetAlbum(albumID string) (*trackmatch.AlbumPage, error) {
-	if !p.src.Can(plugin.OpAlbum) {
+	if !p.src.Can(plugin.OpAlbum) || !p.accepts(albumID) || p.link != nil && p.link.AlbumID != albumID {
 		return nil, nil
 	}
-	key := p.space + "body/" + url.PathEscape(albumID)
-	if p.c != nil {
-		if box, ok := peekMatch[cachedAlbumTracksBox](p.c.Data, key, PolicyAlbum); ok && box.Album.ID == albumID {
-			v := &trackmatch.AlbumPage{Album: box.Album}
-			for _, tr := range box.Tracks {
-				if tr != nil && tr.ID != "" {
-					p.remember(tr)
-					v.Tracks = append(v.Tracks, toMatchTrack(tr))
-				}
-			}
-			if len(v.Tracks) > 0 {
-				return v, nil
-			}
+	page := p.cachedPage(p.src.ID(), albumID)
+	if page == nil {
+		var err error
+		page, err = p.fetchPage(p.src, albumID)
+		if err != nil || page == nil {
+			return nil, err
 		}
 	}
-	page, err := sharedMatchRequest(p.ctx, p.c, p.src.ID(), key, func(ctx context.Context) (*model.AlbumPage, error) {
-		return p.src.AlbumContext(ctx, albumID)
-	})
-	if err != nil || page == nil {
-		return nil, err
-	}
-	tracks := make([]trackmatch.Track, 0, len(page.Tracks))
-	for _, tr := range page.Tracks {
-		if tr == nil || tr.ID == "" {
-			continue
-		}
-		p.remember(tr)
-		tracks = append(tracks, toMatchTrack(tr))
-	}
-	var al trackmatch.Album
-	if page.Album != nil {
-		al = trackmatch.Album{
-			ID:      page.Album.ID,
-			Name:    page.Album.Name,
-			Artists: toMatchArtists(albumArtistRefs(page.Album)),
-			Year:    page.Album.Year,
-			Count:   page.Album.Count,
-		}
-	}
-	return &trackmatch.AlbumPage{
-		Album:  al,
-		Tracks: tracks,
-	}, nil
+	return &trackmatch.AlbumPage{Album: matchAlbumFields(page.Album), Tracks: p.matchingRows(page.Tracks)}, nil
 }
 
-type cachedAlbumTracksBox struct {
-	Album  trackmatch.Album
-	Tracks []*model.Track
+func matchAlbumFields(a *model.Album) trackmatch.Album {
+	return trackmatch.Album{ID: a.ID, Name: a.Name, Artists: toMatchArtists(albumArtistRefs(a)), Year: a.Year, Count: a.Count}
 }
 
+// The library's name-based album index is only a hint for inputs without
+// an origin album ID. It must never override an independently verified link.
 type diskAlbumCache struct{ p *sourceRecallProvider }
 
 func (d diskAlbumCache) GetAlbum(key string) (trackmatch.CachedAlbum, bool) {
 	p := d.p
-	id, ok := peekMatch[string](p.c.Data, p.space+"index/"+matchDigest(key), PolicyAlbum)
-	if !ok || *id == "" {
+	id, ok := peekMatch[string](p.c.Data, p.space+"index/"+matchDigest(key), identityPolicy)
+	if !ok || !p.accepts(*id) {
 		return trackmatch.CachedAlbum{}, false
 	}
-	box, ok := peekMatch[cachedAlbumTracksBox](p.c.Data, p.space+"body/"+url.PathEscape(*id), PolicyAlbum)
-	if !ok || box.Album.ID != *id {
+	page := p.cachedPage(p.src.ID(), *id)
+	if page == nil || yearsApart(p.target.Year, page.Album.Year) {
 		return trackmatch.CachedAlbum{}, false
 	}
-	v := trackmatch.CachedAlbum{Album: box.Album, AlbumID: *id}
-	for _, tr := range box.Tracks {
-		if tr != nil && tr.ID != "" {
-			p.remember(tr)
-			v.Tracks = append(v.Tracks, toMatchTrack(tr))
-		}
-	}
-	return v, len(v.Tracks) > 0
+	return trackmatch.CachedAlbum{Album: matchAlbumFields(page.Album), AlbumID: *id, Tracks: p.matchingRows(page.Tracks)}, true
 }
 func (d diskAlbumCache) PutAlbum(key string, val trackmatch.CachedAlbum) {
 	p := d.p
-	if p.partial || p.ctx.Err() != nil || val.AlbumID == "" || len(val.Tracks) == 0 {
+	if p.partial || p.failed || p.exhausted || p.limited || p.uncertain || p.ctx.Err() != nil || !p.accepts(val.AlbumID) || yearsApart(p.target.Year, val.Album.Year) {
 		return
 	}
-	box := cachedAlbumTracksBox{Album: val.Album}
-	for _, x := range val.Tracks {
-		if tr := p.original(x); tr != nil {
-			box.Tracks = append(box.Tracks, tr)
-		}
-	}
-	if len(box.Tracks) != len(val.Tracks) {
-		return
-	}
-	matchStore(p.c.Data, p.space+"body/"+url.PathEscape(val.AlbumID), PolicyAlbum, &box, p.gen)
-	matchStore(p.c.Data, p.space+"index/"+matchDigest(key), PolicyAlbum, val.AlbumID, p.gen)
+	matchStore(p.c.Data, p.space+"index/"+matchDigest(key), identityPolicy, val.AlbumID, p.gen)
 }
 
 func (c *Content) searchTrackMatches(src *plugin.Source, t *model.Track, limit int) ([]rankedCandidate, error) {
@@ -302,20 +269,52 @@ func (c *Content) recallObserved(ctx context.Context, src *plugin.Source, t *mod
 		queryCtx, cancel = context.WithDeadline(ctx, deadline.Add(-opts.Reserve))
 		defer cancel()
 	}
-	prov := &sourceRecallProvider{c: c, src: src, ctx: queryCtx, provider: provider, observe: observe}
+	limit := opts.MaxCalls
+	if limit <= 0 {
+		limit = trackMatcher.Tables.Config.Recall.MaxProviderCalls
+	}
+	prov := &sourceRecallProvider{catalog: opts.Catalog, target: t, remaining: limit, c: c, src: src, ctx: queryCtx, provider: provider, observe: observe}
 	if c != nil {
-		prov.space = c.key(src.ID(), "match3/"+url.PathEscape(provider)+"/")
+		prov.space = c.matchSpace(src.ID(), t.Source, provider)
 		prov.gen = matchGeneration(c.Data)
-		opts.Frequency = c.requests.frequency(prov.space)
+		opts.Frequency = c.frequency(prov.space)
 		if c.Data != nil {
-			opts.AlbumCache = diskAlbumCache{prov}
+			if observe == nil {
+				prov.warm = prov.cachedRelease()
+			}
+			prov.checked = prov.warm != nil
+			if t.Album.ID == "" {
+				opts.AlbumCache = diskAlbumCache{prov}
+			}
+		}
+	}
+	var manual []trackmatch.Candidate
+	if verify := opts.Verify; verify != nil {
+		opts.Verify = func(v trackmatch.Candidate) (bool, error) {
+			v = prov.review(v)
+			if !v.Score.Confident {
+				if opts.ReturnAlternatives {
+					manual = append(manual, v)
+				}
+				return false, nil
+			}
+			return verify(v)
 		}
 	}
 	opts.Context = ctx
 	prior := opts.Observe
 	opts.Observe = func(stats trackmatch.RecallStats) {
+		stats.Calls = limit - prov.remaining
+		stats.Cached = stats.Cached || prov.link != nil && stats.Calls == 0
+		stats.BudgetExhausted = stats.BudgetExhausted || prov.exhausted
+		stats.RateLimited = stats.RateLimited || prov.limited
 		if prior != nil {
-			prior(stats)
+			report := stats
+			// RecallStats has no separate incomplete-result flag.
+			if prov.partial || prov.failed && report.Failures == 0 {
+				report.Failures++
+			}
+			prior(report)
 		}
 		if stats.Elapsed >= time.Second || stats.BudgetExhausted || ctx.Err() != nil || stats.Failures > 0 || prov.partial {
 			log.Printf("match: source=%s calls=%d candidates=%d checked=%d cached=%t exhausted=%t path=%s elapsed=%s canceled=%t failures=%d unsupported=%d limited=%t partial=%t", src.ID(), stats.Calls, stats.Candidates, stats.Verified, stats.Cached, stats.BudgetExhausted, stats.Path, stats.Elapsed.Round(time.Millisecond), ctx.Err() != nil, stats.Failures, stats.Unsupported, stats.RateLimited, prov.partial)
@@ -325,11 +324,21 @@ func (c *Content) recallObserved(ctx context.Context, src *plugin.Source, t *mod
 	if err != nil {
 		return nil, err
 	}
+	if c != nil && !prov.partial && !prov.limited && queryCtx.Err() == nil {
+		c.learn(prov.space, prov.sample, prov.gen)
+	}
+	if len(cands) == 0 && len(manual) > 0 {
+		cands = manual
+	}
 	if prov.partial && len(cands) == 0 {
 		return nil, errors.New("incomplete provider search")
 	}
 	var out []rankedCandidate
 	for _, rc := range cands {
+		if prov.link != nil && !prov.allows(rc) {
+			continue
+		}
+		rc = prov.review(rc)
 		if tr := prov.original(rc.Track); tr != nil {
 			out = append(out, rankedCandidate{track: tr, score: fromMatchScore(rc.Score)})
 		}

@@ -477,13 +477,17 @@ func (s *Source) traceCall(op string, started time.Time, err error) {
 }
 
 func (s *Source) call(op string, params map[string]any) (any, error) {
+	return s.callContext(context.Background(), op, params)
+}
+
+func (s *Source) callContext(ctx context.Context, op string, params map[string]any) (any, error) {
 	s.mu.Lock()
 	closed := s.closed
 	s.mu.Unlock()
 	if !closed && !s.Can(op) {
 		return nil, s.fault(model.SourceUnsupported, op, NoSuchOp, "")
 	}
-	return s.Invoke(op, params)
+	return s.invokeContext(ctx, op, params)
 }
 
 func (s *Source) object(op string, params map[string]any) (obj, error) {
@@ -498,7 +502,11 @@ func (s *Source) object(op string, params map[string]any) (obj, error) {
 }
 
 func (s *Source) list(op string, params map[string]any) ([]any, error) {
-	v, err := s.call(op, params)
+	return s.listContext(context.Background(), op, params)
+}
+
+func (s *Source) listContext(ctx context.Context, op string, params map[string]any) ([]any, error) {
+	v, err := s.callContext(ctx, op, params)
 	if err != nil || v == nil {
 		return nil, err
 	}
@@ -791,7 +799,12 @@ func (s *Source) FollowArtist(id string, on bool) error {
 
 // Playlists are the user's playlists.
 func (s *Source) Playlists() ([]*model.Playlist, error) {
-	l, err := s.list(OpPlaylists, nil)
+	return s.PlaylistsContext(context.Background())
+}
+
+// PlaylistsContext bounds the time a menu waits for the user's playlists.
+func (s *Source) PlaylistsContext(ctx context.Context) ([]*model.Playlist, error) {
+	l, err := s.listContext(ctx, OpPlaylists, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -800,11 +813,19 @@ func (s *Source) Playlists() ([]*model.Playlist, error) {
 
 // Playlist is a playlist with its songs.
 func (s *Source) Playlist(id string) (*model.PlaylistDetail, error) {
-	j, err := s.object(OpPlaylist, map[string]any{"id": id})
+	return s.PlaylistContext(context.Background(), id)
+}
+
+// PlaylistContext lets a menu bound its preview without shortening the
+// normal page read or the independent read before a write.
+func (s *Source) PlaylistContext(ctx context.Context, id string) (*model.PlaylistDetail, error) {
+	j, err := s.contextObject(ctx, OpPlaylist, map[string]any{"id": id})
 	if err != nil {
 		return nil, err
 	}
+	raw, ok := j["tracks"].([]any)
 	d := &model.PlaylistDetail{Playlist: *s.playlist(j)}
+	d.Incomplete = !ok || len(raw) != len(d.Tracks)
 	for _, t := range objs(j["tracks"]) {
 		d.Rows = append(d.Rows, model.PlaylistRow{Track: s.track(t), Added: timeOf(t["added"])})
 	}

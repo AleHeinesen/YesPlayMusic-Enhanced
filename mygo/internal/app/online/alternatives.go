@@ -495,36 +495,39 @@ func defaultStaticQualities() []model.QualityOption {
 	}
 }
 
-// PeekMatchMeta returns cached cross-source match metadata for (source, t)
-// without blocking, if a match has already been resolved.
+// PeekMatchMeta reads the most recent verified identity without a network request.
 func (c *Content) PeekMatchMeta(source string, t *model.Track) (MatchMeta, bool) {
 	if source == "" || t == nil {
 		return MatchMeta{}, false
 	}
-	key := c.identityKey(source, t)
-	c.bestMu.Lock()
-	m, ok := c.matchMeta[key]
-	c.bestMu.Unlock()
-	return m, ok && m.TrackID != ""
+	return c.cachedIdentity(c.identityKey(source, t))
+}
+
+func (c *Content) cachedIdentity(key string) (MatchMeta, bool) {
+	if cached, ok := peekMatch[matchBox](c.Data, key, identityPolicy); ok && len(cached.Candidates) > 0 {
+		m := cached.Candidates[0]
+		return m, m.TrackID != "" && m.Evidence.Confident && !m.Evidence.Ambiguous && !m.Approximate
+	}
+	return MatchMeta{}, false
 }
 
 func (c *Content) identityKey(source string, t *model.Track) string {
-	return c.key(source, "identity3/"+url.PathEscape(t.Key())+"/"+inputKey(t))
+	return c.matchSpace(source, t.Source, "") + "track/" + inputKey(t)
 }
 
-func (c *Content) rememberMatchMeta(key string, m MatchMeta) {
-	if key == "" || m.TrackID == "" {
+func (c *Content) saveIdentity(key string, gen uint64, metas []MatchMeta, stats trackmatch.RecallStats) {
+	if stats.Failures != 0 || stats.RateLimited || stats.BudgetExhausted || len(metas) == 0 || !metas[0].Evidence.Confident {
 		return
 	}
-	c.bestMu.Lock()
-	if c.matchMeta == nil {
-		c.matchMeta = map[string]MatchMeta{}
+	var box matchBox
+	for _, m := range metas {
+		if m.TrackID != "" && m.Evidence.Confident && !m.Evidence.Ambiguous && !m.Approximate {
+			box.Candidates = append(box.Candidates, m)
+		}
 	}
-	if len(c.matchMeta) >= 2048 {
-		clear(c.matchMeta)
+	if len(box.Candidates) > 0 {
+		matchStore(c.Data, key, identityPolicy, &box, gen)
 	}
-	c.matchMeta[key] = m
-	c.bestMu.Unlock()
 }
 
 const maxMatchCandidates = 3
@@ -536,9 +539,8 @@ type matchBox struct {
 func (c *Content) matchTrackCandidatesInSource(src *plugin.Source, t *model.Track, trackKey string) ([]MatchMeta, error) {
 	key := c.identityKey(src.ID(), t)
 	gen := matchGeneration(c.Data)
-	cached, ok := peekMatch[matchBox](c.Data, key, PolicyQualities)
+	cached, ok := peekMatch[matchBox](c.Data, key, identityPolicy)
 	if ok && len(cached.Candidates) > 0 {
-		c.rememberMatchMeta(key, cached.Candidates[0])
 		return cached.Candidates, nil
 	}
 	if _, hit := peekMatch[bool](c.Data, key+"/empty", emptyMatchPolicy); hit {
@@ -552,7 +554,7 @@ func (c *Content) matchTrackCandidatesInSource(src *plugin.Source, t *model.Trac
 		return nil, err
 	}
 	if len(rows) == 0 {
-		if stats.Calls > 0 && !stats.BudgetExhausted && stats.Failures == 0 && stats.Unsupported == 0 && ctx.Err() == nil {
+		if stats.Calls > 0 && !stats.BudgetExhausted && !stats.RateLimited && stats.Failures == 0 && stats.Unsupported == 0 && ctx.Err() == nil {
 			matchStore(c.Data, key+"/empty", emptyMatchPolicy, true, gen)
 		}
 		return nil, nil
@@ -562,13 +564,12 @@ func (c *Content) matchTrackCandidatesInSource(src *plugin.Source, t *model.Trac
 		out = append(out, candidateMeta(rc))
 	}
 	if ctx.Err() == nil && stats.Failures == 0 {
-		matchStore(c.Data, key, PolicyQualities, &matchBox{Candidates: out}, gen)
+		c.saveIdentity(key, gen, out, stats)
 	}
-	c.rememberMatchMeta(key, out[0])
 	return out, nil
 }
 
-var emptyMatchPolicy = Policy{Fresh: 30 * time.Second, MaxAge: 30 * time.Second, Memory: true}
+var emptyMatchPolicy = Policy{Fresh: 30 * time.Second, MaxAge: 30 * time.Second, DiskOnly: true}
 
 func (c *Content) matchTrackInSource(src *plugin.Source, t *model.Track, trackKey string) (MatchMeta, bool, error) {
 	cands, err := c.matchTrackCandidatesInSource(src, t, trackKey)
@@ -616,12 +617,11 @@ func (c *Content) resolveAlternative(ctx context.Context, src *plugin.Source, t 
 		if ctx.Err() != nil {
 			return AlternativeSource{}, false, ctx.Err()
 		}
-		c.rememberMatchMeta(key, meta)
 		return AlternativeSource{Source: src.ID(), SourceName: c.SourceName(src.ID()), TrackID: meta.TrackID, Options: options, MatchSummary: meta.Summary(), Evidence: meta.Evidence, Approximate: meta.Approximate}, true, nil
 	}
-	if cached, ok := peekMatch[matchBox](c.Data, key, PolicyQualities); ok {
+	if cached, ok := peekMatch[matchBox](c.Data, key, identityPolicy); ok {
 		for _, meta := range cached.Candidates {
-			if !meta.Evidence.Confident {
+			if meta.TrackID == "" || !meta.Evidence.Confident || meta.Approximate || meta.Evidence.Ambiguous {
 				continue
 			}
 			if valid, err := check(meta.TrackID, meta.Evidence.Playable); valid {
@@ -640,7 +640,7 @@ func (c *Content) resolveAlternative(ctx context.Context, src *plugin.Source, t 
 		return AlternativeSource{}, false, err
 	}
 	if len(rows) == 0 {
-		if stats.Candidates == 0 && stats.Calls > 0 && stats.Failures == 0 && !stats.BudgetExhausted && stats.Unsupported == 0 && ctx.Err() == nil {
+		if stats.Candidates == 0 && stats.Calls > 0 && stats.Failures == 0 && !stats.RateLimited && !stats.BudgetExhausted && stats.Unsupported == 0 && ctx.Err() == nil {
 			matchStore(c.Data, key+"/empty", emptyMatchPolicy, true, gen)
 		}
 		return AlternativeSource{}, false, nil
@@ -659,7 +659,7 @@ func (c *Content) resolveAlternative(ctx context.Context, src *plugin.Source, t 
 				continue
 			}
 		} else if ctx.Err() == nil {
-			matchStore(c.Data, key, PolicyQualities, &matchBox{Candidates: []MatchMeta{meta}}, gen)
+			c.saveIdentity(key, gen, []MatchMeta{meta}, stats)
 		}
 		return accept(meta)
 	}
@@ -756,34 +756,63 @@ func hasPlayableQuality(opts []model.QualityOption) bool {
 }
 
 func (c *Content) matchAlbumInSource(src *plugin.Source, a *model.Album, albumKey string) (MatchMeta, bool, error) {
-	path := "alalt4/" + url.PathEscape(albumKey) + "/" + matchDigest([]any{a.Name, a.Year, a.Count, a.Artist, a.Artists})
-	box, err := Get(c.Data, c.key(src.ID(), path), PolicyAlbum, func() (*MatchMeta, error) {
-		best, tier, err := searchBestAlbumMatch(src, a)
-		if err != nil {
-			return nil, err
+	space := c.matchSpace(src.ID(), a.Source, "")
+	origin := &model.AlbumPage{Album: a, Tracks: a.Tracks}
+	digest := releaseDigest(origin)
+	path := space + "album/" + matchDigest([]any{albumKey, a.Released, a.Count, digest})
+	if box, ok := peekMatch[MatchMeta](c.Data, path, identityPolicy); ok && box.TrackID != "" && !box.Approximate {
+		return *box, true, nil
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	p := &sourceRecallProvider{target: &model.Track{Source: a.Source, Album: model.AlbumRef{ID: a.ID, Name: a.Name}, Year: a.Year}, c: c, src: src, ctx: ctx, remaining: 5, gen: matchGeneration(c.Data), space: space}
+	if cached := p.cachedRelease(); cached != nil {
+		if len(a.Tracks) == 0 || p.link.OriginDigest == digest {
+			return *albumMatchMeta(cached.Album, false), true, nil
 		}
-		if best != nil && tier == 3 {
-			return albumMatchMeta(best, false), nil
+		p.link = nil
+	}
+	// A title or artist match can supply a display hint. Only a track-list
+	// comparison can constrain future recording searches.
+	var unverified bool
+	if len(a.Tracks) >= 3 && src.Can(plugin.OpAlbum) {
+		page, seen := p.searchReleasePages(origin, nil, "")
+		if page != nil {
+			return *albumMatchMeta(page.Album, false), true, nil
 		}
-		// Fallback 1: match via the artist's discography (handles romaji vs
-		// Japanese/translated album titles such as "Anohi Anotoki" vs "あの日 あの時").
-		if cand, approx, ok := c.matchAlbumViaArtistDiscography(src, a); ok {
-			return albumMatchMeta(cand, approx), nil
+		unverified = seen
+	}
+	if p.limited {
+		return MatchMeta{}, false, trackmatch.ErrRateLimited
+	}
+	if ctx.Err() != nil {
+		return MatchMeta{}, false, ctx.Err()
+	}
+	finish := func(v *model.Album, approx bool) (MatchMeta, bool, error) {
+		if v == nil || v.ID == "" || yearsApart(a.Year, v.Year) {
+			return MatchMeta{}, false, nil
 		}
-		// Fallback 2: match via 2-track album consensus (handles compilations,
-		// OSTs, different artist spellings, or artists with >100 albums).
-		if cand, approx, ok := searchAlbumViaTracks(src, a); ok {
-			return albumMatchMeta(cand, approx), nil
+		m := albumMatchMeta(v, approx || unverified || p.partial || p.failed)
+		if !m.Approximate && ctx.Err() == nil && !p.exhausted {
+			matchStore(c.Data, path, identityPolicy, m, p.gen)
 		}
-		if best != nil {
-			return albumMatchMeta(best, tier < 3), nil
-		}
-		return &MatchMeta{}, nil
-	})
-	if err != nil || box == nil || box.TrackID == "" {
+		return *m, true, nil
+	}
+	best, tier, err := searchBestAlbumMatch(src, a)
+	if err != nil {
 		return MatchMeta{}, false, err
 	}
-	return *box, true, nil
+	if best != nil && tier == 3 {
+		return finish(best, false)
+	}
+	if cand, approx, ok := c.matchAlbumViaArtistDiscography(src, a); ok {
+		return finish(cand, approx)
+	}
+	if cand, approx, ok := searchAlbumViaTracks(src, a); ok {
+		return finish(cand, approx)
+	}
+	return finish(best, tier < 3)
 }
 
 func albumMatchMeta(best *model.Album, approximate bool) *MatchMeta {
@@ -824,7 +853,7 @@ func (c *Content) matchAlbumViaArtistDiscography(src *plugin.Source, a *model.Al
 	if artistName == "" {
 		return nil, false, false
 	}
-	cands, err := searchExactArtists(src, artistName)
+	cands, err := c.artistCandidates(src, a.Source, artistName)
 	if err != nil || len(cands) == 0 {
 		return nil, false, false
 	}
@@ -863,7 +892,7 @@ func matchAlbumFromDiscography(target *model.Album, albums []*model.Album) (*mod
 			if cand == nil || cand.ID == "" {
 				continue
 			}
-			if normMatchText(cand.Name) != wantName {
+			if yearsApart(target.Year, cand.Year) || normMatchText(cand.Name) != wantName {
 				continue
 			}
 			diff := 0
@@ -1031,7 +1060,7 @@ func searchAlbumViaTracks(src *plugin.Source, a *model.Album) (*model.Album, boo
 		}
 		hitAlbums := map[string]bool{}
 		for rank, cand := range res.Tracks {
-			if cand == nil || cand.Album.ID == "" || hitAlbums[cand.Album.ID] {
+			if cand == nil || cand.Album.ID == "" || yearsApart(a.Year, cand.Year) || hitAlbums[cand.Album.ID] {
 				continue
 			}
 			if ok, _, _ := matchTitleSimilarity(tr.Title, tr.Artists, cand.Title, cand.Artists); !ok {
@@ -1059,6 +1088,7 @@ func searchAlbumViaTracks(src *plugin.Source, a *model.Album) (*model.Album, boo
 					ID:     cand.Album.ID,
 					Name:   cand.Album.Name,
 					Artist: cand.ArtistNames(),
+					Year:   cand.Year,
 				}
 				if len(cand.Artists) > 0 {
 					al.Artists = cand.Artists
@@ -1142,7 +1172,11 @@ func searchBestAlbumMatch(src *plugin.Source, a *model.Album) (*model.Album, int
 		}
 		succeeded = true
 		if res != nil {
-			if cand, tier := matchAlbumScored(a, res.Albums); cand != nil && tier > bestTier {
+			eligible := slices.DeleteFunc(slices.Clone(res.Albums), func(v *model.Album) bool { return v == nil || yearsApart(a.Year, v.Year) })
+			if cand, tier := matchAlbumScored(a, eligible); cand != nil && tier > bestTier {
+				if res.Partial {
+					tier = min(tier, 2)
+				}
 				best, bestTier = cand, tier
 				if bestTier >= 3 {
 					return best, bestTier, nil
@@ -1170,24 +1204,26 @@ func albumArtistRefs(a *model.Album) []model.ArtistRef {
 }
 
 func (c *Content) matchArtistInSource(src *plugin.Source, a *model.Artist, artistKey string) (MatchMeta, bool, error) {
-	path := "aralt2/" + url.PathEscape(artistKey)
-	box, err := Get(c.Data, c.key(src.ID(), path), PolicyArtist, func() (*MatchMeta, error) {
-		best, err := searchBestArtistMatch(src, a)
-		if err != nil {
-			return nil, err
-		}
-		if best == nil {
-			return &MatchMeta{}, nil
-		}
-		return &MatchMeta{
-			TrackID: best.ID,
-			Title:   best.Name,
-		}, nil
-	})
-	if err != nil || box == nil || box.TrackID == "" {
+	rows, err := c.artistCandidates(src, a.Source, a.Name)
+	if err != nil || len(rows) == 0 {
 		return MatchMeta{}, false, err
 	}
-	return *box, true, nil
+	return MatchMeta{TrackID: rows[0].ID, Title: rows[0].Name, Approximate: len(rows) > 1}, true, nil
+}
+
+// Cache search candidates, not an equivalence between people with the same
+// name. A biography lookup may need to skip an empty duplicate profile.
+func (c *Content) artistCandidates(src *plugin.Source, origin, name string) ([]*model.Artist, error) {
+	key := c.matchSpace(src.ID(), origin, "") + "artists/" + matchDigest(name)
+	if rows, ok := peekMatch[[]*model.Artist](c.Data, key, artistMatchPolicy); ok && len(*rows) > 0 {
+		return *rows, nil
+	}
+	gen := matchGeneration(c.Data)
+	rows, err := searchExactArtists(src, name)
+	if err == nil && len(rows) > 0 {
+		matchStore(c.Data, key, artistMatchPolicy, rows, gen)
+	}
+	return rows, err
 }
 
 func searchBestArtistMatch(src *plugin.Source, a *model.Artist) (*model.Artist, error) {
@@ -1215,6 +1251,9 @@ func searchExactArtists(src *plugin.Source, name string) ([]*model.Artist, error
 		}
 		return r
 	}, trimmed)
+	if primary := strings.TrimSpace(trackmatch.StripBracketed(trimmed)); primary != "" && primary != trimmed {
+		queries = append(queries, primary)
+	}
 	if compact != "" && compact != trimmed {
 		queries = append(queries, compact)
 	}
@@ -1230,7 +1269,7 @@ func searchExactArtists(src *plugin.Source, name string) ([]*model.Artist, error
 			continue
 		}
 		succeeded = true
-		if res == nil {
+		if res == nil || res.Partial {
 			continue
 		}
 		for _, cand := range res.Artists {
@@ -1259,39 +1298,31 @@ func searchExactArtists(src *plugin.Source, name string) ([]*model.Artist, error
 // for artist a, skipping excludeID (used when the artist's own source has a
 // duplicate empty stub ID alongside a populated artist entry).
 func (c *Content) findArtistDescriptionInSource(src *plugin.Source, a *model.Artist, artistKey, excludeID string) (IntroEntry, bool) {
-	path := "ardesc/" + url.PathEscape(artistKey)
+	path := c.matchSpace(src.ID(), a.Source, "") + "ardesc/" + matchDigest([]string{artistKey, a.Name})
 	if excludeID != "" {
 		path += "/ex/" + url.PathEscape(excludeID)
 	}
-	type descBox struct {
-		Text string
+	if text, ok := peekMatch[string](c.Data, path, artistMatchPolicy); ok && *text != "" {
+		return IntroEntry{Source: src.ID(), SourceName: c.SourceName(src.ID()), Text: *text}, true
 	}
-	box, err := Get(c.Data, c.key(src.ID(), path), PolicyArtist, func() (*descBox, error) {
-		cands, err := searchExactArtists(src, a.Name)
-		if err != nil {
-			return nil, err
-		}
-		for _, cand := range cands {
-			if cand.ID == "" || cand.ID == excludeID {
-				continue
-			}
-			page, err := Get(c.Data, c.key(src.ID(), "artist/"+url.PathEscape(cand.ID)), PolicyArtist,
-				func() (*model.ArtistPage, error) { return src.Artist(cand.ID) })
-			if err != nil || page == nil || page.Artist == nil {
-				continue
-			}
-			if text := strings.TrimSpace(page.Artist.Description); text != "" {
-				return &descBox{Text: text}, nil
-			}
-		}
-		return &descBox{}, nil
-	})
-	if err != nil || box == nil || box.Text == "" {
+	gen := matchGeneration(c.Data)
+	cands, err := c.artistCandidates(src, a.Source, a.Name)
+	if err != nil {
 		return IntroEntry{}, false
 	}
-	return IntroEntry{
-		Source:     src.ID(),
-		SourceName: c.SourceName(src.ID()),
-		Text:       box.Text,
-	}, true
+	for _, cand := range cands {
+		if cand == nil || cand.ID == "" || cand.ID == excludeID {
+			continue
+		}
+		page, err := Get(c.Data, c.key(src.ID(), "artist/"+url.PathEscape(cand.ID)), PolicyArtist,
+			func() (*model.ArtistPage, error) { return src.Artist(cand.ID) })
+		if err != nil || page == nil || page.Artist == nil {
+			continue
+		}
+		if text := strings.TrimSpace(page.Artist.Description); text != "" {
+			matchStore(c.Data, path, artistMatchPolicy, text, gen)
+			return IntroEntry{Source: src.ID(), SourceName: c.SourceName(src.ID()), Text: text}, true
+		}
+	}
+	return IntroEntry{}, false
 }

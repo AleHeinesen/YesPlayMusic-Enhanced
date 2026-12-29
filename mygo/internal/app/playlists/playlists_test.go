@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -27,7 +28,17 @@ func (f *fake) Playlists(context.Context) ([]model.Playlist, error) {
 }
 func (f *fake) Playlist(_ context.Context, id string) (model.PlaylistDetail, error) {
 	d := model.PlaylistDetail{Playlist: model.Playlist{ID: id, Name: "Mine"}}
-	for _, title := range []string{"Alpha", "Beta", "Gamma"} {
+	songs := []string{"Alpha", "Beta", "Gamma"}
+	if id == "list" {
+		songs = []string{"id"}
+	}
+	if len(f.moves) > 0 && !f.fail && f.moves[0] == [2]int{0, 2} {
+		songs = []string{"Beta", "Gamma", "Alpha"}
+	}
+	for _, title := range songs {
+		if slices.Contains(f.removed, title) {
+			continue
+		}
 		d.Rows = append(d.Rows, model.PlaylistRow{Track: &model.Track{Source: "fake", ID: title, Title: title}})
 	}
 	return d, nil
@@ -565,5 +576,222 @@ func TestRemovingSongUpdatesPlaylistPreview(t *testing.T) {
 	v := p.Preview("", "list", func() bool { return true }).Value().Peek()
 	if v == nil || len(v.Rows) != 0 || len(v.Tracks) != 0 {
 		t.Fatal("removed song still in the preview")
+	}
+}
+
+func TestPlaylistPreviewRechecksFreshCacheForExternalChanges(t *testing.T) {
+	src := &countingSource{}
+	p := newKept(src)
+	cache := newMemCache()
+	cache.detailFresh = true
+	cache.details[":mine"] = &model.PlaylistDetail{Playlist: model.Playlist{ID: "mine", Name: "Previously empty"}}
+	p.Cache = cache
+	visible := func() bool { return true }
+	d := p.Preview("", "mine", visible)
+	p.Preview("", "mine", visible)
+	p.settle(t)
+	if len(d.Value().Peek().Rows) != 1 || src.detailCalls != 1 {
+		t.Fatal("missed remote change or duplicated read")
+	}
+	d.verifiedAt = time.Now().Add(-previewReuse)
+	src.detailName = "Changed again"
+	p.Preview("", "mine", visible)
+	p.settle(t)
+	if d.Value().Peek().Name != "Changed again" {
+		t.Error("reopened menu used old membership")
+	}
+}
+
+func TestPlaylistPreviewDoesNotTrustCachedRowsAfterFailure(t *testing.T) {
+	src := &countingSource{failDetail: true}
+	p := newKept(src)
+	cache := newMemCache()
+	cache.detailFresh = true
+	cache.details[":mine"] = &model.PlaylistDetail{Playlist: model.Playlist{ID: "mine", Name: "Cached"}}
+	p.Cache = cache
+	show := func() bool { return true }
+	d := p.Preview("", "mine", show)
+	if d.PreviewPending() || d.Value().Peek().Name != "Cached" {
+		t.Fatal("cached membership was hidden during refresh")
+	}
+	p.settle(t)
+	if d.PreviewPending() || !d.PreviewFailed() || d.Value().Peek() == nil {
+		t.Fatal("refresh error was treated as fresh data")
+	}
+	src.failDetail = false
+	p.Preview("", "mine", show)
+	p.settle(t)
+	if d.PreviewPending() || d.PreviewFailed() || d.Value().Peek().Name != "Fresh" {
+		t.Fatal("reopen failed to recover")
+	}
+}
+
+// The host's page cache can outlive a menu by hours. It must be available
+// for display while the provider is checked, even for rows still queued.
+func TestPlaylistPreviewShowsCachedRowsAndCoalescesReopens(t *testing.T) {
+	for _, fresh := range []bool{false, true} {
+		t.Run(fmt.Sprint("fresh=", fresh), func(t *testing.T) {
+			p := newKept(&fake{})
+			cache := newMemCache()
+			p.Cache = cache
+			cache.detailFresh = fresh
+			show := func() bool { return true }
+			const rows = 16
+			for i := range rows {
+				id := fmt.Sprint(i)
+				cache.details[":"+id] = &model.PlaylistDetail{Playlist: model.Playlist{ID: id, Name: "Cached"}}
+				d := p.Preview("", id, show)
+				if d.PreviewPending() || d.Value().Peek().Name != "Cached" {
+					t.Fatal("cached destination waits for a network slot", id)
+				}
+			}
+			for range rows {
+				p.settle(t)
+			}
+			for i := range rows {
+				d := p.Preview("", fmt.Sprint(i), show)
+				if d.PreviewPending() || d.Value().Peek().Name != "Mine" {
+					t.Fatal("reopen hid refreshed rows", i)
+				}
+			}
+			if p.previewing != 0 || len(p.previews) != 0 {
+				t.Fatal("reopening the same menu repeated network reads")
+			}
+		})
+	}
+}
+
+func TestPlaylistPreviewDiscardNeverLeavesRowsWaiting(t *testing.T) {
+	for _, action := range []string{"hide", "forget", "clear", "changed"} {
+		t.Run(action, func(t *testing.T) {
+			p := newKept(&fake{})
+			show := true
+			visible := func() bool { return show }
+			var rows []*Detail
+			for i := range 12 {
+				rows = append(rows, p.Preview("remote", fmt.Sprint(i), visible))
+			}
+			switch action {
+			case "hide":
+				show = false
+			case "forget":
+				p.Forget("remote")
+			case "clear":
+				p.ClearCache()
+			case "changed":
+				for i := range rows {
+					p.Changed("remote", fmt.Sprint(i))
+				}
+			}
+			for p.previewing > 0 {
+				p.settle(t)
+			}
+			for i, d := range rows {
+				if d.PreviewPending() || action != "hide" && !d.PreviewFailed() {
+					t.Fatalf("detached destination %d still loading or usable", i)
+				}
+			}
+			show = true
+			d := p.Preview("remote", "11", visible)
+			p.settle(t)
+			if d.PreviewPending() || d.PreviewFailed() || d.Value().Peek() == nil {
+				t.Fatal("scroll back did not retry")
+			}
+		})
+	}
+}
+
+type timedSource struct{ fake }
+
+func (s *timedSource) Playlist(ctx context.Context, id string) (model.PlaylistDetail, error) {
+	if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > previewTimeout {
+		return s.fake.Playlist(ctx, id)
+	}
+	return model.PlaylistDetail{}, context.DeadlineExceeded
+}
+
+func TestPlaylistPreviewBoundsRequestsAndReleasesSlots(t *testing.T) {
+	p := newKept(&timedSource{})
+	var rows []*Detail
+	for i := range 16 {
+		rows = append(rows, p.Preview("", fmt.Sprint(i), func() bool { return true }))
+	}
+	for range rows {
+		p.settle(t)
+	}
+	for _, d := range rows {
+		if d.PreviewPending() || !d.PreviewFailed() || !errors.Is(d.Err().Peek(), context.DeadlineExceeded) {
+			t.Fatal("preview was unbounded or a timeout looked like an empty playlist")
+		}
+	}
+	p.Detail("", "0")
+	p.settle(t)
+	if rows[0].Value().Peek() == nil || rows[0].PreviewFailed() {
+		t.Fatal("full page inherited preview failure or deadline")
+	}
+}
+
+func TestMenuListsShareReadsAndDiscardPreviousAccount(t *testing.T) {
+	src := &accounts{asked: make(chan chan string, 2)}
+	p := newKept(src)
+	p.Cache = newMemCache()
+	var canceled int
+	done := func(l []model.Playlist, err error) {
+		if l != nil || !errors.Is(err, context.Canceled) {
+			t.Error("accepted a list from an old account")
+		}
+		canceled++
+	}
+	p.Of("other", done)
+	old := <-src.asked
+	p.Of("other", done)
+	p.Forget("other")
+	old <- "old"
+	p.settle(t)
+	if canceled != 2 || len(p.others["other"]) != 0 {
+		t.Fatal("did not settle both menus on sign-out")
+	}
+	p.Of("other", func(l []model.Playlist, err error) {
+		if err != nil || len(l) != 1 || l[0].ID != "new" {
+			t.Fatal("new account did not retry")
+		}
+	})
+	next := <-src.asked
+	next <- "new"
+	p.settle(t)
+}
+
+// A second menu can rejoin queued work while the first one closes.
+// Prioritize an uncached row and settle expired refreshes without a read.
+func TestPlaylistPreviewQueueSharesBudgetAndPrioritizesMissingRows(t *testing.T) {
+	p := newKept(&fake{})
+	cache := newMemCache()
+	p.Cache = cache
+	visible := func() bool { return true }
+	for i := range previewLimit {
+		p.Preview("", fmt.Sprint(i), visible)
+	}
+	cache.details[":cached"] = &model.PlaylistDetail{Playlist: model.Playlist{ID: "cached"}}
+	p.Preview("", "cached", visible)
+	open := true
+	p.Preview("", "cold", func() bool { return open })
+	d := p.Preview("", "cold", visible)
+	open = false
+	if p.previewing != previewLimit || len(p.previews) != 2 {
+		t.Fatal("unbounded or duplicate reads")
+	}
+	p.settle(t)
+	if !d.refreshing || len(p.previews) != 1 || p.previews[0].k.id != "cached" {
+		t.Fatal("missing rows blocked by background refresh or abandoned menu")
+	}
+	p.previews[0].deadline = time.Now().Add(-time.Second)
+	for p.previewing > 0 {
+		p.settle(t)
+	}
+	if v := p.details[key{"", "cached"}]; v.PreviewPending() || !v.PreviewFailed() {
+		t.Fatal("expired queue entry left pending")
+	}
+	if d.PreviewPending() || d.Value().Peek() == nil {
+		t.Fatal("reopened row never completed")
 	}
 }

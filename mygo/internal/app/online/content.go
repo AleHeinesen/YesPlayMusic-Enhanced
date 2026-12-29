@@ -57,7 +57,6 @@ type Content struct {
 	bestMu          sync.Mutex
 	best            map[string]QualityCandidate
 	runtimeFallback map[string]QualityCandidate
-	matchMeta       map[string]MatchMeta
 
 	// CoverProbe overrides the HTTP header probe used to measure cross-source
 	// cover dimensions and byte sizes; nil uses defaultCoverProbe.
@@ -93,16 +92,12 @@ func (c *Content) Revision() ui.Reader[int] { return c.rev() }
 
 // Forgot tells what shows content that some was forgotten; any goroutine.
 func (c *Content) Forgot() {
-	c.requests.mu.Lock()
-	clear(c.requests.catalogs)
-	c.requests.mu.Unlock()
 	c.measurements.mu.Lock()
 	clear(c.measurements.byKey)
 	c.measurements.mu.Unlock()
 	c.bestMu.Lock()
 	clear(c.best)
 	clear(c.runtimeFallback)
-	clear(c.matchMeta)
 	c.bestMu.Unlock()
 	c.coverMu.Lock()
 	clear(c.coverMem)

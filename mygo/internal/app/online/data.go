@@ -24,6 +24,7 @@ import (
 type Policy struct {
 	Fresh, MaxAge time.Duration
 	Memory        bool // kept in memory only, never on disk
+	DiskOnly      bool // retain no memory copy after a read or write
 }
 
 // The policies of the Flutter app.
@@ -116,9 +117,9 @@ func (d *Data) forget(key string) {
 	delete(d.used, key)
 }
 
-// read is what the file of key keeps, put in memory too. What is read while
+// read loads a file and optionally remembers it in memory. What is read while
 // it is invalidated is not given out.
-func (d *Data) read(key string) (s stored, ok bool) {
+func (d *Data) read(key string, diskOnly bool) (s stored, ok bool) {
 	f := d.file(key)
 	for {
 		d.mu.Lock()
@@ -131,12 +132,14 @@ func (d *Data) read(key string) (s stored, ok bool) {
 		}
 		d.mu.Unlock()
 		var s stored
-		if b, err := readFile(f); err != nil || json.Unmarshal(b, &s) != nil {
+		if b, err := readFile(f); err != nil || json.Unmarshal(b, &s) != nil || diskOnly && s.Key != key {
 			return stored{}, false
 		}
 		d.mu.Lock()
 		if d.gen == gen {
-			d.remember(key, s)
+			if !diskOnly {
+				d.remember(key, s)
+			}
 			d.mu.Unlock()
 			// Reading is using: the trim keeps what was read lately.
 			now := time.Now()
@@ -173,20 +176,24 @@ func (d *Data) file(key string) string {
 
 // peek is what is kept of key, and how old it is.
 func (d *Data) peek(key string, p Policy) (json.RawMessage, time.Duration, bool) {
-	d.mu.Lock()
-	s, ok := d.mem[key]
-	if ok {
-		d.used[key] = time.Now()
+	var s stored
+	var ok bool
+	if !p.DiskOnly {
+		d.mu.Lock()
+		s, ok = d.mem[key]
+		if ok {
+			d.used[key] = time.Now()
+		}
+		d.mu.Unlock()
 	}
-	d.mu.Unlock()
 	if !ok && !p.Memory && d.dir() != "" {
-		s, ok = d.read(key)
+		s, ok = d.read(key, p.DiskOnly)
 	}
 	if !ok {
 		return nil, 0, false
 	}
 	age := d.now().Sub(s.At)
-	if age > p.MaxAge {
+	if age > p.MaxAge || p.DiskOnly && age < 0 {
 		d.mu.Lock()
 		d.forget(key)
 		d.mu.Unlock()
@@ -236,7 +243,16 @@ func (d *Data) store(key string, p Policy, raw json.RawMessage, gen uint64) {
 	if d.gen != gen {
 		return
 	}
-	d.remember(key, s)
+	for _, match := range d.forgetting {
+		if match(key) {
+			return
+		}
+	}
+	if p.DiskOnly {
+		d.forget(key)
+	} else {
+		d.remember(key, s)
+	}
 	if p.Memory || d.dir() == "" {
 		return
 	}

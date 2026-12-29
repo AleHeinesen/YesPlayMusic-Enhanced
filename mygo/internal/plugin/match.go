@@ -52,9 +52,30 @@ func matchPluginTracks(a args) (any, error) {
 	for _, j := range rows {
 		candidates = append(candidates, convert(j))
 	}
-	ranked := trackmatch.Default().RankCandidates(convert(asObj(a["target"])), candidates, 8)
+	target := convert(asObj(a["target"]))
+	ranked := trackmatch.Default().RankCandidates(target, candidates, 0)
+	// This synchronous bridge cannot fetch a track list to verify competing
+	// releases. Do not offer an unresolved edition for automatic use.
+	releases := map[string]bool{}
+	for i := range ranked {
+		r := &ranked[i]
+		if !r.Score.Confident || r.Score.RecordingCode {
+			continue
+		}
+		if y := r.Track.Year; target.Year > 0 && y > 0 && (target.Year-y > 1 || y-target.Year > 1) {
+			r.Score.Confident = false
+			continue
+		}
+		if r.Track.AlbumID != "" {
+			releases[r.Track.AlbumID] = true
+		}
+	}
+	ranked = ranked[:min(8, len(ranked))]
 	out := make([]obj, 0, len(ranked))
 	for _, r := range ranked {
+		if len(releases) > 1 && !r.Score.RecordingCode {
+			r.Score.Confident = false
+		}
 		out = append(out, obj{"id": r.Track.ID, "score": r.Score.Value, "confident": r.Score.Confident, "write": r.Score.SafeForWrite(), "path": r.Score.Path})
 	}
 	return out, nil
