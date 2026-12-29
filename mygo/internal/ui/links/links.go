@@ -66,7 +66,7 @@ func (l Links) Artists(t *model.Track) []widget.LinkPart {
 		if i > 0 {
 			out = append(out, widget.LinkPart{Text: ", "})
 		}
-		out = append(out, l.part(a.Name, navigation.Artist, "artist", src, a.ID))
+		out = append(out, l.part(a.Name, navigation.Artist, "artist", src, a.NavigationID(src)))
 	}
 	return out
 }

@@ -392,6 +392,13 @@ func (c *Content) key(source, path string) string {
 	if lang == "" {
 		lang = "zh-CN"
 	}
+	// Older Kugou pages lost nested artist credits and split titles at
+	// dashes. Keep those pages separate across plugin upgrades.
+	if source == "kugou-lite" && strings.HasPrefix(path, "album/") && c.Plugin != nil {
+		if src := c.Plugin(source); src != nil {
+			path = "album-v2/" + url.PathEscape(src.Info().Version) + "/" + strings.TrimPrefix(path, "album/")
+		}
+	}
 	return c.Space(source) + "/" + lang + "/" + path
 }
 

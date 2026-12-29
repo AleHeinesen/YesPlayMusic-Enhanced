@@ -56,13 +56,16 @@ func (n *Page) song() {
 					if artists != "" {
 						ui.Text(artists).Style(theme.Text(13, 600, theme.Body), s.TextColor(white(0.65)))
 					}
-					if t.Album.Name != "" {
+					ui.DynamicOn(func() string { return n.Content.DisplayAlbumName(t) }, func(name string) {
+						if name == "" {
+							return
+						}
 						if artists != "" {
 							ui.Text(" · ").Style(theme.Text(13, 600, theme.Body), s.TextColor(white(0.45)))
 						}
-						ui.Text(t.Album.Name).Style(theme.Text(13, 600, theme.Body), s.TextColor(white(0.65)))
+						ui.Text(name).Style(theme.Text(13, 600, theme.Body), s.TextColor(white(0.65)))
 						n.albumOpenButton(t, 20)
-					}
+					})
 				})
 			})
 		})
@@ -101,14 +104,17 @@ func (n *Page) largeWords(song *model.Track) {
 				ui.Text(artists).Style(theme.Text(24, 700, theme.Semi), s.TextColor(white(0.75)))
 			})
 		}
-		if song.Album.Name != "" {
+		ui.DynamicOn(func() string { return n.Content.DisplayAlbumName(song) }, func(name string) {
+			if name == "" {
+				return
+			}
 			fadeIn(160*time.Millisecond, s.Of(s.Align(s.Start), s.MarginTop(8))).Children(func() {
 				ui.Row().Style(s.Align(s.Center), s.Wrap(true)).Children(func() {
-					ui.Text(song.Album.Name).Style(theme.Text(15, 600, theme.Body), s.TextColor(white(0.6)))
+					ui.Text(name).Style(theme.Text(15, 600, theme.Body), s.TextColor(white(0.6)))
 					n.albumOpenButton(song, 22)
 				})
 			})
-		}
+		})
 	})
 }
 

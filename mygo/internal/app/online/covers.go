@@ -73,27 +73,40 @@ func (c *Content) coverWorkers() chan struct{} {
 }
 
 func (c *Content) coverCacheKey(trackKey string) string {
-	return "cover/v1/" + url.PathEscape(trackKey)
+	return "cover/v2/" + url.PathEscape(trackKey)
+}
+
+// DisplayAlbumName exposes a verified album label as soon as the cover
+// lookup completes, without treating foreign metadata as a native link.
+func (c *Content) DisplayAlbumName(t *model.Track) string {
+	if c == nil || t.Album.Name != "" || t.HasCover() || !t.FromPlugin() {
+		return t.Album.Name
+	}
+	c.coverRevSignal().Get()
+	c.coverMu.RLock()
+	defer c.coverMu.RUnlock()
+	return c.coverMem[t.Key()].Album
 }
 
 // CoverOf returns the cover URL for t. When t already has a cover it returns
 // t.Cover immediately with no overhead. When t is a plugin track missing a
 // cover, CoverOf subscribes the caller to cover updates, resolves the
 // highest-resolution matching cover across all other enabled source plugins in
-// the background, caches it on disk, and populates t.Cover once ready.
+// the background and caches it on disk. A source avatar remains visible
+// until a verified cover replaces it on screen.
 func (c *Content) CoverOf(t *model.Track) string {
 	if t == nil {
 		return ""
 	}
-	if t.Cover != "" {
+	if t.HasCover() {
 		return t.Cover
 	}
 	if c == nil || !t.FromPlugin() || strings.TrimSpace(t.Title) == "" || (c.Sources == nil && c.Data == nil) {
-		return ""
+		return t.Cover
 	}
 	// Subscribe reactive callers to future background cover updates.
 	c.coverRevSignal().Get()
-	if t.Cover != "" {
+	if t.HasCover() {
 		return t.Cover
 	}
 
@@ -107,7 +120,7 @@ func (c *Content) CoverOf(t *model.Track) string {
 			return meta.Cover
 		}
 		if meta.MissedAt > 0 && time.Since(time.Unix(meta.MissedAt, 0)) < coverMissTTL {
-			return ""
+			return t.Cover
 		}
 	}
 	// Synchronous fast-path: hydrate from persistent disk cache immediately so
@@ -122,13 +135,15 @@ func (c *Content) CoverOf(t *model.Track) string {
 					return disk.Cover
 				}
 				if disk.MissedAt > 0 && time.Since(time.Unix(disk.MissedAt, 0)) < coverMissTTL {
-					return ""
+					return t.Cover
 				}
 			}
 		}
 	}
+	// The completion callback can run before requestCoverAsync returns.
+	fallback := t.Cover
 	c.requestCoverAsync(t, key)
-	return ""
+	return fallback
 }
 
 // PrefetchMissingCovers synchronously hydrates disk-cached covers for all
@@ -142,7 +157,7 @@ func (c *Content) PrefetchMissingCovers(tracks []*model.Track) {
 	const eagerLimit = 24
 	queued := 0
 	for _, t := range tracks {
-		if t == nil || t.Cover != "" || !t.FromPlugin() || strings.TrimSpace(t.Title) == "" {
+		if t == nil || t.HasCover() || !t.FromPlugin() || strings.TrimSpace(t.Title) == "" {
 			continue
 		}
 		key := t.Key()
@@ -178,14 +193,18 @@ func (c *Content) PrefetchMissingCovers(tracks []*model.Track) {
 }
 
 func applyCoverToTrack(t *model.Track, meta CoverMeta) {
-	if t == nil || meta.Cover == "" {
+	// A nonempty avatar is still source metadata. Keep it intact in the
+	// queue and use the matched artwork only for display.
+	if t == nil || meta.Cover == "" || t.Cover != "" && !t.HasCover() {
 		return
 	}
 	t.Cover = meta.Cover
 	if t.Album.Name == "" && meta.Album != "" {
 		t.Album.Name = meta.Album
 	}
-	if t.Album.ID == "" && meta.AlbumID != "" {
+	// Artwork can cross catalogs, but a page ID must belong to the track's
+	// metadata owner (the original source for a playlist placeholder).
+	if t.Album.ID == "" && meta.AlbumID != "" && meta.Source != "" && meta.Source == playlistOriginal(t).Source {
 		t.Album.ID = meta.AlbumID
 	}
 }
@@ -351,15 +370,18 @@ func (c *Content) resolveBestCover(t *model.Track, onFirst func(CoverMeta)) (Cov
 				return
 			}
 			for _, m := range cands {
+				// Never infer an album or artwork from a review-only candidate.
+				if m.Approximate || m.Evidence.Ambiguous {
+					continue
+				}
 				if cover := strings.TrimSpace(m.Cover); cover != "" {
 					slots[idx] = CoverCandidate{
-						Source:      src.ID(),
-						Cover:       cover,
-						Album:       m.Album,
-						AlbumID:     m.AlbumID,
-						Approximate: m.Approximate,
+						Source:  src.ID(),
+						Cover:   cover,
+						Album:   m.Album,
+						AlbumID: m.AlbumID,
 					}
-					if onFirst != nil && !m.Approximate {
+					if onFirst != nil {
 						onFirst(CoverMeta{
 							Cover:   cover,
 							Album:   m.Album,
@@ -374,29 +396,12 @@ func (c *Content) resolveBestCover(t *model.Track, onFirst func(CoverMeta)) (Cov
 	}
 	wg.Wait()
 
-	var matched []CoverCandidate
-	for _, s := range slots {
-		if s.Cover != "" {
-			matched = append(matched, s)
+	var pool []CoverCandidate
+	for _, slot := range slots {
+		if slot.Cover != "" {
+			pool = append(pool, slot)
 		}
 	}
-	if len(matched) == 0 {
-		return CoverMeta{}, false
-	}
-
-	// Filter to exact matches before probing so we never probe approximate covers
-	// when at least one exact match already has a cover.
-	var exact []CoverCandidate
-	for _, m := range matched {
-		if !m.Approximate {
-			exact = append(exact, m)
-		}
-	}
-	pool := matched
-	if len(exact) > 0 {
-		pool = exact
-	}
-
 	// Probe actual high-res image dimensions and byte size when multiple
 	// platforms offer covers for the same track.
 	if len(pool) > 1 {

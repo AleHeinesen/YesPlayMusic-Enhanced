@@ -270,6 +270,15 @@ func (q *QualityController) Open() {
 	run()
 }
 
+// Surface missing credits and subtitles without replacing the original
+// listing or labeling a verified recording as an approximate match.
+func catalogSummary(score trackmatch.Score, summary string) string {
+	if !score.Confident || score.Path == "partial-credits" || score.Path == "attribution" {
+		return summary
+	}
+	return ""
+}
+
 func matchReason(score trackmatch.Score) string {
 	switch {
 	case score.Confident:
@@ -345,7 +354,7 @@ func (q *QualityController) State() widget.QualityMenuState {
 		if q.app.Content != nil {
 			if m, ok := q.app.Content.PeekMatchMeta(activeSrc, t); ok && m.TrackID == activeID {
 				sec.Approximate = m.Approximate
-				sec.MatchSummary = m.Summary()
+				sec.MatchSummary = catalogSummary(m.Evidence, m.Summary())
 				sec.MatchReason = matchReason(m.Evidence)
 			}
 		}
@@ -371,7 +380,7 @@ func (q *QualityController) State() widget.QualityMenuState {
 				TrackID:      alt.TrackID,
 				Primary:      false,
 				Approximate:  alt.Approximate,
-				MatchSummary: alt.MatchSummary,
+				MatchSummary: catalogSummary(alt.Evidence, alt.MatchSummary),
 				MatchReason:  matchReason(alt.Evidence),
 				Options:      opts,
 			})
