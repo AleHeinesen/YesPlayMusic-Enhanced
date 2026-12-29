@@ -174,7 +174,7 @@ func TestResolveNativePlaylistIDBeforeWrite(t *testing.T) {
 	s := startStatsTestPlugin(t, "netease", `
  let chosen=""
  export function search(){return {tracks:[{id:"live",name:"XXX Tea Funk (Live)",artists:[{name:"Nova"}],duration:180000},{id:"right",name:"Tea Funk XXX",artists:[{name:"Nova"}],duration:180000}]}}
- export function playlist(){return {tracks:chosen?[{id:chosen,name:"localized"}]:[]}}
+ export function playlist({id}){return {id,tracks:chosen?[{id:chosen,name:"localized"}]:[]}}
  export function addToPlaylist({trackIds}){if(trackIds.join()!=="right")throw Error("missing native id");chosen=trackIds[0]}
  `)
 	c := matchingContent(t, s)
@@ -406,7 +406,7 @@ func TestCachedReleaseSkipsOtherRecording(t *testing.T) {
 	for _, r := range rankTrackCandidates(a, []*model.Track{&x, &y, &z}, 3) {
 		box.Candidates = append(box.Candidates, candidateMeta(r))
 	}
-	matchStore(c.Data, c.identityKey(s.ID(), a), PolicyQualities, &box, matchGeneration(c.Data))
+	matchStore(c.Data, c.identityKey(s.ID(), a), identityPolicy, &box, matchGeneration(c.Data))
 	alt, ok, err := c.findAlternative(s, a, a.Key(), "")
 	if err != nil || !ok || alt.TrackID != "playable" {
 		t.Fatalf("missed playable release in cache: %+v %v", alt, err)

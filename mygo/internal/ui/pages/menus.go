@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -30,17 +31,17 @@ type menu struct {
 }
 
 type menuEntry struct {
-	id             string // of a built-in item, which a plugin may hide
-	icon, label    string
-	heading        bool // non-interactive section heading
-	danger         bool
-	checked        bool // the one chosen of several
-	disabled       bool
-	disabledReason func(ui.Element) func() string
-	do             func()
-	sub            []menuEntry
-	// load brings the grouped items of a submenu that are read as it opens.
-	load func(done func([][]menuEntry, error))
+	id                    string // of a built-in item, which a plugin may hide
+	icon, label, subtitle string
+	heading               bool // non-interactive section heading
+	danger                bool
+	checked               bool // the one chosen of several
+	disabled              bool
+	disabledReason        func(ui.Element) func() string
+	do                    func()
+	sub                   []menuEntry
+	// load builds groups as the sources answer, while the submenu is open.
+	load func(*ui.MenuParts, func(float32), widget.MenuViewport)
 }
 
 // contextMenu opens a menu where target is clicked with the secondary button.
@@ -159,13 +160,17 @@ func (p *Pages) menuEntry(m *ui.MenuParts, e menuEntry) {
 		widget.MenuSection(e.label)
 		return
 	}
-	row := widget.MenuRow{Icon: e.icon, Label: e.label, Danger: e.danger, Checked: e.checked, Disabled: e.disabled}
+	row := widget.MenuRow{Icon: e.icon, Label: e.label, Subtitle: e.subtitle, Danger: e.danger, Checked: e.checked, Disabled: e.disabled}
 	if len(e.sub) == 0 && e.load == nil {
 		item := m.Item()
 		if e.disabledReason != nil {
 			row.DisabledReason = e.disabledReason(item)
 		}
-		widget.MenuItem(item, row).OnClick(e.do)
+		widget.MenuItem(item, row).OnClick(func() {
+			if row.DisabledReason == nil || row.DisabledReason() == "" {
+				e.do()
+			}
+		})
 		return
 	}
 	if e.load == nil {
@@ -174,27 +179,7 @@ func (p *Pages) menuEntry(m *ui.MenuParts, e menuEntry) {
 		})
 		return
 	}
-	widget.Submenu(m, row, 0, func(sub *ui.MenuParts, height func(float32)) {
-		type answer struct {
-			groups [][]menuEntry
-			err    error
-		}
-		got := ui.NewSignalFunc[*answer](nil, nil)
-		e.load(func(groups [][]menuEntry, err error) { got.Set(&answer{groups, err}) })
-		ui.Dynamic(func() {
-			a := got.Get()
-			groups := [][]menuEntry{{{label: l10n.StateLoading(), do: func() {}}}}
-			switch {
-			case a == nil:
-			case a.err != nil:
-				groups[0][0].label = l10n.StateCouldNotLoad()
-			default:
-				groups = a.groups
-			}
-			height(menu{groups: groups}.height())
-			p.menuGroups(sub, groups, false)
-		})
-	})
+	widget.ScrollSubmenu(m, row, 0, e.load)
 }
 
 // trackMenu is the menu of a song. The songs of the computer cannot be liked
@@ -276,88 +261,92 @@ func (p *Pages) sourceEntries(t *model.Track, in string) []menuEntry {
 	extSources := p.Content.ExternalPlaylistSources(t.Source)
 	canOwnAdd := can("addToPlaylist") && (can("createPlaylist") || !p.noPlaylistFor(t))
 	if canOwnAdd || len(extSources) > 0 {
-		out = append(out, menuEntry{id: "addToPlaylist", icon: "plus", label: l10n.MenuAddToPlaylist(), load: func(done func([][]menuEntry, error)) {
-			type bucket struct {
-				source string
-				list   []model.Playlist
-				err    error
-			}
-			sources := make([]string, 0, 1+len(extSources))
-			if canOwnAdd {
-				sources = append(sources, t.Source)
-			}
-			sources = append(sources, extSources...)
-			results := make([]bucket, len(sources))
-			remaining := len(sources)
-			for i, src := range sources {
-				idx, sourceID := i, src
-				p.Playlists.Of(sourceID, func(list []model.Playlist, err error) {
-					results[idx] = bucket{source: sourceID, list: list, err: err}
-					remaining--
-					if remaining > 0 {
-						return
-					}
-					type sourceSection struct {
-						source  string
-						entries []menuEntry
-					}
-					var sections []sourceSection
-					var ownErr, anyErr error
-					for _, b := range results {
-						if b.err != nil {
-							if anyErr == nil {
-								anyErr = b.err
-							}
-							if b.source == t.Source {
-								ownErr = b.err
-							}
-							continue
-						}
-						targetSrc := b.source
-						var entries []menuEntry
-						for _, pl := range b.list {
-							if p.ownPlaylist(pl) {
-								playlist := pl
-								entries = append(entries, menuEntry{
-									icon:           "music",
-									label:          playlist.Name,
-									disabledReason: func(item ui.Element) func() string { return p.playlistReason(item, targetSrc, playlist, t, in) },
-									do:             func() { p.addToSource(targetSrc, playlist, t) },
-								})
-							}
-						}
-						if len(entries) > 0 {
-							sections = append(sections, sourceSection{source: targetSrc, entries: entries})
-						}
-					}
-					var groups [][]menuEntry
-					if canOwnAdd && can("createPlaylist") && (ownErr == nil || len(sections) > 0) {
-						groups = append(groups, []menuEntry{{icon: "plus", label: l10n.MenuCreatePlaylist(), do: func() { p.newList.ask(t) }}})
-					}
-					showHeaders := len(sections) > 1 || (len(sections) == 1 && sections[0].source != t.Source)
-					for _, sec := range sections {
-						group := sec.entries
-						if showHeaders {
-							group = append([]menuEntry{{heading: true, label: p.Content.SourceName(sec.source)}}, group...)
-						}
-						groups = append(groups, group)
-					}
-					if len(groups) == 0 {
-						if ownErr != nil {
-							done(nil, ownErr)
-							return
-						}
-						if anyErr != nil {
-							done(nil, anyErr)
-							return
-						}
-					}
-					done(groups, nil)
-				})
-			}
+		sources := extSources
+		if canOwnAdd {
+			sources = append([]string{t.Source}, extSources...)
+		}
+		out = append(out, menuEntry{id: "addToPlaylist", icon: "plus", label: l10n.MenuAddToPlaylist(), load: func(sub *ui.MenuParts, height func(float32), view widget.MenuViewport) {
+			p.addToPlaylistMenu(sub, height, view, sources, t, in, canOwnAdd && can("createPlaylist"))
 		}})
 	}
 	return out
+}
+
+// Append late sections without remounting ready rows or restarting their
+// membership checks. A slow second provider must not block the first.
+func (p *Pages) addToPlaylistMenu(sub *ui.MenuParts, height func(float32), view widget.MenuViewport, sources []string, t *model.Track, in string, canCreate bool) {
+	type section struct {
+		entries []menuEntry
+		line    bool
+	}
+	var ready []*section
+	remaining := len(sources)
+	open, failed := true, false
+	ui.OnCleanup(func() { open = false })
+	snapshot := func() []*section {
+		if remaining > 0 {
+			return append(slices.Clone(ready), &section{[]menuEntry{{label: l10n.StateLoading(), disabled: true}}, len(ready) > 0})
+		}
+		if failed && len(ready) == 0 {
+			return []*section{{entries: []menuEntry{{label: l10n.StateCouldNotLoad(), disabled: true}}}}
+		}
+		return ready
+	}
+	var groups *ui.Signal[[]*section]
+	for _, target := range sources {
+		p.Playlists.Of(target, func(list []model.Playlist, err error) {
+			if !open {
+				return
+			}
+			remaining--
+			if err != nil {
+				failed = true
+			} else {
+				check := p.Content.PlaylistCheck(target, t)
+				sourceName := ""
+				if len(sources) > 1 || target != t.Source {
+					sourceName = p.Content.SourceName(target)
+				}
+				var entries []menuEntry
+				for _, pl := range list {
+					if !p.ownPlaylist(pl) {
+						continue
+					}
+					entries = append(entries, menuEntry{
+						icon: "music", label: pl.Name, subtitle: sourceName,
+						disabledReason: func(item ui.Element) func() string {
+							return p.playlistReason(view.Visible(item), target, pl, t, in, check)
+						},
+						do: func() { p.addToSource(target, pl, t) },
+					})
+				}
+				if canCreate && len(ready) == 0 && (target == t.Source || len(entries) > 0) {
+					ready = append(ready, &section{entries: []menuEntry{{icon: "plus", label: l10n.MenuCreatePlaylist(), do: func() { p.newList.ask(t) }}}})
+				}
+				if len(entries) > 0 {
+					if sourceName != "" {
+						entries = append([]menuEntry{{heading: true, label: sourceName}}, entries...)
+					}
+					ready = append(ready, &section{entries, len(ready) > 0})
+				}
+			}
+			if groups != nil {
+				groups.Set(snapshot())
+			}
+		})
+	}
+	// Cache hits above are synchronous. Build the first frame with those rows.
+	groups = ui.NewSignalFunc(snapshot(), nil)
+	ui.Watch(func() float32 {
+		var spec menu
+		for _, group := range groups.Get() {
+			spec.groups = append(spec.groups, group.entries)
+		}
+		return spec.height()
+	}, func(h, _ float32) { height(h) })
+	ui.For(groups.Get, func(g *section) *section { return g }, func(g *section) {
+		p.menuGroups(sub, [][]menuEntry{g.entries}, g.line)
+	})
 }
 
 // noPlaylistFor reports whether it is known already that no playlist can take
@@ -369,65 +358,120 @@ func (p *Pages) noPlaylistFor(t *model.Track) bool {
 
 // playlistReason binds the disabled state to the target list, independent
 // of which source the user is currently browsing.
-func (p *Pages) playlistReason(item ui.Element, target string, pl model.Playlist, t *model.Track, in string) func() string {
+func (p *Pages) playlistReason(visible ui.Reader[bool], target string, pl model.Playlist, t *model.Track, in string, check func(*model.PlaylistDetail) error) func() string {
 	if target == t.Source && in != "" && pl.ID == in {
 		return l10n.MenuSongExists
 	}
-	inSummary := online.PlaylistContains(&model.PlaylistDetail{Playlist: pl}, t)
 	if !p.Content.SourceCan(target, "playlist") {
-		if inSummary {
+		if online.PlaylistContains(&model.PlaylistDetail{Playlist: pl}, t) {
 			return l10n.MenuSongExists
 		}
 		return nil
 	}
-	visible := item.InView(ui.InViewOptions{})
 	detail := ui.NewSignal[*playlists.Detail](nil)
 	open := true
 	ui.OnCleanup(func() { open = false })
-	ui.Effect(func() {
-		if visible.Get() {
-			detail.Set(p.Playlists.Preview(target, pl.ID, func() bool { return open && visible.Peek() }))
+	showing := func() bool { return open && visible.Peek() }
+	var shownAt time.Time
+	ui.Watch(visible.Get, func(shown, _ bool) {
+		if shown {
+			shownAt = time.Now()
+			detail.Set(p.Playlists.Preview(target, pl.ID, showing))
 		}
 	})
-	return ui.NewMemo(func() string {
+	type membership struct {
+		list      *model.PlaylistDetail
+		reason    string
+		duplicate bool
+	}
+	checked := ui.NewSignal(membership{})
+	ui.Effect(func() {
 		d := detail.Get()
-		if d != nil {
-			if v := d.Value().Get(); v != nil {
-				if online.PlaylistContains(v, t) {
-					return l10n.MenuSongExists()
-				}
-				return ""
+		if !visible.Get() || d == nil || d.PreviewPending() || d.PreviewFailed() {
+			return
+		}
+		v := d.Value().Get()
+		if v == nil {
+			return
+		}
+		go func() {
+			result := membership{list: v, reason: l10n.StateLoadFailed()}
+			if v.CompleteFor(target, pl.ID) {
+				err := check(v)
+				result.reason = playlistCheckReason(err)
+				result.duplicate = errors.Is(err, online.ErrPlaylistDuplicate)
 			}
-		}
-		if inSummary {
-			return l10n.MenuSongExists()
-		}
-		if d != nil && d.Err().Get() == nil {
+			p.Post(func() {
+				if !showing() || detail.Peek() != d || d.Value().Peek() != v {
+					return
+				}
+				if result.duplicate {
+					p.Playlists.VerifyDuplicate(target, pl.ID, d, shownAt, showing)
+				}
+				checked.Set(result)
+			})
+		}()
+	})
+	reason := ui.NewMemo(func() string {
+		d := detail.Get()
+		if d == nil || d.PreviewPending() {
 			return l10n.StateLoadingShort()
 		}
+		if d.PreviewFailed() || d.Err().Get() != nil {
+			return l10n.StateLoadFailed()
+		}
+		v := d.Value().Get()
+		result := checked.Get()
+		if v == nil || result.list != v || result.duplicate && d.PreviewRefreshing() {
+			return l10n.StateLoadingShort()
+		}
+		return result.reason
+	})
+	// Disabled rows cannot generate a select event. Record only the duplicate
+	// actually presented after verification, never an interim cache match.
+	ui.Watch(reason.Get, func(value, _ string) {
+		if showing() && value == l10n.MenuSongExists() {
+			playlists.LogDuplicatePreview(t, checked.Peek().list)
+		}
+	})
+	return reason.Get
+}
+
+func playlistCheckReason(err error) string {
+	if err == nil {
 		return ""
-	}).Get
+	}
+	if errors.Is(err, online.ErrPlaylistDuplicate) {
+		return l10n.MenuSongExists()
+	}
+	if errors.Is(err, online.ErrPlaylistVersion) {
+		return l10n.MatchVersionUncertain()
+	}
+	return l10n.StateLoadFailed()
 }
 
 // addToSource puts t in a playlist on targetSource.
 func (p *Pages) addToSource(targetSource string, pl model.Playlist, t *model.Track) {
-	p.Content.AddTrackChecked(targetSource, pl.ID, t, func(d *model.PlaylistDetail, err error) {
-		if d != nil {
-			p.Playlists.Confirmed(targetSource, pl.ID, d)
-		}
-		switch {
-		case errors.Is(err, online.ErrPlaylistPending):
-			return
-		case errors.Is(err, online.ErrPlaylistDuplicate):
-			p.Notify(l10n.MenuSongExists())
-		case errors.Is(err, online.ErrPlaylistUnconfirmed):
-			p.Playlists.Changed(targetSource, pl.ID)
-			p.Notify(l10n.ToastPlaylistUnconfirmed(pl.Name))
-		case err != nil:
-			p.Notify(l10n.Why(err, l10n.ToastAddToPlaylistFailed(pl.Name)))
-		default:
-			p.Notify(l10n.ToastAddedToPlaylist(pl.Name))
-		}
+	p.Playlists.ChangeTracks(targetSource, pl.ID, func(finish func()) {
+		p.Content.AddTrackChecked(targetSource, pl.ID, t, func(d *model.PlaylistDetail, err error) {
+			defer finish()
+			if d != nil {
+				p.Playlists.Confirmed(targetSource, pl.ID, d)
+			}
+			switch {
+			case errors.Is(err, online.ErrPlaylistPending):
+				return
+			case errors.Is(err, online.ErrPlaylistDuplicate) || errors.Is(err, online.ErrPlaylistVersion):
+				p.Notify(playlistCheckReason(err))
+			case errors.Is(err, online.ErrPlaylistUnconfirmed):
+				p.Playlists.Changed(targetSource, pl.ID)
+				p.Notify(l10n.ToastPlaylistUnconfirmed(pl.Name))
+			case err != nil:
+				p.Notify(l10n.Why(err, l10n.ToastAddToPlaylistFailed(pl.Name)))
+			default:
+				p.Notify(l10n.ToastAddedToPlaylist(pl.Name))
+			}
+		})
 	})
 }
 

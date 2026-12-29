@@ -44,12 +44,12 @@ func (p pluginSource) Can(op Op) bool {
 	return s != nil && s.Can(plugin.Op(op))
 }
 
-func (p pluginSource) Playlists(context.Context) ([]model.Playlist, error) {
+func (p pluginSource) Playlists(ctx context.Context) ([]model.Playlist, error) {
 	s, err := p.src()
 	if err != nil || !s.Can(plugin.OpPlaylists) {
 		return nil, err
 	}
-	list, err := s.Playlists()
+	list, err := s.PlaylistsContext(ctx)
 	out := make([]model.Playlist, 0, len(list))
 	for _, pl := range list {
 		out = append(out, *pl)
@@ -57,12 +57,12 @@ func (p pluginSource) Playlists(context.Context) ([]model.Playlist, error) {
 	return out, err
 }
 
-func (p pluginSource) Playlist(_ context.Context, id string) (model.PlaylistDetail, error) {
+func (p pluginSource) Playlist(ctx context.Context, id string) (model.PlaylistDetail, error) {
 	s, err := p.src()
 	if err != nil {
 		return model.PlaylistDetail{}, err
 	}
-	d, err := s.Playlist(id)
+	d, err := s.PlaylistContext(ctx, id)
 	if err != nil || d == nil {
 		return model.PlaylistDetail{}, errors.Join(err, errNoPlaylist)
 	}

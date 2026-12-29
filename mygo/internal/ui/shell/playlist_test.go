@@ -44,10 +44,15 @@ func (m *manage) Playlists(context.Context) ([]model.Playlist, error) {
 }
 
 func (m *manage) Playlist(_ context.Context, id string) (model.PlaylistDetail, error) {
-	d := model.PlaylistDetail{Playlist: model.Playlist{ID: id, Name: "Mine", Owner: "Tester", Mine: true, Fixed: m.fixed}}
+	d := model.PlaylistDetail{Playlist: model.Playlist{Source: model.SourceLocal, ID: id, Name: "Mine", Owner: "Tester", Mine: true, Fixed: m.fixed}}
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	for _, title := range m.titles {
+		if slices.Contains(m.removed, id+"/"+title) {
+			continue
+		}
 		d.Rows = append(d.Rows, model.PlaylistRow{Track: &model.Track{
-			Source: "manage", ID: title, Title: title, Album: model.AlbumRef{Name: "Album"}, Duration: 3 * time.Minute,
+			Source: model.SourceLocal, ID: title, Title: title, Album: model.AlbumRef{Name: "Album"}, Duration: 3 * time.Minute,
 		}})
 	}
 	return d, nil

@@ -17,8 +17,9 @@ import (
 )
 
 var policyExternalMeta = Policy{
-	Fresh:  30 * 24 * time.Hour,
-	MaxAge: 90 * 24 * time.Hour,
+	DiskOnly: true,
+	Fresh:    30 * 24 * time.Hour,
+	MaxAge:   90 * 24 * time.Hour,
 }
 
 type recoveredExternalMeta struct {

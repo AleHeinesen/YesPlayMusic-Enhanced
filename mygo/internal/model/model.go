@@ -191,4 +191,35 @@ type PlaylistRow struct {
 type PlaylistDetail struct {
 	Playlist
 	Rows []PlaylistRow
+	// Incomplete distinguishes an omitted or malformed track list from [].
+	Incomplete bool `json:",omitempty"`
+}
+
+// CompleteFor guards mutations. Only a complete snapshot of the requested
+// playlist can establish absence, including after removing its last song.
+func (d *PlaylistDetail) CompleteFor(source, id string) bool {
+	if d == nil || id == "" || d.ID != id || d.Source != source || d.Incomplete || d.Count > len(d.Rows) {
+		return false
+	}
+	for _, row := range d.Rows {
+		if row.Track == nil || row.Track.ID == "" {
+			return false
+		}
+	}
+	return true
+}
+
+// PlaylistRef normalizes the native identity used to edit a playlist row.
+func PlaylistRef(source, id string) TrackRef {
+	// Provider-prefixed IDs can also be exposed by the standalone plugin.
+	if source == "multisource" {
+		if provider, raw, ok := strings.Cut(id, ":"); ok && (provider == "qq" || provider == "netease") {
+			source, id = provider, raw
+		}
+	}
+	// The album, audio ID and duration of a cloud file can change on import.
+	if hash, _, ok := strings.Cut(id, "|"); ok && len(hash) == 32 && source == "kugou-lite" {
+		id = strings.ToLower(hash)
+	}
+	return TrackRef{Source: source, ID: id}
 }

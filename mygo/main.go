@@ -326,6 +326,7 @@ func run() error {
 
 	lists = playlists.NewOf(playlists.FromPlugins(extensions.Chosen, extensions.Plugin), post)
 	lists.Cache = content.PlaylistCache()
+	lists.Space = content.Space
 	lists.Enrich = content.EnrichPlaylistDetail
 	lists.NeedsEnrich = online.NeedsFallbackEnrich
 	lists.SavedChanged = content.PlaylistChanged

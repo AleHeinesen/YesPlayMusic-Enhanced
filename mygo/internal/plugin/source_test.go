@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -306,5 +307,33 @@ export async function qualities({ id }) {
 	}
 	if len(arr) != 1 || arr[0].ID != "standard" || arr[0].Unavailable || arr[0].Size != 3200000 {
 		t.Errorf("arr = %+v", arr)
+	}
+}
+
+func TestPlaylistMenuDeadlinesDoNotStopTheSource(t *testing.T) {
+	dir := writeFixture(t, t.TempDir(), "fixture", nil)
+	if err := os.WriteFile(filepath.Join(dir, "index.js"), []byte(`
+ export function playlists(){return new Promise(()=>{})}
+ export function playlist({id}) {
+   if(id==="slow") return new Promise(()=>{});
+   return {id,name:"Ready",tracks:[{id:"song",name:"Orbit"}]};
+ }
+ `), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := startSource(t, dir, t.TempDir(), nil)
+	for _, read := range []func(context.Context) error{
+		func(ctx context.Context) error { _, err := s.PlaylistsContext(ctx); return err },
+		func(ctx context.Context) error { _, err := s.PlaylistContext(ctx, "slow"); return err },
+	} {
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		err := read(ctx)
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("unbounded playlist request: %v", err)
+		}
+	}
+	if d, err := s.Playlist("available"); err != nil || len(d.Rows) != 1 || d.Rows[0].Track.ID != "song" {
+		t.Fatalf("normal playlist read after timeout: %v, %v", d, err)
 	}
 }

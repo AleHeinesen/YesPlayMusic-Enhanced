@@ -17,12 +17,12 @@ import (
 // A request lives until the last interested caller leaves. A short playback
 // deadline must not cancel a simultaneous manual search.
 type matchRequests struct {
-	mu       sync.Mutex
-	running  map[string]*matchRequest
-	slots    map[string]chan struct{}
-	cooldown map[string]time.Time
-	catalogs map[string]*titleCatalog
-	recovery chan struct{}
+	mu        sync.Mutex
+	running   map[string]*matchRequest
+	slots     map[string]chan struct{}
+	cooldown  map[string]time.Time
+	catalogMu sync.Mutex
+	recovery  chan struct{}
 }
 type matchRequest struct {
 	done   chan struct{}
@@ -38,7 +38,34 @@ func matchDigest(v any) string {
 	return fmt.Sprintf("%x", h[:16])
 }
 
-func inputKey(t *model.Track) string { return matchDigest(toMatchTrack(t)) }
+func inputKey(t *model.Track) string { return matchDigest([]any{t.Source, t.Artists, toMatchTrack(t)}) }
+
+// These are derived identities, not statements about current playback rights.
+// They share request storage, age limits, invalidation and quota eviction.
+func diskPolicy(p Policy) Policy { p.DiskOnly = true; return p }
+
+var (
+	identityPolicy    = diskPolicy(PolicyAlbum)
+	artistMatchPolicy = diskPolicy(PolicyArtist)
+)
+
+// Include both catalogs. Track and album IDs are local to their provider.
+func (c *Content) matchSpace(source, origin, provider string) string {
+	if c == nil {
+		return ""
+	}
+	scope := []string{c.Space(origin), provider}
+	if c.Plugin != nil {
+		for _, id := range []string{origin, source} {
+			if id != "" && id != model.SourceLocal {
+				if s := c.Plugin(id); s != nil {
+					scope = append(scope, s.Info().Version, s.Setting("searchMode"), s.Setting("activeProvider"))
+				}
+			}
+		}
+	}
+	return c.key(source, "match5/"+matchDigest(scope)+"/")
+}
 
 func sharedMatchRequest[T any](ctx context.Context, c *Content, source, key string, fetch func(context.Context) (*T, error)) (*T, error) {
 	if err := ctx.Err(); err != nil {
@@ -165,48 +192,58 @@ func matchGeneration(d *Data) uint64 {
 // Sample distinct tracks within an account and source. Keep only token counts
 // and ID digests. Small samples are too biased to change query priority.
 type titleCatalog struct {
-	ids    map[string]bool
-	counts map[string]int
+	IDs    map[string]bool
+	Counts map[string]int
 }
 
-func (g *matchRequests) learn(space string, tracks []*model.Track) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.catalogs == nil || len(g.catalogs) >= 16 && g.catalogs[space] == nil {
-		g.catalogs = map[string]*titleCatalog{}
+// Merge at most once per recall so pagination does not rewrite the file for
+// every query. Lock just the read-modify-write, never the network request.
+func (c *Content) learn(space string, tracks []*model.Track, gen uint64) {
+	if len(tracks) == 0 || c.Data == nil || c.Data.dir() == "" {
+		return
 	}
-	data := g.catalogs[space]
+	c.requests.catalogMu.Lock()
+	defer c.requests.catalogMu.Unlock()
+	key := space + "tokens"
+	data, _ := peekMatch[titleCatalog](c.Data, key, identityPolicy)
+	changed := false
 	for _, t := range tracks {
 		if t == nil || t.ID == "" || len(t.Title) > 512 {
 			continue
 		}
-		if data == nil || len(data.ids) >= 2048 || len(data.counts) >= 8192 {
-			data = &titleCatalog{ids: map[string]bool{}, counts: map[string]int{}}
-			g.catalogs[space] = data
-		}
 		id := matchDigest(t.ID)
-		if data.ids[id] {
+		if data != nil && data.IDs[id] {
 			continue
 		}
-		data.ids[id] = true
+		if data == nil || data.IDs == nil || data.Counts == nil || len(data.IDs) >= 2048 || len(data.Counts) >= 8192 {
+			data = &titleCatalog{IDs: map[string]bool{}, Counts: map[string]int{}}
+		}
+		data.IDs[id] = true
+		changed = true
 		seen := map[string]bool{}
 		for _, token := range trackMatcher.SubstantiveTokens(t.Title) {
 			if !seen[token] {
-				data.counts[token]++
+				data.Counts[token]++
 				seen[token] = true
 			}
 		}
 	}
+	if changed {
+		matchStore(c.Data, key, identityPolicy, data, gen)
+	}
 }
 
-func (g *matchRequests) frequency(space string) func(string) float64 {
+// One lazy snapshot per search. Most successful first queries never need it.
+func (c *Content) frequency(space string) func(string) float64 {
+	load := sync.OnceValue(func() *titleCatalog {
+		d, _ := peekMatch[titleCatalog](c.Data, space+"tokens", identityPolicy)
+		return d
+	})
 	return func(token string) float64 {
-		g.mu.Lock()
-		defer g.mu.Unlock()
-		d := g.catalogs[space]
-		if d == nil || len(d.ids) < 64 {
+		d := load()
+		if d == nil || len(d.IDs) < 64 {
 			return 0
 		}
-		return float64(d.counts[token]) / float64(len(d.ids))
+		return float64(d.Counts[token]) / float64(len(d.IDs))
 	}
 }
