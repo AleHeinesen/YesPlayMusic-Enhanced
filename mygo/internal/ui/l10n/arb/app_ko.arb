@@ -678,6 +678,7 @@
   "matchTranslation": "앨범과 재생 시간으로 번역 제목 추정",
   "matchIncomplete": "곡 정보 부족",
   "matchCreditsDiffer": "아티스트 표기가 다름",
+  "matchVerificationFailed": "곡 확인 실패",
   "matchVersionUncertain": "녹음 버전 미확인",
   "matchApproximate": "유사 일치",
   "matchMatchedFrom": "일치 항목: {info}",

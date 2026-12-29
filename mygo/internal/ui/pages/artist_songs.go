@@ -179,6 +179,25 @@ func (p *Pages) artistSongsView(id string, a *model.Artist, fallback []*model.Tr
 		return out
 	}, nil)
 
+	// Filtering may hide the footer that normally requests another page.
+	// Bound automatic requests for artists with very large catalogs.
+	if canPaginate {
+		owner := ui.Current()
+		ui.OnCleanup(func() { gen++ })
+		ui.Watch(func() bool {
+			return strings.TrimSpace(query.Get()) != "" && !loading.Get() && more.Get() && loadErr.Get() == nil && len(matchedRows.Get()) == 0 && len(tracks.Get()) < 4*artistSongsPageSize
+		}, func(needed, _ bool) {
+			if needed {
+				ticket := gen
+				owner.Post(func() {
+					if gen == ticket && strings.TrimSpace(query.Peek()) != "" && len(ui.Untrack(matchedRows.Get)) == 0 && loadErr.Peek() == nil {
+						fetchNext(false)
+					}
+				})
+			}
+		})
+	}
+
 	var jumpToCurrent func()
 	ui.Column().Style(s.Size(s.Fill), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
 		// Fixed top header keeps Back button, artist info, play actions, search, and Hot/Latest sort tabs always accessible.
@@ -296,8 +315,35 @@ func (p *Pages) artistSongsView(id string, a *model.Artist, fallback []*model.Tr
 						})
 					}, func() {
 						ui.Show(func() bool { return strings.TrimSpace(query.Get()) != "" && len(matchedRows.Get()) == 0 }, func() {
-							ui.Text(func() string { return l10n.PlaylistNoMatch(strings.TrimSpace(query.Get())) }).
-								Style(s.Padding(24, 40, 0), theme.Text(14, 600, theme.Body), s.TextColor(theme.Faint))
+							ui.Column().Style(s.Padding(24, 40, 0), s.Align(s.Start), s.Gap(12)).Children(func() {
+								ui.Dynamic(func() {
+									switch {
+									case loading.Get():
+										ui.Text(l10n.StateLoading()).Style(s.TextColor(theme.Faint))
+									case loadErr.Get() != nil:
+										widget.Button(l10n.ActionRetry(), func() { fetchNext(false) })
+									case more.Get():
+										widget.Button(l10n.ActionLoadMore(), func() { fetchNext(false) })
+									default:
+										ui.Text(func() string { return l10n.PlaylistNoMatch(strings.TrimSpace(query.Get())) }).Style(theme.Text(14, 600, theme.Body), s.TextColor(theme.Faint))
+									}
+								})
+								if a.Source != "" && a.Source != model.SourceLocal && p.search != nil && p.Plugins != nil {
+									widget.Button(l10n.ActionGoSearch(), func() {
+										q := strings.TrimSpace(query.Peek() + " " + a.Name)
+										sp := p.search
+										sp.edits++
+										sp.suggests++
+										sp.suggestions.Set(nil)
+										sp.active.Set(-1)
+										sp.typed, sp.suppressed = q, q
+										sp.text.Set(q)
+										sp.shown.Set(q)
+										p.startSearch(p.inUse(), q)
+										p.Navigation.FocusSearch()
+									})
+								}
+							})
 						}, func() {
 							list := ui.List(rows.Get, func(r artistSongRow) string { return r.key }, func(r artistSongRow, _ ui.ListRow) {
 								if r.footer {
@@ -388,7 +434,7 @@ func (p *Pages) artistSongListRow(t *model.Track, i int, scrollKey string, curre
 			widget.Links(p.links.Artists(t), theme.Muted, theme.Ink, detail)
 		})
 		ui.Box().Style(s.Width(280), s.MarginLeft(16), s.NoShrink(true)).Children(func() {
-			widget.Links(p.links.Album(t), theme.Muted, theme.Ink, detail)
+			albumLabel(p.links, t, detail)
 		})
 		liked := func() bool { return p.Likes.Has(t.Key()) }
 		if t.FromPlugin() {

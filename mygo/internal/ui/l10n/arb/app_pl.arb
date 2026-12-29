@@ -679,6 +679,7 @@
   "matchTranslation": "Tłumaczenie na podstawie albumu i czasu trwania",
   "matchIncomplete": "Niepełne dane utworu",
   "matchCreditsDiffer": "Inni wykonawcy",
+  "matchVerificationFailed": "Nie udało się zweryfikować utworu",
   "matchVersionUncertain": "Niepotwierdzona wersja nagrania",
   "matchApproximate": "Przybliżone",
   "matchMatchedFrom": "Dopasowano: {info}",

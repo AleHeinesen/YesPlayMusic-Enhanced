@@ -68,7 +68,25 @@ func RunMedia(app App, cmd MediaCommand, pos time.Duration) {
 	}
 }
 
+// The display album and art may arrive after playback starts. Observe
+// them once per change, independently of the position tick and the
+// original catalog metadata used to verify playlist edits.
+type playbackArt struct{ cover, album string }
+
+func currentArt(app App) playbackArt {
+	t := app.Playback.Current().Get()
+	if t == nil {
+		return playbackArt{}
+	}
+	cover := app.Content.CoverOf(t)
+	if cover == t.Cover && !t.HasCover() {
+		cover = ""
+	}
+	return playbackArt{cover: cover, album: app.Content.DisplayAlbumName(t)}
+}
+
 type mediaState struct {
+	playbackArt
 	key      string
 	playing  bool
 	duration time.Duration
@@ -80,7 +98,7 @@ type mediaState struct {
 
 // showMedia keeps the controls showing what plays: again as it changes,
 // and as the position jumps from where the system counts it.
-func showMedia(app App) {
+func showMedia(app App, artwork ui.Reader[playbackArt]) {
 	m := app.Media
 	if m == nil {
 		return
@@ -90,19 +108,16 @@ func showMedia(app App) {
 		sent    *mediaState
 		sentAt  time.Time
 		art     []byte
-		artKey  string
 		current *model.Track
 	)
 	show := func(st mediaState) {
 		t := current
-		info := MediaInfo{Title: t.Title, Album: t.Album.Name, Duration: st.duration, Position: st.position, Playing: st.playing,
+		info := MediaInfo{Title: t.Title, Album: st.album, Duration: st.duration, Position: st.position, Playing: st.playing,
 			Key: st.key, Shuffle: st.shuffle, Repeat: st.repeat, Volume: st.volume}
 		for _, a := range t.Artists {
 			info.Artists = append(info.Artists, a.Name)
 		}
-		if artKey == st.key {
-			info.Art = art
-		}
+		info.Art = art
 		m.Show(info)
 		sent, sentAt = &st, time.Now()
 	}
@@ -115,39 +130,41 @@ func showMedia(app App) {
 		if pb.Muted().Get() {
 			volume = 0
 		}
-		return mediaState{key: t.Key(), playing: pb.Playing().Get(), duration: pb.Duration().Get(), position: pb.Position().Get(),
+		return mediaState{playbackArt: artwork.Get(), key: t.Key(), playing: pb.Playing().Get(), duration: pb.Duration().Get(), position: pb.Position().Get(),
 			shuffle: pb.Shuffle().Get(), repeat: string(pb.Repeat().Get()), volume: volume}
 	}, func(st, _ mediaState) {
 		if st.key == "" {
 			if sent != nil {
 				m.Clear()
-				sent, art, artKey = nil, nil, ""
+				sent, art = nil, nil
 			}
 			return
 		}
 		current = pb.Current().Peek()
-		changed := sent == nil || st.key != sent.key
+		changed := sent == nil || st.key != sent.key || st.cover != sent.cover
 		expected := sent
-		if !changed {
+		if changed {
+			art = nil
+		} else {
 			at := expected.position
 			if expected.playing {
 				at += time.Since(sentAt)
 			}
 			d := st.position - at
-			same := st.playing == sent.playing && st.duration == sent.duration &&
+			same := st.album == sent.album && st.playing == sent.playing && st.duration == sent.duration &&
 				st.shuffle == sent.shuffle && st.repeat == sent.repeat && st.volume == sent.volume
 			if same && d < 1500*time.Millisecond && d > -1500*time.Millisecond {
 				return
 			}
 		}
 		show(st)
-		if changed && app.MediaArt != nil {
-			key, cover := st.key, current.Cover
+		if changed && st.cover != "" && app.MediaArt != nil {
+			key, cover := st.key, st.cover
 			app.MediaArt(cover, func(b []byte) {
-				if sent == nil || sent.key != key || b == nil {
+				if sent == nil || sent.key != key || sent.cover != cover || b == nil {
 					return
 				}
-				art, artKey = b, key
+				art = b
 				show(*sent)
 			})
 		}

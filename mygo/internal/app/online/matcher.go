@@ -104,6 +104,7 @@ type sourceRecallProvider struct {
 	catalog            bool
 	remaining          int
 	exhausted, limited bool
+	triedTitle         bool
 }
 
 func (p *sourceRecallProvider) remember(t *model.Track) {
@@ -159,6 +160,54 @@ func (p *sourceRecallProvider) SearchTracks(query string) ([]trackmatch.Track, e
 	rows, _, err := p.SearchTrackPage(query, 0)
 	return rows, err
 }
+
+// A sibling release can reveal an expanded title even when its duration
+// rules it out. Use that title only as a query, never as identity evidence.
+func (p *sourceRecallProvider) extendedTitle(rows []*model.Track) string {
+	t := p.target
+	if p.triedTitle || p.observe != nil || p.partial || p.remaining < 1 || t == nil || len(t.Artists) == 0 || t.Duration <= 0 {
+		return ""
+	}
+	// Older queues may have retained a display album name without a native
+	// ID. Permit a title lookup for edits and verify the release separately.
+	if t.Album.ID != "" || t.Album.Name != "" && !p.catalog {
+		return ""
+	}
+	p.triedTitle = true
+	core := normMatchText(t.Title)
+	if len([]rune(core)) < 6 {
+		return ""
+	}
+	var hint string
+	for _, row := range rows {
+		if row == nil || !p.accepts(row.ID) || row.Duration <= 0 || len(row.Title) > 250 {
+			continue
+		}
+		delta := row.Duration - t.Duration
+		if delta < 0 {
+			delta = -delta
+		}
+		if delta > 15*time.Second || delta <= 2*time.Second {
+			continue
+		}
+		parts := releaseQueries(row.Title)
+		if len(parts) != 2 || normMatchText(parts[1]) != core {
+			continue
+		}
+		for _, a := range t.Artists {
+			for _, b := range row.Artists {
+				if a.Name != "" && strings.EqualFold(strings.TrimSpace(a.Name), strings.TrimSpace(b.Name)) {
+					hint = parts[0]
+				}
+			}
+		}
+		if hint != "" {
+			break
+		}
+	}
+	return hint
+}
+
 func (p *sourceRecallProvider) SearchTrackPage(query string, offset int) ([]trackmatch.Track, int, error) {
 	if page := p.warm; page != nil {
 		p.warm = nil
@@ -174,6 +223,20 @@ func (p *sourceRecallProvider) SearchTrackPage(query string, offset int) ([]trac
 		return p.matchingRows(page.Tracks), 0, nil
 	}
 	out := p.matchingRows(res.Tracks)
+	if offset == 0 {
+		if hint := p.extendedTitle(res.Tracks); hint != "" && !strings.EqualFold(hint, query) {
+			best := trackMatcher.RankCandidates(toMatchTrack(p.target), out, 1)
+			if len(best) == 0 || !best[0].Score.Confident {
+				extra, err := p.search(hint, model.SearchTracks, 0)
+				if errors.Is(err, trackmatch.ErrRateLimited) {
+					return nil, 0, err
+				}
+				if err == nil && extra != nil {
+					out = append(out, p.matchingRows(extra.Tracks)...)
+				}
+			}
+		}
+	}
 	next := 0
 	if res.More && len(res.Tracks) > 0 {
 		next = res.NextOffset

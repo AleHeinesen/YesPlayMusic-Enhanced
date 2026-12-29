@@ -571,7 +571,7 @@ func (pp *playlistPage) track(e playlistEntry, index func() int, reorder bool) {
 				widget.Links(pp.links.Artists(t), theme.Muted, theme.Ink, theme.Text(12, 500, theme.Body), s.MaxWidth(272))
 			})
 			ui.Box().Style(s.MarginLeft(12), s.Width(228), s.NoShrink(true)).Children(func() {
-				widget.Links(pp.links.Album(t), theme.Muted, theme.Ink, theme.Text(13, 500, theme.Body))
+				albumLabel(pp.links, t, theme.Text(13, 500, theme.Body))
 			})
 			added := ""
 			if !e.row.Added.IsZero() {

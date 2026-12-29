@@ -1491,6 +1491,10 @@ export async function search(){await new Promise(r=>setTimeout(r,80));return {tr
 	w.app.Navigation.OpenNowPlaying(navigation.Lyrics)
 	w.step(time.Second)
 	w.waitFor("Celestial Legends - Single")
+	checkRecoveredArt(t, w, song, "https://example.invalid/single.jpg")
+	if !strings.Contains(song.Cover, "/softhead/") {
+		t.Fatal("source avatar was overwritten")
+	}
 	w.app.Navigation.CloseNowPlaying()
 	w.step(time.Second)
 	btn, ok := hasQualityButton(w)
@@ -1502,4 +1506,80 @@ export async function search(){await new Promise(r=>setTimeout(r,80));return {tr
 	if w.HasText("近似匹配") || song.Title != "Lullaby of the Moon" || len(song.Artists) != 2 {
 		t.Fatalf("damaged primary listing: %+v", song)
 	}
+}
+
+func checkRecoveredArt(t *testing.T, w *window, song *model.Track, cover string) {
+	t.Helper()
+	w.step(100 * time.Millisecond)
+	want := "art of " + cover
+	if len(w.dock) == 0 || w.dock[len(w.dock)-1] != want {
+		t.Errorf("Dock = %q, want %q", w.dock, want)
+	}
+	for _, art := range w.dock {
+		if strings.Contains(art, "/softhead/") {
+			t.Errorf("Dock displayed a singer avatar")
+		}
+	}
+	if m := w.media.last(); m.Key != song.Key() || string(m.Art) != want || m.Album != "Celestial Legends - Single" {
+		t.Errorf("system media album=%q art=%q", m.Album, m.Art)
+	}
+}
+
+func TestNowPlayingAddWithRecoveredCatalogTitle(t *testing.T) {
+	const opts = `,"qualities":[{"id":"standard","label":"标准","default":true}]`
+	const js = `
+ export function qualities(){return [{id:"standard",available:true}]}
+ export function stream(){return {url:"https://example.invalid/test",quality:"standard"}}
+ `
+	kg := writeQualityPlugin(t, "kugou-lite", opts, js+`
+ let reverseCalls=0
+ export function search(){
+  if(++reverseCalls===1)throw Error("search HTTP 503")
+  if(reverseCalls>2)throw Error("repeated reverse query")
+  return {tracks:[{id:"original",name:"Lullaby of the Moon",artists:[{name:"Elsie Lovelock"},{name:"David Vitas"}],duration:235000}]}}
+ `)
+	ne := writeQualityPlugin(t, "netease", opts+`,"acceptExternalTracks":true`, js+`
+ const name="Lullaby of the Moon - Orchestral Diana Theme", artists=[{name:"David Vitas"}]
+ const correct={id:"411349433",name,artists,album:{id:"34678226",name:"Celestial Legends - Single", imageUrl:"https://example.invalid/cover.jpg"},duration:235546}
+ const short={id:"1439808848",name,artists,album:{id:"87900938",name:"Celestial Legends"},duration:228884}
+ export function search({query}){return {tracks:[query===name?correct:short]}}
+ export function album(){return {album:correct.album,tracks:[correct]}}
+ export function playlists(){return [{id:"other",name:"另一个版本",mine:true},{id:"present",name:"已收录长版",mine:true}]}
+ let added=false
+ export function playlist({id}){return {id,tracks:id==="present"?[correct]:added?[short,correct]:[short]}}
+ export function addToPlaylist({id,trackIds}){
+  if(id!=="other"||trackIds.join()!==correct.id||added)throw Error("wrong write")
+  added=true
+ }
+ `)
+	w, _ := openWithOnlineQuality(t, kg, "kugou-lite", newTestQualityStreams())
+	pkg, err := w.plugins.Installer.FromFolder(ne)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = w.plugins.Install(pkg); err != nil {
+		t.Fatal(err)
+	}
+	w.step(200 * time.Millisecond)
+	song := &model.Track{Source: "kugou-lite", ID: "original", Title: "Lullaby of the Moon", Artists: []model.ArtistRef{{Name: "Elsie Lovelock"}, {Name: "David Vitas"}}, Duration: 235 * time.Second}
+	w.playback.PlayTrack(song)
+	w.app.Navigation.OpenNowPlaying(navigation.Lyrics)
+	w.step(time.Second)
+	w.waitFor("Celestial Legends - Single")
+	checkRecoveredArt(t, w, song, "https://example.invalid/cover.jpg")
+	if song.Album.Name != "" || song.Album.ID != "" {
+		t.Fatalf("display metadata changed the original search input: %+v", song.Album)
+	}
+	openMenu := func() {
+		w.click("更多")
+		w.choose("添加到歌单")
+		w.requirePlaylistState("已收录长版", true)
+	}
+	openMenu()
+	w.requirePlaylistState("另一个版本", false)
+	w.choose("另一个版本")
+	w.waitFor("已添加到「另一个版本」")
+	w.step(400 * time.Millisecond)
+	openMenu()
+	w.requirePlaylistState("另一个版本", true)
 }

@@ -21,7 +21,7 @@ type dockState struct {
 
 // showDock shows the cover of the song in the Dock while it plays, as
 // Flutter: paused, without a cover or turned off, the icon is the app's.
-func showDock(app App) {
+func showDock(app App, art ui.Reader[playbackArt]) {
 	d := app.Dock
 	if d == nil || app.MediaArt == nil {
 		return
@@ -31,8 +31,8 @@ func showDock(app App) {
 	var want dockState
 	ui.Watch(func() dockState {
 		st := dockState{on: app.Settings == nil || app.Settings.On(settings.DockArt), playing: pb.Playing().Get()}
-		if t := pb.Current().Get(); t != nil {
-			st.cover = t.Cover
+		if st.on && st.playing {
+			st.cover = art.Get().cover
 		}
 		return st
 	}, func(st, _ dockState) {

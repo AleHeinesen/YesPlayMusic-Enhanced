@@ -3,6 +3,8 @@
 package links
 
 import (
+	"github.com/egoist/mygo/ui"
+
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/navigation"
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/online"
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
@@ -19,7 +21,7 @@ type Links struct {
 
 // Can is whether source has pages of a kind: the library has all.
 func (l Links) Can(source, op string) bool {
-	return source == "" || source == model.SourceLocal || l.Content != nil && l.Content.SourceCan(source, op)
+	return source == "" || source == model.SourceLocal || l.Content != nil && l.Content.Plugin != nil && l.Content.SourceCan(source, op)
 }
 
 func (l Links) part(text string, page navigation.Page, op, source, id string) widget.LinkPart {
@@ -39,23 +41,43 @@ func (l Links) part(text string, page navigation.Page, op, source, id string) wi
 // Fallback.Source — never fall back to t.Source or we would send another
 // platform's numeric ID to the wrong service.
 func (l Links) TrackSource(t *model.Track) string {
-	if t == nil {
-		return ""
-	}
-	if t.Fallback != nil && t.Fallback.Source != "" && t.Fallback.Source != model.SourceLocal {
-		return t.Fallback.Source
-	}
-	return t.Source
+	return t.MetadataSource()
 }
 
 // Title is a song's title, which opens its album.
 func (l Links) Title(t *model.Track) []widget.LinkPart {
-	return []widget.LinkPart{l.part(t.Title, navigation.Album, "album", l.TrackSource(t), t.Album.ID)}
+	a := l.Content.DisplayAlbum(t)
+	return []widget.LinkPart{l.part(t.Title, navigation.Album, "album", a.Source, a.ID)}
 }
 
-// Album is the name of a song's album, which opens it.
+func (l Links) albumPart(a online.AlbumDisplay) widget.LinkPart {
+	return l.part(a.Name, navigation.Album, "album", a.Source, a.ID)
+}
+
+// Album returns the name and link together, even for a restored queue.
 func (l Links) Album(t *model.Track) []widget.LinkPart {
-	return []widget.LinkPart{l.part(t.Album.Name, navigation.Album, "album", l.TrackSource(t), t.Album.ID)}
+	return []widget.LinkPart{l.albumPart(l.Content.DisplayAlbum(t))}
+}
+
+// WatchAlbum refreshes just the label or action when a lookup finishes.
+// A change of owner or ID matters even if the new name is identical.
+func (l Links) WatchAlbum(t *model.Track, show func(widget.LinkPart)) {
+	ui.DynamicOn(func() online.AlbumDisplay { return l.Content.DisplayAlbum(t) }, func(a online.AlbumDisplay) {
+		// Compact Kugou rows may already identify a release but omit its
+		// name. The normal album cache coalesces rows from the same release.
+		if a.Source == "kugou-lite" && a.ID != "" && a.Name == "" && l.Can(a.Source, "album") && l.Content.Data != nil && l.Content.Post != nil {
+			result := l.Content.Album(a.Source, a.ID)
+			ui.DynamicOn(result.Value().Get, func(page *model.AlbumPage) {
+				label := a
+				if page != nil && page.Album != nil && page.Album.Source == a.Source && page.Album.ID == a.ID {
+					label.Name = page.Album.Name
+				}
+				show(l.albumPart(label))
+			})
+			return
+		}
+		show(l.albumPart(a))
+	})
 }
 
 // Artists are a song's artists, each opening their own page.

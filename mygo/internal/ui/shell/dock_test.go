@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/settings"
+	"github.com/qier222/YesPlayMusic/mygo/internal/ui/shell"
 )
 
 // dockFunc keeps what the Dock was told.
@@ -46,5 +47,26 @@ func TestASongWithoutItsCoverShowsTheAppIcon(t *testing.T) {
 	w.step(time.Second)
 	if want := []string{"art of 0", "app icon"}; !slices.Equal(w.dock, want) {
 		t.Fatalf("dock %q, want %q", w.dock, want)
+	}
+}
+
+func TestLateCoverDoesNotReplaceCurrentDockOrMediaArt(t *testing.T) {
+	pending := map[string][]func([]byte){}
+	w := playing(t, func(a *shell.App) {
+		a.MediaArt = func(cover string, done func([]byte)) { pending[cover] = append(pending[cover], done) }
+	})
+	w.playback.Next()
+	w.step(time.Second)
+	for _, id := range []string{"1", "0"} {
+		if len(pending[id]) < 2 {
+			t.Fatalf("missing art requests for %q", id)
+		}
+		for _, done := range pending[id] {
+			done([]byte(id))
+		}
+		w.step(time.Millisecond)
+	}
+	if !slices.Equal(w.dock, []string{"1"}) || string(w.media.last().Art) != "1" {
+		t.Fatalf("late image accepted: Dock=%q, media=%q", w.dock, w.media.last().Art)
 	}
 }

@@ -679,6 +679,7 @@
   "matchTranslation": "Terjemahan diduga dari album dan durasi",
   "matchIncomplete": "Detail lagu tidak lengkap",
   "matchCreditsDiffer": "Nama artis berbeda",
+  "matchVerificationFailed": "Verifikasi lagu gagal",
   "matchVersionUncertain": "Versi rekaman belum pasti",
   "matchApproximate": "Kecocokan perkiraan",
   "matchMatchedFrom": "Dicocokkan: {info}",

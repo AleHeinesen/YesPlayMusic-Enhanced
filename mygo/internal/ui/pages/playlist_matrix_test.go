@@ -311,3 +311,11 @@ func TestPlaylistImportedRows(t *testing.T) {
 		}
 	}
 }
+
+// Readable playlists can still be blocked by a failed catalog request.
+func TestPlaylistCheckFailureIsDistinctFromPlaylistLoad(t *testing.T) {
+	got := playlistCheckReason(&model.SourceError{Kind: model.SourceFailed, Op: "search"})
+	if got != l10n.MatchVerificationFailed() || got == l10n.StateLoadFailed() {
+		t.Fatalf("catalog error shown as %q", got)
+	}
+}

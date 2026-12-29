@@ -17,6 +17,10 @@ import (
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/widget"
 )
 
+func albumLabel(l links.Links, t *model.Track, style s.Attr) {
+	l.WatchAlbum(t, func(part widget.LinkPart) { widget.Links([]widget.LinkPart{part}, theme.Muted, theme.Ink, style) })
+}
+
 // songList is the list of songs with the timeline beside it.
 type songList struct {
 	pages     *Pages
@@ -157,7 +161,7 @@ func (l songList) songRow(r songRow, current func() bool) {
 			)
 			widget.Links(l.links.Artists(t), theme.Muted, theme.Ink, detail)
 		})
-		ui.Box().Style(s.Width(300), s.NoShrink(true)).Children(func() { widget.Links(l.links.Album(t), theme.Muted, theme.Ink, detail) })
+		ui.Box().Style(s.Width(300), s.NoShrink(true)).Children(func() { albumLabel(l.links, t, detail) })
 		faint := s.Of(theme.Text(13, 500, theme.Body), s.TextColor(theme.Faint))
 		ui.Text(l10n.Date(t.Added, time.Now())).Style(faint, s.Grow(1), s.Basis(0), s.MinWidth(0))
 		liked := func() bool { return l.liked(t) }

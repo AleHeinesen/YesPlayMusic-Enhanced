@@ -679,6 +679,7 @@
   "matchTranslation": "คาดเดาชื่อแปลจากอัลบั้มและความยาว",
   "matchIncomplete": "ข้อมูลเพลงไม่ครบ",
   "matchCreditsDiffer": "ชื่อศิลปินต่างกัน",
+  "matchVerificationFailed": "ตรวจสอบเพลงไม่สำเร็จ",
   "matchVersionUncertain": "ยังไม่ยืนยันเวอร์ชันบันทึกเสียง",
   "matchApproximate": "ตรงกันใกล้เคียง",
   "matchMatchedFrom": "จับคู่กับ: {info}",

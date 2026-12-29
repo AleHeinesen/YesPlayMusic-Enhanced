@@ -1,10 +1,13 @@
 package links
 
 import (
+	"net/url"
 	"testing"
 
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/navigation"
+	"github.com/qier222/YesPlayMusic/mygo/internal/app/online"
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
+	"github.com/qier222/YesPlayMusic/mygo/internal/plugin"
 )
 
 func TestNamesOpenTheirPages(t *testing.T) {
@@ -74,5 +77,16 @@ func TestFrom(t *testing.T) {
 		if len(got) != x.parts || x.parts > 0 && (got[1].Open != nil) != x.opens {
 			t.Errorf("%+v gives %+v", x.o, got)
 		}
+	}
+}
+
+func TestCachedKugouAlbumWithoutDestinationPlugin(t *testing.T) {
+	c := &online.Content{Data: &online.Data{Dir: t.TempDir()}, Plugin: func(string) *plugin.Source { return nil }}
+	l := Links{Navigation: navigation.New(), Content: c}
+	song := &model.Track{Source: "kugou-lite", ID: "cloud", Title: "Orbit"}
+	c.Data.Put("cover/v2/"+url.PathEscape(song.Key()), online.PolicyCover, online.CoverMeta{Album: "Lunar", Source: "netease", AlbumID: "123", DisplayOnly: true})
+	part := l.Album(song)[0]
+	if part.Text != "Lunar" || part.Open != nil || l.Title(song)[0].Open != nil {
+		t.Fatalf("disabled provider: %+v", part)
 	}
 }

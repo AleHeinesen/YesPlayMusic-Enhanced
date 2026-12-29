@@ -351,7 +351,7 @@ func (p *Pages) hotRow(hot playback.Songs, t *model.Track, i int, scrollKey stri
 		ui.Box().Style(s.MarginLeft(14), s.NoShrink(true)).Children(func() { widget.Cover(p.Artwork, t.Cover, 40, 6) })
 		ui.Column().Style(s.MarginLeft(14), s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(3)).Children(func() {
 			widget.RatedTitle(t.Title, t.ContentRating, theme.Text(15, 700, theme.Body), s.TextColor(theme.Ink), s.When(current, s.TextColor(theme.Accent)))
-			widget.Links(p.links.Album(t), theme.Muted, theme.Ink, theme.Text(12, 500, theme.Body))
+			albumLabel(p.links, t, theme.Text(12, 500, theme.Body))
 		})
 		ui.Show(func() bool { return t.FromPlugin() && (over.Get() || held() || liked()) }, func() {
 			widget.HeartButton(liked, func() { p.Likes.Toggle(t.Key()) }, 16, 16, theme.Muted, theme.Ink)

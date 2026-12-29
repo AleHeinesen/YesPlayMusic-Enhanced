@@ -30,22 +30,22 @@ const (
 	coverProbeSide      = 1536
 	coverProbeTimeout   = 4 * time.Second
 	coverProbeMaxBytes  = 64 << 10
-	coverMissTTL        = 6 * time.Hour
+	coverMissTTL        = 30 * time.Second
 	coverMaxConcurrency = 8
 )
 
-// CoverMeta is the persistently cached cross-platform cover resolution result
-// for a track that lacked its own cover art (e.g. a force-added cross-source
-// placeholder track opened on another device).
+// CoverMeta caches display metadata for incomplete tracks. Source owns
+// AlbumID even when the image came from a different provider.
 type CoverMeta struct {
-	Cover    string `json:"cover,omitempty"`
-	Album    string `json:"album,omitempty"`
-	AlbumID  string `json:"albumId,omitempty"`
-	Source   string `json:"source,omitempty"`
-	Width    int    `json:"width,omitempty"`
-	Height   int    `json:"height,omitempty"`
-	Bytes    int64  `json:"bytes,omitempty"`
-	MissedAt int64  `json:"missedAt,omitempty"`
+	Cover       string `json:"cover,omitempty"`
+	Album       string `json:"album,omitempty"`
+	AlbumID     string `json:"albumId,omitempty"`
+	Source      string `json:"source,omitempty"`
+	Width       int    `json:"width,omitempty"`
+	Height      int    `json:"height,omitempty"`
+	Bytes       int64  `json:"bytes,omitempty"`
+	DisplayOnly bool   `json:"displayOnly,omitempty"`
+	MissedAt    int64  `json:"missedAt,omitempty"`
 }
 
 // CoverCandidate represents one platform's matched cover option before
@@ -56,6 +56,7 @@ type CoverCandidate struct {
 	Album       string
 	AlbumID     string
 	Approximate bool
+	DisplayOnly bool
 	Width       int
 	Height      int
 	Bytes       int64
@@ -76,74 +77,109 @@ func (c *Content) coverCacheKey(trackKey string) string {
 	return "cover/v2/" + url.PathEscape(trackKey)
 }
 
-// DisplayAlbumName exposes a verified album label as soon as the cover
-// lookup completes, without treating foreign metadata as a native link.
-func (c *Content) DisplayAlbumName(t *model.Track) string {
-	if c == nil || t.Album.Name != "" || t.HasCover() || !t.FromPlugin() {
-		return t.Album.Name
+// AlbumDisplay keeps a catalog ID paired with the service that can open it.
+// It is presentation data, never a reference for streaming or playlist edits.
+type AlbumDisplay struct{ Source, ID, Name string }
+
+// Providers sometimes put a placeholder in the album field.
+func missingAlbumName(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "", "未知专辑", "未知專輯", "unknown album":
+		return true
 	}
-	c.coverRevSignal().Get()
-	c.coverMu.RLock()
-	defer c.coverMu.RUnlock()
-	return c.coverMem[t.Key()].Album
+	return false
 }
 
-// CoverOf returns the cover URL for t. When t already has a cover it returns
-// t.Cover immediately with no overhead. When t is a plugin track missing a
-// cover, CoverOf subscribes the caller to cover updates, resolves the
-// highest-resolution matching cover across all other enabled source plugins in
-// the background and caches it on disk. A source avatar remains visible
-// until a verified cover replaces it on screen.
+func (c *Content) DisplayAlbum(t *model.Track) AlbumDisplay {
+	if t == nil {
+		return AlbumDisplay{}
+	}
+	native := AlbumDisplay{Source: t.MetadataSource(), ID: t.Album.ID, Name: t.Album.Name}
+	if native.Source == "kugou-lite" {
+		if native.ID == "0" {
+			native.ID = ""
+		}
+		if missingAlbumName(native.Name) {
+			native.Name = ""
+		}
+	}
+	if c == nil || !t.FromPlugin() || native.ID != "" || t.ID == "" {
+		return native
+	}
+	missing := missingAlbumName(native.Name)
+	if native.Source != "kugou-lite" && (!missing || t.HasCover()) {
+		return native
+	}
+	// A native image need not include an album. Only start new work for
+	// missing metadata, and share the cover lookup and its disk cache.
+	meta := c.displayMetadata(t, missing, native.Source == "kugou-lite")
+	if missingAlbumName(meta.Album) || !missing && !strings.EqualFold(strings.TrimSpace(native.Name), strings.TrimSpace(meta.Album)) {
+		return native
+	}
+	if missing {
+		native.Name = meta.Album
+	}
+	if meta.Source != "" && meta.Source != model.SourceLocal && meta.AlbumID != "" && meta.AlbumID != "0" {
+		native.Source, native.ID = meta.Source, meta.AlbumID
+	}
+	return native
+}
+
+func (c *Content) DisplayAlbumName(t *model.Track) string {
+	return c.DisplayAlbum(t).Name
+}
+
+// CoverOf keeps the source avatar visible until a verified cover is ready.
 func (c *Content) CoverOf(t *model.Track) string {
 	if t == nil {
 		return ""
 	}
-	if t.HasCover() {
+	if c == nil || t.HasCover() || !t.FromPlugin() {
 		return t.Cover
 	}
-	if c == nil || !t.FromPlugin() || strings.TrimSpace(t.Title) == "" || (c.Sources == nil && c.Data == nil) {
-		return t.Cover
+	fallback := t.Cover
+	if meta := c.displayMetadata(t, true, false); meta.Cover != "" {
+		applyCoverToTrack(t, meta)
+		return meta.Cover
 	}
-	// Subscribe reactive callers to future background cover updates.
-	c.coverRevSignal().Get()
-	if t.HasCover() {
-		return t.Cover
-	}
+	return fallback
+}
 
+// One lookup feeds both the artwork and the album. Hydrate on the first
+// frame even when a menu or album column is rendered before the cover.
+func (c *Content) displayMetadata(t *model.Track, fetch, needAlbum bool) CoverMeta {
+	c.coverRevSignal().Get()
 	key := t.Key()
+	meta := c.cachedCover(key)
+	if fetch && c.Sources != nil && strings.TrimSpace(t.Title) != "" && meta.retryLookup(needAlbum) {
+		c.requestCoverAsync(t, key, meta)
+	}
+	return meta
+}
+
+func (meta CoverMeta) retryLookup(needAlbum bool) bool {
+	if time.Since(time.Unix(meta.MissedAt, 0)) < coverMissTTL {
+		return false
+	}
+	return missingAlbumName(meta.Album) && (meta.Cover == "" || needAlbum)
+}
+
+func (c *Content) cachedCover(key string) CoverMeta {
 	c.coverMu.RLock()
 	meta, cached := c.coverMem[key]
+	running := c.coverInFlight[key]
 	c.coverMu.RUnlock()
-	if cached {
-		if meta.Cover != "" {
-			applyCoverToTrack(t, meta)
-			return meta.Cover
-		}
-		if meta.MissedAt > 0 && time.Since(time.Unix(meta.MissedAt, 0)) < coverMissTTL {
-			return t.Cover
+	if cached || running || c.Data == nil {
+		return meta
+	}
+	if raw, _, ok := c.Data.Peek(c.coverCacheKey(key), PolicyCover); ok {
+		var disk CoverMeta
+		if json.Unmarshal(raw, &disk) == nil && (disk.Cover != "" || !missingAlbumName(disk.Album)) {
+			c.storeCoverMem(key, disk)
+			return disk
 		}
 	}
-	// Synchronous fast-path: hydrate from persistent disk cache immediately so
-	// previously resolved covers appear on frame 1 with zero flash/delay.
-	if c.Data != nil {
-		if raw, _, ok := c.Data.Peek(c.coverCacheKey(key), PolicyCover); ok {
-			var disk CoverMeta
-			if json.Unmarshal(raw, &disk) == nil {
-				c.storeCoverMem(key, disk)
-				if disk.Cover != "" {
-					applyCoverToTrack(t, disk)
-					return disk.Cover
-				}
-				if disk.MissedAt > 0 && time.Since(time.Unix(disk.MissedAt, 0)) < coverMissTTL {
-					return t.Cover
-				}
-			}
-		}
-	}
-	// The completion callback can run before requestCoverAsync returns.
-	fallback := t.Cover
-	c.requestCoverAsync(t, key)
-	return fallback
+	return CoverMeta{}
 }
 
 // PrefetchMissingCovers synchronously hydrates disk-cached covers for all
@@ -161,55 +197,35 @@ func (c *Content) PrefetchMissingCovers(tracks []*model.Track) {
 			continue
 		}
 		key := t.Key()
-		c.coverMu.RLock()
-		meta, cached := c.coverMem[key]
-		c.coverMu.RUnlock()
-		if cached {
-			if meta.Cover != "" {
-				applyCoverToTrack(t, meta)
-			}
-			continue
+		meta := c.cachedCover(key)
+		if meta.Cover != "" {
+			applyCoverToTrack(t, meta)
 		}
-		if c.Data != nil {
-			if raw, _, ok := c.Data.Peek(c.coverCacheKey(key), PolicyCover); ok {
-				var disk CoverMeta
-				if json.Unmarshal(raw, &disk) == nil {
-					c.storeCoverMem(key, disk)
-					if disk.Cover != "" {
-						applyCoverToTrack(t, disk)
-						continue
-					}
-					if disk.MissedAt > 0 && time.Since(time.Unix(disk.MissedAt, 0)) < coverMissTTL {
-						continue
-					}
-				}
-			}
-		}
-		if queued < eagerLimit {
-			c.requestCoverAsync(t, key)
+		if queued < eagerLimit && c.Sources != nil && meta.retryLookup(false) {
+			c.requestCoverAsync(t, key, meta)
 			queued++
 		}
 	}
 }
 
 func applyCoverToTrack(t *model.Track, meta CoverMeta) {
-	// A nonempty avatar is still source metadata. Keep it intact in the
-	// queue and use the matched artwork only for display.
-	if t == nil || meta.Cover == "" || t.Cover != "" && !t.HasCover() {
+	// A display match must not change the search input or provide its own
+	// album evidence. Keep a source avatar intact in the queue as well.
+	if t == nil || meta.DisplayOnly || meta.Cover == "" || t.Cover != "" {
 		return
 	}
 	t.Cover = meta.Cover
-	if t.Album.Name == "" && meta.Album != "" {
+	if t.Album.Name == "" && !missingAlbumName(meta.Album) && (t.Album.ID == "" || meta.Source == t.MetadataSource() && t.Album.ID == meta.AlbumID) {
 		t.Album.Name = meta.Album
 	}
 	// Artwork can cross catalogs, but a page ID must belong to the track's
 	// metadata owner (the original source for a playlist placeholder).
-	if t.Album.ID == "" && meta.AlbumID != "" && meta.Source != "" && meta.Source == playlistOriginal(t).Source {
+	if t.Album.ID == "" && meta.AlbumID != "" && meta.Source != "" && meta.Source == t.MetadataSource() {
 		t.Album.ID = meta.AlbumID
 	}
 }
 
-func (c *Content) requestCoverAsync(t *model.Track, trackKey string) {
+func (c *Content) requestCoverAsync(t *model.Track, trackKey string, prior CoverMeta) {
 	c.coverMu.Lock()
 	if c.coverInFlight == nil {
 		c.coverInFlight = map[string]bool{}
@@ -232,25 +248,7 @@ func (c *Content) requestCoverAsync(t *model.Track, trackKey string) {
 			c.coverMu.Unlock()
 		}()
 
-		// 1. Check persistent disk cache first without consuming a worker slot.
 		cacheKey := c.coverCacheKey(trackKey)
-		if c.Data != nil {
-			if raw, _, ok := c.Data.Peek(cacheKey, PolicyCover); ok {
-				var meta CoverMeta
-				if json.Unmarshal(raw, &meta) == nil {
-					if meta.Cover != "" {
-						c.finishCover(t, trackKey, meta)
-						return
-					}
-					if meta.MissedAt > 0 && time.Since(time.Unix(meta.MissedAt, 0)) < coverMissTTL {
-						c.storeCoverMem(trackKey, meta)
-						return
-					}
-				}
-			}
-		}
-
-		// 2. Acquire a worker slot and resolve across all other enabled plugins.
 		// If resolution takes longer than 250ms (e.g. a slow secondary platform
 		// or slow image-header probe), show the first exact-match cover right
 		// away and seamlessly upgrade if a higher-resolution cover wins.
@@ -259,11 +257,11 @@ func (c *Content) requestCoverAsync(t *model.Track, trackKey string) {
 		defer func() { <-sem }()
 
 		var earlyMu sync.Mutex
-		var earlyCover string
+		var earlyCover CoverMeta
 		var earlyTimer *time.Timer
 		doneResolving := false
 		meta, found := c.resolveBestCover(&snapshot, func(first CoverMeta) {
-			if first.Cover == "" {
+			if first.Cover == "" || prior.Cover != "" {
 				return
 			}
 			earlyMu.Lock()
@@ -277,7 +275,7 @@ func (c *Content) requestCoverAsync(t *model.Track, trackKey string) {
 					earlyMu.Unlock()
 					return
 				}
-				earlyCover = first.Cover
+				earlyCover = first
 				earlyMu.Unlock()
 				c.finishCover(t, trackKey, first)
 			})
@@ -292,21 +290,47 @@ func (c *Content) requestCoverAsync(t *model.Track, trackKey string) {
 		earlyMu.Unlock()
 
 		if !found {
-			meta = CoverMeta{MissedAt: time.Now().Unix()}
+			// A canceled search is not evidence of missing artwork. Only
+			// throttle this process, and never overwrite a concurrent hit.
+			c.markDisplayMiss(trackKey)
+			return
+		}
+		if prior.Cover != "" {
+			if missingAlbumName(meta.Album) {
+				c.markDisplayMiss(trackKey)
+				return
+			}
+			meta = prior.withAlbum(meta)
+		}
+		if missingAlbumName(meta.Album) {
+			meta.MissedAt = time.Now().Unix()
 		}
 		if c.Data != nil {
 			c.Data.Put(cacheKey, PolicyCover, meta)
 		}
-		if meta.Cover != "" {
-			if meta.Cover != shown {
-				c.finishCover(t, trackKey, meta)
-			} else {
-				c.storeCoverMem(trackKey, meta)
-			}
-		} else {
-			c.storeCoverMem(trackKey, meta)
+		if meta != shown {
+			c.finishCover(t, trackKey, meta)
 		}
 	}()
+}
+
+// An existing cover remains valid when only the album was missing.
+func (meta CoverMeta) withAlbum(other CoverMeta) CoverMeta {
+	meta.Source, meta.AlbumID, meta.Album = other.Source, other.AlbumID, other.Album
+	meta.DisplayOnly = true
+	meta.MissedAt = 0
+	return meta
+}
+
+func (c *Content) markDisplayMiss(key string) {
+	c.coverMu.Lock()
+	defer c.coverMu.Unlock()
+	if c.coverMem == nil {
+		c.coverMem = map[string]CoverMeta{}
+	}
+	meta := c.coverMem[key]
+	meta.MissedAt = time.Now().Unix()
+	c.coverMem[key] = meta
 }
 
 func (c *Content) storeCoverMem(trackKey string, meta CoverMeta) {
@@ -316,6 +340,52 @@ func (c *Content) storeCoverMem(trackKey string, meta CoverMeta) {
 	}
 	c.coverMem[trackKey] = meta
 	c.coverMu.Unlock()
+}
+
+// A verified quality lookup can finish after a failed artwork lookup.
+// Notify subscribers without mutating the track on the worker goroutine.
+func (c *Content) publishMatchCover(t *model.Track, source string, m MatchMeta, gen uint64) {
+	if m.Approximate || !m.Evidence.Confident || m.Evidence.Ambiguous || matchGeneration(c.Data) != gen {
+		return
+	}
+	album := t.MetadataSource() == "kugou-lite" && t.Album.ID == "" && !missingAlbumName(m.Album)
+	if (m.Cover == "" || t.HasCover()) && !album {
+		return
+	}
+	key := t.Key()
+	meta := CoverMeta{Cover: m.Cover, Source: source, Album: m.Album, AlbumID: m.AlbumID, DisplayOnly: !m.Evidence.SafeForWrite()}
+	cacheKey := c.coverCacheKey(key)
+	c.coverMu.RLock()
+	known := c.coverMem[key]
+	c.coverMu.RUnlock()
+	if known.Cover != "" && (!album || !missingAlbumName(known.Album)) {
+		return
+	}
+	disk, _ := peekMatch[CoverMeta](c.Data, cacheKey, PolicyCover)
+	c.coverMu.Lock()
+	if c.coverMem == nil {
+		c.coverMem = map[string]CoverMeta{}
+	}
+	prior := c.coverMem[key]
+	if prior.Cover == "" && disk != nil && disk.Cover != "" {
+		prior = *disk
+	}
+	if prior.Cover != "" {
+		if !album || !missingAlbumName(prior.Album) {
+			c.coverMem[key] = prior
+			c.coverMu.Unlock()
+			return
+		}
+		meta = prior.withAlbum(meta)
+	} else if !missingAlbumName(prior.Album) && missingAlbumName(meta.Album) {
+		meta = meta.withAlbum(prior)
+	}
+	c.coverMem[key] = meta
+	c.coverMu.Unlock()
+	matchStore(c.Data, cacheKey, PolicyCover, meta, gen)
+	if c.Post != nil {
+		c.Post(func() { rev := c.coverRevSignal(); rev.Set(rev.Peek() + 1) })
+	}
 }
 
 func (c *Content) finishCover(t *model.Track, trackKey string, meta CoverMeta) {
@@ -335,7 +405,8 @@ func (c *Content) finishCover(t *model.Track, trackKey string, meta CoverMeta) {
 // probes each matched platform's high-resolution cover when multiple platforms
 // have cover art, and returns the highest-quality cover. Off the main thread.
 func (c *Content) ResolveBestCover(t *model.Track) (CoverMeta, bool) {
-	return c.resolveBestCover(t, nil)
+	meta, ok := c.resolveBestCover(t, nil)
+	return meta, ok && meta.Cover != ""
 }
 
 func (c *Content) resolveBestCover(t *model.Track, onFirst func(CoverMeta)) (CoverMeta, bool) {
@@ -371,22 +442,28 @@ func (c *Content) resolveBestCover(t *model.Track, onFirst func(CoverMeta)) (Cov
 			}
 			for _, m := range cands {
 				// Never infer an album or artwork from a review-only candidate.
-				if m.Approximate || m.Evidence.Ambiguous {
+				if m.Approximate || !m.Evidence.Confident || m.Evidence.Ambiguous {
 					continue
+				}
+				if t.MetadataSource() == "kugou-lite" && t.Album.ID == "" && !missingAlbumName(m.Album) && m.Cover == "" {
+					slots[idx] = CoverCandidate{Source: src.ID(), Album: m.Album, AlbumID: m.AlbumID, DisplayOnly: true}
+					return
 				}
 				if cover := strings.TrimSpace(m.Cover); cover != "" {
 					slots[idx] = CoverCandidate{
-						Source:  src.ID(),
-						Cover:   cover,
-						Album:   m.Album,
-						AlbumID: m.AlbumID,
+						Source:      src.ID(),
+						Cover:       cover,
+						Album:       m.Album,
+						AlbumID:     m.AlbumID,
+						DisplayOnly: !m.Evidence.SafeForWrite(),
 					}
 					if onFirst != nil {
 						onFirst(CoverMeta{
-							Cover:   cover,
-							Album:   m.Album,
-							AlbumID: m.AlbumID,
-							Source:  src.ID(),
+							Cover:       cover,
+							Album:       m.Album,
+							AlbumID:     m.AlbumID,
+							DisplayOnly: !m.Evidence.SafeForWrite(),
+							Source:      src.ID(),
 						})
 					}
 					return
@@ -425,17 +502,29 @@ func (c *Content) resolveBestCover(t *model.Track, onFirst func(CoverMeta)) (Cov
 	}
 
 	best, ok := SelectBestCover(pool)
+	if t.MetadataSource() == "kugou-lite" && t.Album.ID == "" && missingAlbumName(best.Album) {
+		// Artwork can exist on one service and release metadata on another.
+		for _, slot := range slots {
+			if !missingAlbumName(slot.Album) {
+				best.Source, best.Album, best.AlbumID = slot.Source, slot.Album, slot.AlbumID
+				best.DisplayOnly = true
+				ok = true
+				break
+			}
+		}
+	}
 	if !ok {
 		return CoverMeta{}, false
 	}
 	return CoverMeta{
-		Cover:   best.Cover,
-		Album:   best.Album,
-		AlbumID: best.AlbumID,
-		Source:  best.Source,
-		Width:   best.Width,
-		Height:  best.Height,
-		Bytes:   best.Bytes,
+		Cover:       best.Cover,
+		Album:       best.Album,
+		AlbumID:     best.AlbumID,
+		DisplayOnly: best.DisplayOnly,
+		Source:      best.Source,
+		Width:       best.Width,
+		Height:      best.Height,
+		Bytes:       best.Bytes,
 	}, true
 }
 

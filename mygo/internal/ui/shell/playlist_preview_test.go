@@ -114,12 +114,13 @@ func TestPlaylistMenuDoesNotWaitForAnotherSource(t *testing.T) {
 	w.requirePlaylistState("Ready list", true)
 }
 
-// Cached absence permits a checked click. A cached duplicate must wait for
-// the current read before claiming that the destination already has the song.
-// A confirmed change must update the already open submenu in both directions.
+// A disk-only duplicate must wait for the current read. A recent live
+// confirmation can stay disabled while that read checks for an external
+// removal. In either case the open submenu must reflect the new rows.
 func TestPlaylistMenuUsesCacheBeforeRefresh(t *testing.T) {
-	for _, existing := range []bool{false, true} {
-		t.Run(strconv.FormatBool(existing), func(t *testing.T) {
+	for _, mode := range []string{"absent", "diskDuplicate", "liveDuplicate"} {
+		t.Run(mode, func(t *testing.T) {
+			existing := mode != "absent"
 			v := newService(t)
 			hold := make(chan struct{})
 			release := sync.OnceFunc(func() { close(hold) })
@@ -147,10 +148,16 @@ func TestPlaylistMenuUsesCacheBeforeRefresh(t *testing.T) {
 			cache := w.content.PlaylistCache()
 			cache.WriteDetail("netease", "target", d)
 			w.app.Playlists.Cache = cache
+			if mode == "liveDuplicate" {
+				w.app.Playlists.Confirmed("netease", "target", d)
+			}
 			w.rightClick("Orbit")
 			w.choose("添加到歌单")
 			w.until(func() bool { return v.times("playlist") == 1 })
-			if existing {
+			if mode == "liveDuplicate" {
+				w.requirePlaylistState("Destination", true)
+			} else if existing {
+				w.step(300 * time.Millisecond)
 				w.until(func() bool {
 					for _, item := range w.AccessAll() {
 						if item.Role == ui.RoleMenuItem && item.Name == "Destination" {

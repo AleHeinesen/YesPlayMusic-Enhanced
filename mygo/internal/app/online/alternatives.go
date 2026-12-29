@@ -617,6 +617,7 @@ func (c *Content) resolveAlternative(ctx context.Context, src *plugin.Source, t 
 		if ctx.Err() != nil {
 			return AlternativeSource{}, false, ctx.Err()
 		}
+		c.publishMatchCover(t, src.ID(), meta, gen)
 		return AlternativeSource{Source: src.ID(), SourceName: c.SourceName(src.ID()), TrackID: meta.TrackID, Options: options, MatchSummary: meta.Summary(), Evidence: meta.Evidence, Approximate: meta.Approximate}, true, nil
 	}
 	if cached, ok := peekMatch[matchBox](c.Data, key, identityPolicy); ok {
