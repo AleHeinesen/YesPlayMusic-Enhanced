@@ -199,8 +199,8 @@ func (p *Pages) trackMenuIn(t *model.Track, in string) menu {
 	}
 	var artists []menuEntry
 	for _, a := range t.Artists {
-		if a.ID != "" && p.links.Can(src, "artist") {
-			artists = append(artists, menuEntry{icon: "user", label: a.Name, do: go_(navigation.Route{Page: navigation.Artist, ID: a.ID, Source: src})})
+		if id := a.NavigationID(src); id != "" && p.links.Can(src, "artist") {
+			artists = append(artists, menuEntry{icon: "user", label: a.Name, do: go_(navigation.Route{Page: navigation.Artist, ID: id, Source: src})})
 		}
 	}
 	switch len(artists) {

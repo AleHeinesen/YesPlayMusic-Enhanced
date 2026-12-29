@@ -162,9 +162,9 @@ func qualityMenuPanel(panel ui.Element, menu *ui.MenuParts, state func() Quality
 						}
 						if sec.Approximate {
 							b.WriteByte('~')
-							b.WriteString(sec.MatchSummary)
 							b.WriteString(sec.MatchReason)
 						}
+						b.WriteString(sec.MatchSummary)
 						for _, o := range sec.Options {
 							b.WriteByte(';')
 							b.WriteString(o.ID)
@@ -252,7 +252,7 @@ func qualityHeader(state func() QualityMenuState) {
 
 func qualitySourceHeader(sec QualitySection, primary bool) {
 	padBottom := float32(4)
-	if sec.Approximate && sec.MatchSummary != "" {
+	if sec.MatchSummary != "" {
 		padBottom = 6
 	}
 	ui.Column().Style(s.Padding(8, 14, padBottom), s.Gap(3), s.NoShrink(true), s.Width(s.Fill)).Children(func() {
@@ -275,9 +275,9 @@ func qualitySourceHeader(sec QualitySection, primary bool) {
 				})
 			}
 		})
-		if sec.Approximate && sec.MatchSummary != "" {
+		if sec.MatchSummary != "" {
 			ui.Text(sec.MatchSummary).Style(
-				s.MinWidth(0), s.Width(s.Fill),
+				s.MinWidth(0), s.Width(s.Fill), s.SingleLine(false), s.MaxLines(3),
 				theme.Text(11, 500, theme.Body), s.TextColor(theme.Faint),
 			)
 		}

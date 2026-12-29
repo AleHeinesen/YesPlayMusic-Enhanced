@@ -1463,3 +1463,43 @@ func TestAddToPlaylistMenuKeepsTheOnlyPlaylistAndRejectsNoOp(t *testing.T) {
 		t.Error("no-op reported as success")
 	}
 }
+
+func TestQualityMenuShowsRecoveredCatalogTitle(t *testing.T) {
+	const opts = `,"qualities":[{"id":"standard","label":"标准 128k","shortLabel":"标准","default":true}]`
+	const js = `
+export function qualities(){return [{id:"standard",bitRate:128000}]}
+export function stream(){return {url:"https://example.invalid/test",quality:"standard"}}
+`
+	kg := writeQualityPlugin(t, "kugou-lite", opts, js)
+	ne := writeQualityPlugin(t, "netease", opts, js+`
+export async function search(){await new Promise(r=>setTimeout(r,80));return {tracks:[
+  {id:"short",name:"Lullaby of the Moon - Orchestral Diana Theme",album:{name:"Celestial Legends"},artists:[{name:"David Vitas"}],duration:228884},
+  {id:"long",name:"Lullaby of the Moon - Orchestral Diana Theme",album:{name:"Celestial Legends - Single",imageUrl:"https://example.invalid/single.jpg"},artists:[{name:"David Vitas"}],duration:235546}
+]}}
+`)
+	w, _ := openWithOnlineQuality(t, kg, "kugou-lite", newTestQualityStreams())
+	pkg, err := w.plugins.Installer.FromFolder(ne)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.plugins.Install(pkg); err != nil {
+		t.Fatal(err)
+	}
+	w.step(200 * time.Millisecond)
+	song := &model.Track{Source: "kugou-lite", ID: "incomplete", Cover: "https://singerimg.kugou.com/uploadpic/softhead/blank.jpg", Title: "Lullaby of the Moon", Artists: []model.ArtistRef{{Name: "Elsie Lovelock"}, {Name: "David Vitas"}}, Duration: 235 * time.Second}
+	w.playback.PlayTrack(song)
+	w.app.Navigation.OpenNowPlaying(navigation.Lyrics)
+	w.step(time.Second)
+	w.waitFor("Celestial Legends - Single")
+	w.app.Navigation.CloseNowPlaying()
+	w.step(time.Second)
+	btn, ok := hasQualityButton(w)
+	if !ok {
+		t.Fatal("missing quality button")
+	}
+	w.click(btn)
+	w.waitFor("David Vitas · Lullaby of the Moon - Orchestral Diana Theme · Celestial Legends - Single")
+	if w.HasText("近似匹配") || song.Title != "Lullaby of the Moon" || len(song.Artists) != 2 {
+		t.Fatalf("damaged primary listing: %+v", song)
+	}
+}

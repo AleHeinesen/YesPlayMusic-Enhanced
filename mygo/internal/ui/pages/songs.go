@@ -187,7 +187,7 @@ func (p *Pages) songCover(t *model.Track, radius float32, shade float32, icon in
 		s.Background(s.RGBA(0, 0, 0, shade)),
 	)
 	ui.Box().Style(s.Size(40), s.NoShrink(true)).Children(func() {
-		if t.Cover == "" && p.Content != nil {
+		if !t.HasCover() && p.Content != nil {
 			ui.DynamicOn(func() string { return p.Content.CoverOf(t) }, func(path string) {
 				widget.Cover(p.Artwork, path, 40, radius)
 			})

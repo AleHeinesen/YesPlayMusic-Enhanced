@@ -33,7 +33,7 @@ func (p *Pages) shareCoverFor(t *model.Track) string {
 	if t == nil {
 		return ""
 	}
-	if t.Cover != "" {
+	if t.HasCover() {
 		return t.Cover
 	}
 	if p.Content != nil {

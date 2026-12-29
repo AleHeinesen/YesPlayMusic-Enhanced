@@ -32,6 +32,26 @@ type ArtistRef struct {
 	Name string
 }
 
+// NavigationID also supports name-only artist credits in restored Kugou
+// queues. Numeric names cannot be sent as native catalog IDs.
+func (a ArtistRef) NavigationID(source string) string {
+	if a.ID != "" || source != "kugou-lite" {
+		return a.ID
+	}
+	name := strings.TrimSpace(a.Name)
+	if strings.Trim(name, "0123456789") == "" || strings.HasPrefix(name, "name:") {
+		return ""
+	}
+	return name
+}
+
+// HasCover excludes artist avatars used for albumless tracks in old queues.
+func (t *Track) HasCover() bool {
+	return t.Cover != "" && !(t.Source == "kugou-lite" && t.Album.ID == "" &&
+		(strings.HasPrefix(t.Cover, "https://singerimg.kugou.com/uploadpic/softhead/") ||
+			strings.HasPrefix(t.Cover, "http://singerimg.kugou.com/uploadpic/softhead/")))
+}
+
 // AlbumRef names the album of a track. It is zero for a track without one.
 type AlbumRef struct {
 	ID            string

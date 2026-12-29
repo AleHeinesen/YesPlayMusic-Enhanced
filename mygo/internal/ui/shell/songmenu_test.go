@@ -138,3 +138,39 @@ export function addToPlaylist({ id, trackIds }) {
 		t.Error("adding the song closed Now Playing")
 	}
 }
+
+// The restored queue and old playlists predate navigable name-only credits.
+func TestKugouNameOnlyCreditInNowPlaying(t *testing.T) {
+	w := openSources(t)
+	const source = "kugou-lite"
+	w.addSource(source, `
+export function artist({id}) {
+  if (id !== "风流先森") throw Error("wrong artist")
+  return {artist:{id:"290056",name:"风流先森的主页"},albums:[{id:"other",name:"其他专辑"}]}
+}
+export function album({id}) {
+  return {album:{id,name:"【手风琴】八方旅人",artists:[{id:"风流先森",name:"风流先森"}]},
+      tracks:[{id:"a", name:"【手风琴】Octopath Traveler - Primrose, the Dancer",artists:[{id:"风流先森",name:"风流先森"}]}]}
+}
+export function stream(){return {url:"https://example.invalid/mock"}}
+`)
+	w.use(source)
+	song := &model.Track{Source: source, ID: "a", Title: "【手风琴】Octopath Traveler - Primrose, the Dancer", Artists: []model.ArtistRef{{Name: "风流先森"}}, Album: model.AlbumRef{ID: "12", Name: "【手风琴】八方旅人"}, Duration: 184 * time.Second}
+	w.playback.PlayTrack(song)
+	w.app.Navigation.OpenNowPlaying(navigation.Lyrics)
+	w.step(time.Second)
+	w.click("更多")
+	w.choose("查看艺人")
+	w.waitFor("风流先森的主页")
+	if r := w.app.Navigation.Route().Peek(); r.Source != source || r.Page != navigation.Artist || r.ID != "风流先森" {
+		t.Fatalf("artist route: %+v", r)
+	}
+	w.app.Navigation.Go(navigation.Route{Page: navigation.Album, Source: source, ID: "12"})
+	w.waitFor("专辑介绍")
+	w.step(time.Second)
+	w.click("风流先森")
+	w.waitFor("风流先森的主页")
+	if song.Artists[0].ID != "" {
+		t.Fatal("navigation modified a restored track")
+	}
+}
