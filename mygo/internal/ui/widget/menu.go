@@ -164,7 +164,7 @@ func menuTop(y, height, window float32) float32 {
 
 // MenuRow is what an item of a menu shows.
 type MenuRow struct {
-	Subtitle    string // A playlist source stays visible when its section heading scrolls away.
+	SourceName  string // Accessible context for identically named playlists in different sections.
 	Icon, Label string // Icon before the label, "" for none
 	Danger      bool   // for what cannot be undone
 	Checked     bool
@@ -197,21 +197,14 @@ func MenuItem(item ui.Element, r MenuRow) ui.Element {
 	if r.Open != nil {
 		item.Style(s.When(r.Open, lit))
 	}
-	if r.Subtitle != "" {
-		item.Value(r.Subtitle)
+	if r.SourceName != "" {
+		item.Value(r.SourceName)
 	}
 	return item.Label(r.Label).Children(func() {
 		if r.Icon != "" {
 			Icon(r.Icon, 20, tint).Style(s.MarginRight(10))
 		}
-		if r.Subtitle == "" {
-			ui.Text(r.Label).Style(s.Grow(1), s.MinWidth(0), theme.Text(14, 600, theme.Body), s.TextColor(text))
-		} else {
-			ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-				ui.Text(r.Label).Style(s.Width(s.Fill), theme.Text(13, 600, theme.Body), s.FixedLineHeight(16), s.TextColor(text))
-				ui.Text(r.Subtitle).Style(s.Width(s.Fill), theme.Text(10, 500, theme.Body), s.FixedLineHeight(12), s.TextColor(theme.Muted))
-			})
-		}
+		ui.Text(r.Label).Style(s.Grow(1), s.MinWidth(0), theme.Text(14, 600, theme.Body), s.TextColor(text))
 		if r.DisabledReason != nil {
 			ui.Dynamic(func() {
 				if reason := r.DisabledReason(); reason != "" {

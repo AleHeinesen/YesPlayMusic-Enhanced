@@ -141,8 +141,21 @@ func TestPlaylistScrolledCrossSourceLifecycle(t *testing.T) {
 	menu := func(exists bool) ui.Point {
 		t.Helper()
 		w.rightClick("SPÏKA")
+		count := func() int {
+			n := 0
+			for _, text := range w.Texts() {
+				if text == dest {
+					n++
+				}
+			}
+			return n
+		}
+		before := count()
 		w.choose("添加到歌单")
 		w.waitFor("netease list 22")
+		if n := count() - before; n != 1 {
+			t.Fatalf("destination platform rendered %d times, want one heading", n)
+		}
 		w.step(time.Second)
 		panel := w.panels()[1]
 		var pt ui.Point
