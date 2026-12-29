@@ -31,15 +31,15 @@ type menu struct {
 }
 
 type menuEntry struct {
-	id                    string // of a built-in item, which a plugin may hide
-	icon, label, subtitle string
-	heading               bool // non-interactive section heading
-	danger                bool
-	checked               bool // the one chosen of several
-	disabled              bool
-	disabledReason        func(ui.Element) func() string
-	do                    func()
-	sub                   []menuEntry
+	id                      string // of a built-in item, which a plugin may hide
+	icon, label, sourceName string
+	heading                 bool // non-interactive section heading
+	danger                  bool
+	checked                 bool // the one chosen of several
+	disabled                bool
+	disabledReason          func(ui.Element) func() string
+	do                      func()
+	sub                     []menuEntry
 	// load builds groups as the sources answer, while the submenu is open.
 	load func(*ui.MenuParts, func(float32), widget.MenuViewport)
 }
@@ -160,7 +160,7 @@ func (p *Pages) menuEntry(m *ui.MenuParts, e menuEntry) {
 		widget.MenuSection(e.label)
 		return
 	}
-	row := widget.MenuRow{Icon: e.icon, Label: e.label, Subtitle: e.subtitle, Danger: e.danger, Checked: e.checked, Disabled: e.disabled}
+	row := widget.MenuRow{Icon: e.icon, Label: e.label, SourceName: e.sourceName, Danger: e.danger, Checked: e.checked, Disabled: e.disabled}
 	if len(e.sub) == 0 && e.load == nil {
 		item := m.Item()
 		if e.disabledReason != nil {
@@ -303,17 +303,14 @@ func (p *Pages) addToPlaylistMenu(sub *ui.MenuParts, height func(float32), view 
 				failed = true
 			} else {
 				check := p.Content.PlaylistCheck(target, t)
-				sourceName := ""
-				if len(sources) > 1 || target != t.Source {
-					sourceName = p.Content.SourceName(target)
-				}
+				sourceName := p.Content.SourceName(target)
 				var entries []menuEntry
 				for _, pl := range list {
 					if !p.ownPlaylist(pl) {
 						continue
 					}
 					entries = append(entries, menuEntry{
-						icon: "music", label: pl.Name, subtitle: sourceName,
+						icon: "music", label: pl.Name, sourceName: sourceName,
 						disabledReason: func(item ui.Element) func() string {
 							return p.playlistReason(view.Visible(item), target, pl, t, in, check)
 						},
