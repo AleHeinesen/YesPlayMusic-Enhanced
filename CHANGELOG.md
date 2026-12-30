@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [3.2.21] - 2026-12-30
+
+- 自动选择最高音质或切换备用音源时，某一档取流失败后会尝试其他已匹配的可用选项，保留手动选择和近似匹配限制。 / Automatic quality selection and source fallback now try other eligible options for the same recording when a stream fails. Manual selections stay fixed and approximate matches still require confirmation.
+- 预加载和断线重连会复用选源结果，成功后按实际选中的平台和音质读取缓存。 / Preloading and reconnection reuse the selected route and read cached audio for the successful service and quality.
+
 ## [3.2.20] - 2026-12-30
 
 - 播放页评论按钮和列表同步显示当前平台的评论总数，切换排序或返回歌曲时复用近期确认的数字。 / The playback comment button and list share the selected service’s total and reuse recent counts when changing sort order or returning to a song.
@@ -204,7 +209,8 @@ YesPlayMusic 用 Flutter 重写的第一个版本。
 - 日志写进本地文件，设置 → 关于 里可以打开。
 - 匿名使用统计，可以在 设置 → 关于 里关闭。
 
-[Unreleased]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.20...HEAD
+[Unreleased]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.21...HEAD
+[3.2.21]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.20...v3.2.21
 [3.2.20]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.19...v3.2.20
 [3.2.19]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.18...v3.2.19
 [3.2.18]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.17...v3.2.18
