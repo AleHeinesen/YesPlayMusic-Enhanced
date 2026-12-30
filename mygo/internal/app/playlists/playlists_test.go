@@ -62,10 +62,10 @@ func (f *fake) Remove(_ context.Context, id string, ids []string) error {
 	return nil
 }
 func (f *fake) Move(_ context.Context, id string, from, to int) error {
-	f.moves = append(f.moves, [2]int{from, to})
 	if f.gate != nil {
 		<-f.gate
 	}
+	f.moves = append(f.moves, [2]int{from, to})
 	if f.fail {
 		return errOffline
 	}
@@ -348,6 +348,28 @@ type detailSources struct {
 
 func (s *detailSources) Chosen() string   { return s.chosen }
 func (s *detailSources) At(string) Source { return s.src }
+
+func TestDetailCacheReclaimsClosedMenuPreviews(t *testing.T) {
+	p := newKept(&fake{})
+	open := true
+	var first *Detail
+	for i := range maxDetails + 2 {
+		d := p.Preview("", fmt.Sprint(i), func() bool { return open })
+		p.settle(t)
+		if i == 0 {
+			first = d
+		}
+	}
+	if p.details[p.key("", "0")] != first {
+		t.Fatal("evicted a visible preview")
+	}
+	open = false
+	p.Detail("", "new")
+	p.settle(t)
+	if len(p.details) > maxDetails || p.details[p.key("", "0")] != nil {
+		t.Fatal("retained closed previews beyond the cache limit")
+	}
+}
 
 func TestDetailCacheReturnsAndSwitches(t *testing.T) {
 	k := &kept{posted: make(chan func(), 16)}

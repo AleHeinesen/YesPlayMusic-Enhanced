@@ -122,9 +122,9 @@ type Playlists struct {
 	moving      map[key]bool
 	changes     map[key][]func()
 	// Space identifies the active account of a source, including during writes.
-	Space func(source string) string
-	open    key // the last page opened by Detail, not a background Fetch
-	access  uint64
+	Space  func(source string) string
+	open   key // the last page opened by Detail, not a background Fetch
+	access uint64
 	// saved are the playlists of others in the user's library.
 	saved  *ui.Signal[map[key]bool]
 	saving map[key]bool
@@ -149,7 +149,8 @@ type key struct{ source, id string }
 
 // Detail is a playlist with its songs, as it is read.
 type Detail struct {
-	used uint64
+	used           uint64
+	visible        []func() bool
 	previewPending *ui.Signal[bool]
 	previewFailed  *ui.Signal[bool]
 	value          *ui.Signal[*model.PlaylistDetail]
@@ -560,14 +561,18 @@ func (p *Playlists) trimDetails() {
 		var oldest key
 		var used uint64
 		for k, d := range p.details {
-			if k != p.open && !p.moving[k] && (used == 0 || d.used < used) {
+			// A visible menu row must keep receiving its preview and any edits.
+			if k == p.open || p.moving[k] || d.used == p.access || d.previewPending.Peek() || slices.ContainsFunc(d.visible, func(show func() bool) bool { return show() }) {
+				continue
+			}
+			if used == 0 || d.used < used {
 				oldest, used = k, d.used
 			}
 		}
 		if used == 0 {
 			return
 		}
-		delete(p.details, oldest)
+		p.discard(oldest)
 	}
 }
 
@@ -638,6 +643,8 @@ func (p *Playlists) Preview(source, id string, visible func() bool) *Detail {
 	if !visible() {
 		return d
 	}
+	d.visible = slices.DeleteFunc(d.visible, func(show func() bool) bool { return !show() })
+	d.visible = append(d.visible, visible)
 	if !d.previewPending.Peek() && !d.previewFailed.Peek() && !p.stale(d) && d.RecentlyVerified() {
 		return d
 	}
@@ -712,7 +719,7 @@ func (p *Playlists) Detail(source, id string) *Detail {
 	d := p.cachedDetail(k)
 	v := d.value.Peek()
 	editable := v != nil && v.Mine && !v.Fixed
-	if !d.refreshing && (d.needsEnrich || p.stale(d) || editable && !d.RecentlyVerified()) {
+	if !p.moving[k] && !d.refreshing && (d.needsEnrich || p.stale(d) || editable && !d.RecentlyVerified()) {
 		if d.err.Peek() != nil {
 			d.err.Set(nil)
 		}
@@ -810,7 +817,7 @@ func (p *Playlists) Fetch(source, id string, done func(*model.PlaylistDetail, er
 	k := p.key(source, id)
 	d := p.cachedDetail(k)
 	if v := d.value.Peek(); v != nil {
-		if !d.refreshing && (d.needsEnrich || p.stale(d)) {
+		if !p.moving[k] && !d.refreshing && (d.needsEnrich || p.stale(d)) {
 			p.read(k, d, nil)
 		}
 		done(v, nil)

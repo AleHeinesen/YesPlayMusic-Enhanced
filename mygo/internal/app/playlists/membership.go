@@ -102,12 +102,12 @@ func (p *Playlists) refreshMirror(k key) {
 func (p *Playlists) replaceDetail(k key) *Detail {
 	old := p.details[k]
 	p.discard(k)
-	d := newDetail()
+	d, _ := p.detail(k)
 	if old != nil {
 		d.value, d.err = old.value, old.err
+		d.visible = old.visible
 		d.previewPending, d.previewFailed = old.previewPending, old.previewFailed
 	}
-	p.details[k] = d
 	return d
 }
 
