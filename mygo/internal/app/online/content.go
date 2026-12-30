@@ -896,12 +896,19 @@ func (c *Content) TrackStats(t *model.Track) *Result[model.TrackStats] {
 	if !hasCurrentAudio {
 		keyPath = "stats-x/" + url.PathEscape(cacheID)
 	}
+	primary := c.CommentScope(cacheSrc, cacheID)
+	prefixes := make([]string, len(candidates))
+	for i, s := range candidates {
+		prefixes[i] = c.commentPrefix(s.ID())
+	}
+	keyPath += "/" + matchDigest([]any{primary.Key, prefixes, pbSrc, pbID})
 	trackCopy := *t
 	return Load(c.Data, c.Post, c.key(cacheSrc, keyPath), PolicyQualities,
 		func() (*model.TrackStats, error) {
 			if hasCurrentAudio {
 				if s := c.Plugin(trackCopy.Source); s != nil {
 					if st, err := s.TrackStats(trackCopy.ID); err == nil && st != nil {
+						st.CommentKey = primary.Key
 						return st, nil
 					}
 				}
@@ -937,6 +944,7 @@ func (c *Content) TrackStats(t *model.Track) *Result[model.TrackStats] {
 						return
 					}
 					if st, err := s.TrackStats(id); err == nil && st != nil {
+						st.CommentKey = prefixes[idx] + matchDigest(id)
 						results[idx] = *st
 					}
 				}(i, src)

@@ -88,11 +88,11 @@ type Page struct {
 	drafting *ui.Signal[*draft] // the comment being written, if one is
 	// feeds are the comments read, and feedKeys in which order they were
 	// shown.
-	feeds    map[[3]string]*feed
-	feedKeys [][3]string
+	feeds    map[feedKey]*feed
+	feedKeys []feedKey
 	// stats holds the current track's optional social counts (likes/comments).
-	stats    *ui.Signal[*online.Result[model.TrackStats]]
-	cmtTotal *ui.Signal[int]
+	stats                       *ui.Signal[*online.Result[model.TrackStats]]
+	primaryCount, selectedCount *ui.Signal[*commentCount]
 }
 
 // View makes the page, which comes up while Now Playing is open. covers is
@@ -124,13 +124,19 @@ func (n *Page) View() (covers ui.Reader[bool]) {
 func (n *Page) page(up *ui.Animated, closing func() bool) {
 	n.drafting = ui.NewSignal[*draft](nil)
 	n.stats = ui.NewSignalFunc[*online.Result[model.TrackStats]](nil, nil)
-	n.cmtTotal = ui.NewSignal(0)
+	n.primaryCount = ui.NewSignal[*commentCount](nil)
+	n.selectedCount = ui.NewSignal[*commentCount](nil)
 	loadStats := func(t *model.Track) {
-		n.cmtTotal.Set(0)
 		if n.Content == nil || t == nil {
+			n.primaryCount.Set(nil)
 			n.stats.Set(nil)
 			return
 		}
+		src, id := n.Content.CommentsSource(t)
+		if src == "" {
+			src, id = t.Source, t.ID
+		}
+		n.primaryCount.Set(n.countFor(n.Content.CommentScope(src, id)))
 		n.stats.Set(n.Content.TrackStats(t))
 	}
 	loadStats(n.Playback.Current().Peek())
@@ -369,11 +375,13 @@ func (n *Page) trackStats() model.TrackStats {
 }
 
 func (n *Page) commentCount() int {
-	if st := n.trackStats(); st.Comments > 0 {
-		return st.Comments
+	if n.selectedCount != nil {
+		if c := n.selectedCount.Get(); c != nil {
+			return c.value(n.trackStats())
+		}
 	}
-	if n.cmtTotal != nil {
-		return n.cmtTotal.Get()
+	if n.primaryCount != nil {
+		return n.primaryCount.Get().value(n.trackStats())
 	}
 	return 0
 }

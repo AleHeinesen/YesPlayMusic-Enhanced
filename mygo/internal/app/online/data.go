@@ -66,7 +66,8 @@ type Data struct {
 	memBytes int // of the data in mem
 	inflight map[string][]func(json.RawMessage, error)
 	// gen counts the invalidations: what was asked before one is not kept.
-	gen uint64
+	gen             uint64
+	clearGeneration uint64 // Only full clears invalidate all open comment feeds.
 	// forgetting are the invalidations whose files are still being deleted.
 	forgetting map[uint64]func(key string) bool
 	// used is when each entry in memory was last read or kept.
@@ -491,6 +492,7 @@ func (d *Data) Clear() error {
 	defer d.trimMu.Unlock()
 	d.mu.Lock()
 	d.gen++
+	d.clearGeneration++
 	d.mem, d.used, d.memBytes, d.failed = nil, nil, 0, nil
 	done := d.forgettingWhere(func(string) bool { return true })
 	d.mu.Unlock()
