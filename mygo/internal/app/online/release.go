@@ -20,6 +20,7 @@ type releaseLink struct {
 	AlbumID                                string
 	Year                                   int
 	Support                                map[string]trackSupport
+	Bilingual                              map[string]bool `json:",omitempty"`
 	AlbumCredit                            bool
 	Required                               int
 	OriginYear                             int
@@ -95,6 +96,14 @@ func (r *releaseLink) hitsExcept(exclude string) int {
 		}
 		if v.Code {
 			codes++
+		}
+	}
+	// These votes have full credits, but their native title keys differ.
+	// Never pass them to credit inference or contextual spelling repair.
+	for k := range r.Bilingual {
+		if k != exclude {
+			hits++
+			credits++
 		}
 	}
 	if !r.AlbumCredit && credits < 3 && codes < 2 {
@@ -258,13 +267,15 @@ func closeRecording(a, b *model.Track) bool {
 	return closeDuration(a.Duration, b.Duration)
 }
 
+const wholeSecondTolerance = 1100 * time.Millisecond
+
 func closeDuration(a, b time.Duration) bool {
 	if a <= 0 || b <= 0 {
 		return false
 	}
 	tolerance := 450 * time.Millisecond
 	if a%time.Second == 0 || b%time.Second == 0 {
-		tolerance = 1100 * time.Millisecond
+		tolerance = wholeSecondTolerance
 	}
 	return (a - b).Abs() <= tolerance
 }
@@ -476,6 +487,52 @@ func (p *sourceRecallProvider) rankingTrack(t *model.Track) trackmatch.Track {
 	return v
 }
 
+// Compare only unmatched titles near the same duration. Keep the original
+// keys for exclusion and reject one-to-many matches in either direction.
+// The shared scorer checks the complete title, alias and recording evidence.
+func bilingualSupport(left, right map[string]*model.Track) map[string]bool {
+	buckets := map[time.Duration][]*model.Track{}
+	for k, y := range right {
+		if _, exists := left[k]; !exists && y != nil {
+			slot := y.Duration / wholeSecondTolerance
+			buckets[slot] = append(buckets[slot], y)
+		}
+	}
+	if len(buckets) == 0 {
+		return nil
+	}
+	pairs := map[string]string{}
+	origins, destinations := map[string]int{}, map[string]int{}
+	for k, x := range left {
+		if _, exists := right[k]; exists || x == nil {
+			continue
+		}
+		fp := trackMatcher.BuildFingerprint(toMatchTrack(x))
+		slot := x.Duration / wholeSecondTolerance
+		for i := slot - 1; i <= slot+1; i++ {
+			for _, y := range buckets[i] {
+				if len(x.Aliases)+len(y.Aliases) == 0 || !closeDuration(x.Duration, y.Duration) ||
+					variantConflict(x.Title, y.Title) || conflictingScoreGloss(x.Title, y.Title) {
+					continue
+				}
+				sc, ok := trackMatcher.CompareFingerprints(fp, toMatchTrack(y), 0)
+				if ok && sc.Path == "title-alias" && sc.SafeForWrite() {
+					pairs[k] = y.ID
+					origins[x.ID]++
+					destinations[y.ID]++
+				}
+			}
+		}
+	}
+	votes := map[string]bool{}
+	for k, id := range pairs {
+		if origins[left[k].ID] == 1 && destinations[id] == 1 {
+			votes[k] = true
+		}
+	}
+	return votes
+}
+
 func compareRelease(origin, other *model.AlbumPage, exclude string) releaseEvidence {
 	a, b := origin.Album, other.Album
 	if differentReleaseDates(a, b) {
@@ -522,13 +579,16 @@ func compareRelease(origin, other *model.AlbumPage, exclude string) releaseEvide
 			link.Aliases[i].Support = append(link.Aliases[i].Support, k)
 		}
 	}
+	if !concert && link.AlbumCredit {
+		link.Bilingual = bilingualSupport(left, right)
+	}
 	// Compare the smaller catalog after removing the song being classified.
 	// A missing track on either platform must not lower the threshold twice.
 	nleft, nright := len(left), len(right)
 	if _, ok := left[exclude]; ok {
 		nleft--
 	}
-	if _, ok := right[exclude]; ok {
+	if _, ok := right[exclude]; ok || link.Bilingual[exclude] {
 		nright--
 	}
 	n := min(nleft, nright)

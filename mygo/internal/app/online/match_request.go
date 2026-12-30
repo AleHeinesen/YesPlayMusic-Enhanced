@@ -87,7 +87,7 @@ func (c *Content) matchSpace(source, origin, provider string) string {
 			}
 		}
 	}
-	return c.key(source, "match11/"+matchDigest(scope)+"/")
+	return c.key(source, "match12/"+matchDigest(scope)+"/")
 }
 
 func sharedMatchRequest[T any](ctx context.Context, c *Content, source, key string, fetch func(context.Context) (*T, error)) (*T, error) {

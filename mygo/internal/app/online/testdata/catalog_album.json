@@ -1,0 +1,65 @@
+[
+  {
+    "source": "kugou-lite",
+    "album": {"id": "98180286", "name": "洞穴的囚徒OST", "released": "2024-07-06", "artists": [{"name": "The 1999"}], "trackCount": 15},
+    "tracks": [
+      {"id": "0415b4592ec18157c0819dd5bd7c23c1|98180286|647807340|117", "name": "洞穴的囚徒 The Prisoner in the Cave", "artists": [{"name": "The 1999"}], "duration": 117080},
+      {"id": "1177db2e58750483a7ffbc0a025c2219|98180286|647807352|106", "name": "关于真理 About Truth", "artists": [{"name": "The 1999"}], "duration": 105665},
+      {"id": "71fc3a1f03014ca2f6bde9e9c0ecf9b1|98180286|647807344|80", "name": "碎屑之外 Beyond Phenomenal", "artists": [{"name": "The 1999"}], "duration": 80065},
+      {"id": "14422567047fcc52b6c11cb480c96746|98180286|647807350|113", "name": "海岸漫步 Wandering on the Shore", "artists": [{"name": "The 1999"}], "duration": 113031},
+      {"id": "f485d52dbb45c7ef8ae67bba247238fc|98180286|647807348|88", "name": "猜想的黑箱 Black Box of Conjectures", "artists": [{"name": "The 1999"}], "duration": 87510},
+      {"id": "fb40954bc9ac5ce3618c725101fbcaad|98180286|647807361|117", "name": "躁动的浮点 The Restless Floating Points", "artists": [{"name": "The 1999"}], "duration": 117106},
+      {"id": "c9cca8e576cf7237d92d0fd12ad6b0fc|98180286|647807341|56", "name": "卵石论战 · 序 Debate Battle Prelude", "artists": [{"name": "The 1999"}], "duration": 56372},
+      {"id": "86ade6becae9667e8eebf1a0e8812394|98180286|647807339|110", "name": "卵石论战 Debate Battle", "artists": [{"name": "The 1999"}], "duration": 109818},
+      {"id": "be6c9bd6558495c80357f0b2f2c0dcf3|98180286|647807354|60", "name": "数字王国 · 序 Kingdom of Numbers Prelude", "artists": [{"name": "The 1999"}], "duration": 59533},
+      {"id": "46daae66e52110fc40137b833ff5248e|98180286|647807346|98", "name": "数字王国 Kingdom of Numbers", "artists": [{"name": "The 1999"}], "duration": 98377},
+      {"id": "3241f8dcae16ca356ec58927ffd3c6af|98180286|647807337|67", "name": "戈尔贡 · 序 Gorgon Prelude", "artists": [{"name": "The 1999"}], "duration": 67291},
+      {"id": "392a535cf0e374a21ed39f36b78fe46c|98180286|647807360|97", "name": "戈尔贡 Gorgon", "artists": [{"name": "The 1999"}], "duration": 97000},
+      {"id": "d824488958e3afbccf3b707e8d2b432d|98180286|647807356|63", "name": "以崇高的意志 · 序 Follow the Noble Will Prelude", "artists": [{"name": "The 1999"}], "duration": 62876},
+      {"id": "f8d1426d3c67008f67624cacf757fe74|98180286|647807358|88", "name": "以崇高的意志 · 一 Follow the Noble Will I", "artists": [{"name": "The 1999"}], "duration": 87536},
+      {"id": "48e9efad4cad947026d41c3ea51521d1|98180286|647807364|94", "name": "以崇高的意志 · 二 Follow the Noble Will II", "artists": [{"name": "The 1999"}], "duration": 93518}
+    ]
+  },
+  {
+    "source": "multisource",
+    "album": {"id": "qq:002XWO6a1V0whS", "name": "洞穴的囚徒OST", "released": "2024-07-06", "artists": [{"name": "The 1999"}], "trackCount": 15},
+    "tracks": [
+      {"id": "qq:004ASNmr2wytDx", "name": "洞穴的囚徒 The Prisoner in the Cave", "artists": [{"name": "The 1999"}], "duration": 117000, "number": 1, "year": 2024, "albumArtist": "The 1999"},
+      {"id": "qq:0024TqsR1dcYwx", "name": "关于真理 About Truth", "artists": [{"name": "The 1999"}], "duration": 105000, "number": 2, "year": 2024, "albumArtist": "The 1999"},
+      {"id": "qq:004bsO6q0bOJJ7", "name": "碎屑之外 Beyond Phenomenal", "artists": [{"name": "The 1999"}], "duration": 80000, "number": 3, "year": 2024, "albumArtist": "The 1999"},
+      {"id": "qq:000tOeRD1tZH9k", "name": "海岸漫步 Wandering on the Shore", "artists": [{"name": "The 1999"}], "duration": 113000, "number": 4, "year": 2024, "albumArtist": "The 1999"},
+      {"id": "qq:004fsuBC19smvK", "name": "猜想的黑箱 Black Box of Conjectures", "artists": [{"name": "The 1999"}], "duration": 87000, "number": 5, "year": 2024, "albumArtist": "The 1999"},
+      {"id": "qq:000biUaQ4UMU6U", "name": "躁动的浮点 The Restless Floating Points", "artists": [{"name": "The 1999"}], "duration": 117000, "number": 6, "year": 2024, "albumArtist": "The 1999"},
+      {"id": "qq:0013FINC1XgVBl", "name": "卵石论战 · 序 Debate Battle Prelude", "artists": [{"name": "The 1999"}], "duration": 56000, "number": 7, "year": 2024, "albumArtist": "The 1999"},
+      {"id": "qq:003RTbeB2DMHQK", "name": "卵石论战 Debate Battle", "artists": [{"name": "The 1999"}], "duration": 109000, "number": 8, "year": 2024, "albumArtist": "The 1999"},
+      {"id": "qq:00461Cki3sZmoC", "name": "数字王国 · 序 Kingdom of Numbers Prelude", "artists": [{"name": "The 1999"}], "duration": 59000, "number": 9, "year": 2024, "albumArtist": "The 1999"},
+      {"id": "qq:0024FzZZ3PTmbp", "name": "数字王国 Kingdom of Numbers", "artists": [{"name": "The 1999"}], "duration": 98000, "number": 10, "year": 2024, "albumArtist": "The 1999"},
+      {"id": "qq:003ga4eT3ykpg9", "name": "戈尔贡 · 序 Gorgon Prelude", "artists": [{"name": "The 1999"}], "duration": 67000, "number": 11, "year": 2024, "albumArtist": "The 1999"},
+      {"id": "qq:002QPAKs03sGRb", "name": "戈尔贡 Gorgon", "artists": [{"name": "The 1999"}], "duration": 97000, "number": 12, "year": 2024, "albumArtist": "The 1999"},
+      {"id": "qq:000lA4Za0GvnNe", "name": "以崇高的意志 · 序 Follow the Noble Will Prelude", "artists": [{"name": "The 1999"}], "duration": 62000, "number": 13, "year": 2024, "albumArtist": "The 1999"},
+      {"id": "qq:001fIrDa40Pmh3", "name": "以崇高的意志 · 一 Follow the Noble Will I", "artists": [{"name": "The 1999"}], "duration": 87000, "number": 14, "year": 2024, "albumArtist": "The 1999"},
+      {"id": "qq:000Jm93n1Ds8iP", "name": "以崇高的意志 · 二 Follow the Noble Will II", "artists": [{"name": "The 1999"}], "duration": 93000, "number": 15, "year": 2024, "albumArtist": "The 1999"}
+    ]
+  },
+  {
+    "source": "netease",
+    "album": {"id": "241313915", "name": "洞穴的囚徒OST", "released": "2024-07-05", "artists": [{"name": "The 1999"}], "trackCount": 15},
+    "tracks": [
+      {"id": "2605226143", "name": "洞穴的囚徒", "artists": [{"name": "The 1999"}], "duration": 117048, "number": 1, "year": 2024, "disc": 1, "aliases": ["The Prisoner in the Cave"], "albumArtist": "The 1999"},
+      {"id": "2605226144", "name": "关于真理", "artists": [{"name": "The 1999"}], "duration": 105634, "number": 2, "year": 2024, "disc": 1, "aliases": ["About Truth"], "albumArtist": "The 1999"},
+      {"id": "2605227853", "name": "碎屑之外", "artists": [{"name": "The 1999"}], "duration": 80024, "number": 3, "year": 2024, "disc": 1, "aliases": ["Beyond Phenomenal"], "albumArtist": "The 1999"},
+      {"id": "2605226145", "name": "海岸漫步", "artists": [{"name": "The 1999"}], "duration": 113004, "number": 4, "year": 2024, "disc": 1, "aliases": ["Wandering on the Shore"], "albumArtist": "The 1999"},
+      {"id": "2605226146", "name": "猜想的黑箱", "artists": [{"name": "The 1999"}], "duration": 87480, "number": 5, "year": 2024, "disc": 1, "aliases": ["Black Box of Conjectures"], "albumArtist": "The 1999"},
+      {"id": "2605227854", "name": "躁动的浮点", "artists": [{"name": "The 1999"}], "duration": 117057, "number": 6, "year": 2024, "disc": 1, "aliases": ["The Restless Floating Points"], "albumArtist": "The 1999"},
+      {"id": "2605227855", "name": "卵石论战 · 序", "artists": [{"name": "The 1999"}], "duration": 56322, "number": 7, "year": 2024, "disc": 1, "aliases": ["Debate Battle Prelude"], "albumArtist": "The 1999"},
+      {"id": "2605226147", "name": "卵石论战", "artists": [{"name": "The 1999"}], "duration": 109778, "number": 8, "year": 2024, "disc": 1, "aliases": ["Debate Battle"], "albumArtist": "The 1999"},
+      {"id": "2605226148", "name": "数字王国 · 序", "artists": [{"name": "The 1999"}], "duration": 59490, "number": 9, "year": 2024, "disc": 1, "aliases": ["Kingdom of Numbers Prelude"], "albumArtist": "The 1999"},
+      {"id": "2605226149", "name": "数字王国", "artists": [{"name": "The 1999"}], "duration": 98341, "number": 10, "year": 2024, "disc": 1, "aliases": ["Kingdom of Numbers"], "albumArtist": "The 1999"},
+      {"id": "2605226150", "name": "戈尔贡 · 序", "artists": [{"name": "The 1999"}], "duration": 67259, "number": 11, "year": 2024, "disc": 1, "aliases": ["Gorgon Prelude"], "albumArtist": "The 1999"},
+      {"id": "2605227856", "name": "戈尔贡", "artists": [{"name": "The 1999"}], "duration": 97975, "number": 12, "year": 2024, "disc": 1, "aliases": ["Gorgon"], "albumArtist": "The 1999"},
+      {"id": "2605227857", "name": "以崇高的意志 · 序", "artists": [{"name": "The 1999"}], "duration": 62831, "number": 13, "year": 2024, "disc": 1, "aliases": ["Follow the Noble Will Prelude"], "albumArtist": "The 1999"},
+      {"id": "2605227858", "name": "以崇高的意志 · 一", "artists": [{"name": "The 1999"}], "duration": 87485, "number": 14, "year": 2024, "disc": 1, "aliases": ["Follow the Noble Will I"], "albumArtist": "The 1999"},
+      {"id": "2605227859", "name": "以崇高的意志 · 二", "artists": [{"name": "The 1999"}], "duration": 93480, "number": 15, "year": 2024, "disc": 1, "aliases": ["Follow the Noble Will II"], "albumArtist": "The 1999"}
+    ]
+  }
+]

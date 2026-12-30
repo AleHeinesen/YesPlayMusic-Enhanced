@@ -34,7 +34,7 @@ func TestRecordingVariantConflict(t *testing.T) {
 }
 
 func TestEditionPairBoundaries(t *testing.T) {
-	for _, change := range []string{"aligned", "later-date", "wrong-id", "wrong-hour", "wrong-name", "wrong-slot", "wrong-disc", "wrong-code", "unknown-year", "missing", "duplicate", "different-edit", "rating", "solo-credit", "isolated-inst", "unrelated", "insufficient", "changed-input", "duration", "stage", "guest", "wrong-album", "wrong-provider", "sparse", "duplicate-same-file"} {
+	for _, change := range []string{"aligned", "later-date", "wrong-id", "wrong-hour", "wrong-name", "wrong-slot", "wrong-disc", "wrong-code", "unknown-year", "missing", "duplicate", "different-edit", "rating", "solo-credit", "isolated-inst", "unrelated", "insufficient", "changed-input", "duration", "truncated", "unconfirmed-truncation", "beyond-truncation", "both-precise", "rounded-up", "stage", "guest", "wrong-album", "wrong-provider", "sparse", "duplicate-same-file"} {
 		t.Run(change, func(t *testing.T) {
 			page := func(id string) *model.AlbumPage {
 				name := "世界の音楽 SOUND SELECTION"
@@ -91,6 +91,23 @@ func TestEditionPairBoundaries(t *testing.T) {
 				input.Artists = nil
 			case "duration":
 				y.Duration += 2 * time.Second
+			case "truncated":
+				x.Duration += 1021 * time.Millisecond
+				input.Duration = x.Duration
+			case "unconfirmed-truncation":
+				x.Duration += 1021 * time.Millisecond
+				input.Duration = x.Duration
+				b.Tracks[4], b.Tracks[6] = nil, nil
+			case "beyond-truncation":
+				x.Duration += 1101 * time.Millisecond
+				input.Duration = x.Duration
+			case "both-precise":
+				x.Duration += 1022 * time.Millisecond
+				input.Duration = x.Duration
+				y.Duration += time.Millisecond
+			case "rounded-up":
+				x.Duration -= 1021 * time.Millisecond
+				input.Duration = x.Duration
 			case "stage":
 				y.Title += " (第二段階)"
 			case "guest":
@@ -103,9 +120,14 @@ func TestEditionPairBoundaries(t *testing.T) {
 				b.Tracks = b.Tracks[4:]
 			}
 			got, ok := editionPair(a, b, &input)
-			want := change == "aligned" || change == "sparse" || change == "duplicate-same-file"
+			want := change == "aligned" || change == "truncated" || change == "sparse" || change == "duplicate-same-file"
 			if ok != want || ok && got != y {
 				t.Fatalf("matched=%t want=%t", ok, want)
+			}
+			if change == "truncated" {
+				if back, confirmed := editionPair(b, a, y); !confirmed || back != x {
+					t.Fatal("missing reverse confirmation")
+				}
 			}
 		})
 	}

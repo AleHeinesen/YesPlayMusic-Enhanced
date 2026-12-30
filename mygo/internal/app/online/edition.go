@@ -270,10 +270,16 @@ func editionPair(a, b *model.AlbumPage, input *model.Track) (*model.Track, bool)
 	} else if ratio < 1 && (uniform < 6 || len(x.Artists)+len(y.Artists) != 3) {
 		return nil, false
 	}
-	// The order of sparse catalogs can differ. Only the opening cue can
-	// use the slightly wider allowance for encoder padding at the boundary.
-	if diff > time.Second && !(first && ok && diff <= 1500*time.Millisecond && min(x.Duration, y.Duration) > time.Minute) {
-		return y, false
+	if diff > time.Second {
+		// A catalog may truncate to whole seconds on top of a small
+		// encoding offset. Require an exact cue and an aligned neighbor.
+		shorter := min(x.Duration, y.Duration)
+		truncated := shorter%time.Second == 0 && closeDuration(x.Duration, y.Duration) &&
+			x.Title == y.Title && ok && ratio == 1 && cueNeighbors(a, b, x, y)
+		opening := first && ok && diff <= 1500*time.Millisecond && shorter > time.Minute
+		if !truncated && !opening {
+			return y, false
+		}
 	}
 	return y, true
 }

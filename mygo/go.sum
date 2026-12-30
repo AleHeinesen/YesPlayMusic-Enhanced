@@ -1,5 +1,5 @@
-github.com/AleHeinesen/music-track-match/reference/go v0.0.0-20261229063156-b6f4ee798d33 h1:fkKFioj8B97ubNCT7uSejx9zuQqJKu+UH8Z5L1wAyHE=
-github.com/AleHeinesen/music-track-match/reference/go v0.0.0-20261229063156-b6f4ee798d33/go.mod h1:BAhSo4ABkr9LNa//QJH4b0PsN+whZ0rftVmWOpZK07E=
+github.com/AleHeinesen/music-track-match/reference/go v0.0.0-20261230150026-f672c64dc89f h1:a6yFhXRkAgSLE5BgZyqcFOHZJ1P4+6fqVT2QvsY68Cw=
+github.com/AleHeinesen/music-track-match/reference/go v0.0.0-20261230150026-f672c64dc89f/go.mod h1:BAhSo4ABkr9LNa//QJH4b0PsN+whZ0rftVmWOpZK07E=
 github.com/cloudflare/circl v1.6.2 h1:hL7VBpHHKzrV5WTfHCaBsgx/HGbBYlgrwvNXEVDYYsQ=
 github.com/cloudflare/circl v1.6.2/go.mod h1:2eXP6Qfat4O/Yhh8BznvKnJ+uzEoTQ6jVKJRn81BiS4=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=
