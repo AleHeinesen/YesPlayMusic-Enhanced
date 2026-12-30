@@ -488,7 +488,7 @@ For `reorderPlaylists`, `ids` is the ordered array of movable playlist IDs withi
 
 | Function | Parameters | Returns | Description |
 | --- | --- | --- | --- |
-| `stream` | `{ id, quality, silent? }` | `AudioStream` | Playback URL. `quality` is the chosen quality ID from `qualities` (or one of `standard`, `high`, `lossless` when the plugin declares none); return the closest match you have and set `AudioStream.quality` to the actual delivered ID. Times out after 60 seconds. For `silent: true`, resolve the candidate without showing playback or failure notices. |
+| `stream` | `{ id, quality, silent?, deferFailure? }` | `AudioStream` | Playback URL. `quality` is the chosen quality ID from `qualities` (or one of `standard`, `high`, `lossless` when the plugin declares none); return the closest match you have and set `AudioStream.quality` to the actual delivered ID. Times out after 60 seconds. For `silent: true`, resolve the candidate without showing playback or failure notices. With `deferFailure: true`, let the app report errors after it tries other qualities or sources. Success notices are still allowed unless `silent` is set. |
 | `streamSelected` | `{ id, quality }` | | Optional. The app reused this silent candidate for playback or prefetch. The plugin may now deliver or queue its source notice. This event does not indicate that playback started. |
 | `qualities` | `{ id }` | `QualityOption[]` or `{ qualities: QualityOption[] }` | Optional per-track available audio qualities (sizes, bitrates, availability and VIP/unavailable reasons). Omitted labels/groups inherit from manifest `qualities`. |
 | `lyrics` | `{ id }` | `Lyrics` | |

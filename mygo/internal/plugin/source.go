@@ -1330,7 +1330,8 @@ func (s *Source) StreamSelected(id, quality string) error {
 }
 
 func (s *Source) stream(id, quality string, silent bool) (*model.AudioStream, error) {
-	params := map[string]any{"id": id, "quality": quality}
+	// Playback may try other qualities or sources before reporting a final error.
+	params := map[string]any{"id": id, "quality": quality, "deferFailure": true}
 	if silent {
 		params["silent"] = true
 	}

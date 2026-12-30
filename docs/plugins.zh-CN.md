@@ -477,7 +477,7 @@ export async function playback() {
 
 | 函数 | 参数 | 返回 | 说明 |
 | --- | --- | --- | --- |
-| `stream` | `{ id, quality, silent? }` | `AudioStream` | 播放地址。`quality` 为用户选中的音质 ID（来自 `qualities`，未声明时为 `standard`、`high`、`lossless` 之一），按你有的返回最接近的，并在 `AudioStream.quality` 回传实际命中的档位 ID。最长等 60 秒。`silent: true` 表示正在比较候选音源，请勿弹出播放或错误提示。 |
+| `stream` | `{ id, quality, silent?, deferFailure? }` | `AudioStream` | 播放地址。`quality` 为用户选中的音质 ID（来自 `qualities`，未声明时为 `standard`、`high`、`lossless` 之一），按你有的返回最接近的，并在 `AudioStream.quality` 回传实际命中的档位 ID。最长等 60 秒。`silent: true` 表示正在比较候选音源，请勿弹出播放或错误提示。`deferFailure: true` 表示由本体在尝试其他音质或音源后统一报告错误，未设置 `silent` 时仍可提示播放成功。 |
 | `streamSelected` | `{ id, quality }` | | 可选。本体已选中并复用静默取到的地址，可能用于播放或预取。此时可以显示或暂存音源提示。实际开播仍以播放事件为准。 |
 | `qualities` | `{ id }` | `QualityOption[]` 或 `{ qualities: QualityOption[] }` | 可选的单曲可用音质列表（包含文件大小、码率、是否可用及 VIP / 暂无等原因）。省略的标题或分组会自动继承清单里的 `qualities` 声明。 |
 | `lyrics` | `{ id }` | `Lyrics` | |
