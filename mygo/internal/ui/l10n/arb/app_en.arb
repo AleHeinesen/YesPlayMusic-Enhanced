@@ -678,6 +678,7 @@
   "matchTranslation": "Translation inferred from album and length",
   "matchIncomplete": "Incomplete track details",
   "matchCreditsDiffer": "Artist credits differ",
+  "matchSecurityVerification": "Complete security verification in the official app",
   "matchVerificationFailed": "Track verification failed",
   "matchVersionUncertain": "Recording version unconfirmed",
   "matchApproximate": "Approximate",

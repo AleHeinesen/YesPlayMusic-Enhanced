@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -18,14 +19,15 @@ import (
 // MatchMeta records a cross-source track match together with the matched
 // candidate’s display metadata and evidence for the confidence decision.
 type MatchMeta struct {
-	Evidence    trackmatch.Score
-	TrackID     string
-	Title       string
-	Artist      string
-	Album       string
-	AlbumID     string
-	Cover       string
-	Approximate bool
+	PlaylistProof *playlistReleaseProof `json:",omitempty"`
+	Evidence      trackmatch.Score
+	TrackID       string
+	Title         string
+	Artist        string
+	Album         string
+	AlbumID       string
+	Cover         string
+	Approximate   bool
 }
 
 // Summary formats a concise single-line description of the matched candidate
@@ -114,9 +116,7 @@ func QualityRank(opt model.QualityOption) int {
 
 // SelectBestQuality picks the highest available quality candidate across
 // platforms:
-//  1. Prefer non-approximate (exact/verified) matches over approximate matches;
-//     approximate matches are only selected when no non-approximate source has
-//     a playable quality.
+//  1. Only verified matches are eligible. Suggestions require an explicit click.
 //  2. Highest quality tier (QualityRank)
 //  3. On equal tier, prefer verified sizes, then the largest file.
 //     Use bit rate only when both sizes are unknown.
@@ -126,7 +126,7 @@ func SelectBestQuality(candidates []QualityCandidate, currentSource string) (Qua
 	var best QualityCandidate
 	found := false
 	for _, c := range candidates {
-		if !c.playable() {
+		if c.Approximate || !c.playable() {
 			continue
 		}
 		if !found || betterQualityCandidate(c, best, currentSource) {
@@ -172,7 +172,7 @@ func (c *Content) bestCacheKey(t *model.Track) string {
 	if c.Sources != nil {
 		for _, s := range c.Sources() {
 			if s != nil {
-				parts = append(parts, c.Space(s.ID()))
+				parts = append(parts, c.MatchScope(s))
 			}
 		}
 		slices.Sort(parts)
@@ -193,7 +193,7 @@ func (c *Content) PeekBestTarget(t *model.Track) (source, id, quality string, ok
 	c.bestMu.Lock()
 	cand, hit := c.best[key]
 	c.bestMu.Unlock()
-	if !hit || cand.Source == "" || cand.TrackID == "" || !model.ValidQualityID(cand.Option.ID) || model.IsProcessedQuality(cand.Option.ID) {
+	if !hit || cand.Approximate || cand.Source == "" || cand.TrackID == "" || !model.ValidQualityID(cand.Option.ID) || model.IsProcessedQuality(cand.Option.ID) {
 		return "", "", "", false
 	}
 	if c.Plugin != nil {
@@ -214,7 +214,7 @@ func (c *Content) PeekRuntimeFallback(t *model.Track) (source, id, quality strin
 	c.bestMu.Lock()
 	cand, hit := c.runtimeFallback[key]
 	c.bestMu.Unlock()
-	if !hit || cand.Source == "" || cand.TrackID == "" || !model.ValidQualityID(cand.Option.ID) || model.IsProcessedQuality(cand.Option.ID) {
+	if !hit || cand.Approximate || cand.Source == "" || cand.TrackID == "" || !model.ValidQualityID(cand.Option.ID) || model.IsProcessedQuality(cand.Option.ID) {
 		return "", "", "", false
 	}
 	if c.Plugin != nil {
@@ -503,6 +503,29 @@ func (c *Content) PeekMatchMeta(source string, t *model.Track) (MatchMeta, bool)
 	return c.cachedIdentity(c.identityKey(source, t))
 }
 
+// Manual suggestions are display evidence only. Never consult this cache for
+// automatic selection, recording identity, cover art or playlist writes.
+var suggestionPolicy = Policy{Fresh: 10 * time.Minute, MaxAge: time.Hour, DiskOnly: true}
+
+func (c *Content) PlaybackMatch(source, id string, t *model.Track) (MatchMeta, bool) {
+	if t == nil || source == "" || id == "" {
+		return MatchMeta{}, false
+	}
+	key := c.identityKey(source, t)
+	if m, ok := c.cachedIdentity(key); ok && m.TrackID == id {
+		return m, true
+	}
+	if m, ok := peekMatch[MatchMeta](c.Data, key+"/suggestion", suggestionPolicy); ok && m.TrackID == id && m.Approximate {
+		return *m, true
+	}
+	if c.TrackOverride != nil {
+		if choice, ok := c.TrackOverride(t.Key()); ok && choice.Source == source && choice.ID == id && choice.Approximate {
+			return MatchMeta{TrackID: id, Approximate: true}, true
+		}
+	}
+	return MatchMeta{}, false
+}
+
 func (c *Content) cachedIdentity(key string) (MatchMeta, bool) {
 	if cached, ok := peekMatch[matchBox](c.Data, key, identityPolicy); ok && len(cached.Candidates) > 0 {
 		m := cached.Candidates[0]
@@ -596,21 +619,35 @@ func (c *Content) verifiedMatch(ctx context.Context, src *plugin.Source, t *mode
 func (c *Content) resolveAlternative(ctx context.Context, src *plugin.Source, t *model.Track, lang string, manual bool) (AlternativeSource, bool, error) {
 	key := c.identityKey(src.ID(), t)
 	gen := matchGeneration(c.Data)
-	var options []model.QualityOption
+	// A slow quality probe in one catalog must leave time to return a
+	// successful sibling. Only synchronize bookkeeping, never plugin I/O.
+	probeCtx := ctx
+	if deadline, ok := ctx.Deadline(); ok && interleavedSearch(src) {
+		var cancel context.CancelFunc
+		probeCtx, cancel = context.WithDeadline(ctx, deadline.Add(-min(100*time.Millisecond, max(0, time.Until(deadline)/8))))
+		defer cancel()
+	}
+	var mu sync.Mutex
+	options := map[string][]model.QualityOption{}
 	failed := map[string]bool{}
 	check := func(id string, playable bool) (bool, error) {
-		if failed[id] {
+		mu.Lock()
+		rejected := failed[id]
+		mu.Unlock()
+		if rejected {
 			return false, nil
 		}
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
-		opts, err := c.qualitiesContext(ctx, src.ID(), id, lang, true)
+		opts, err := c.qualitiesContext(probeCtx, src.ID(), id, lang, true)
+		mu.Lock()
+		defer mu.Unlock()
 		if err != nil || len(opts) > 0 && !hasPlayableQuality(opts) || len(opts) == 0 && !playable {
 			failed[id] = true
 			return false, err
 		}
-		options = opts
+		options[id] = opts
 		return true, nil
 	}
 	accept := func(meta MatchMeta) (AlternativeSource, bool, error) {
@@ -618,7 +655,7 @@ func (c *Content) resolveAlternative(ctx context.Context, src *plugin.Source, t 
 			return AlternativeSource{}, false, ctx.Err()
 		}
 		c.publishMatchCover(t, src.ID(), meta, gen)
-		return AlternativeSource{Source: src.ID(), SourceName: c.SourceName(src.ID()), TrackID: meta.TrackID, Options: options, MatchSummary: meta.Summary(), Evidence: meta.Evidence, Approximate: meta.Approximate}, true, nil
+		return AlternativeSource{Source: src.ID(), SourceName: c.SourceName(src.ID()), TrackID: meta.TrackID, Options: options[meta.TrackID], MatchSummary: meta.Summary(), Evidence: meta.Evidence, Approximate: meta.Approximate}, true, nil
 	}
 	if cached, ok := peekMatch[matchBox](c.Data, key, identityPolicy); ok {
 		for _, meta := range cached.Candidates {
@@ -634,9 +671,18 @@ func (c *Content) resolveAlternative(ctx context.Context, src *plugin.Source, t 
 	} else if _, ok := peekMatch[bool](c.Data, key+"/empty", emptyMatchPolicy); ok {
 		return AlternativeSource{}, false, nil
 	}
+	if manual {
+		if m, ok := peekMatch[MatchMeta](c.Data, key+"/suggestion", suggestionPolicy); ok && m.Approximate && m.TrackID != "" {
+			if valid, err := check(m.TrackID, m.Evidence.Playable); valid {
+				return accept(*m)
+			} else if errors.Is(err, trackmatch.ErrRateLimited) {
+				return AlternativeSource{}, false, err
+			}
+		}
+	}
 	verified := func(v trackmatch.Candidate) (bool, error) { return check(v.Track.ID, v.Score.Playable) }
 	var stats trackmatch.RecallStats
-	rows, err := c.recall(ctx, src, t, "", trackmatch.RecallOptions{Verify: verified, Limit: maxMatchCandidates, ReturnAlternatives: manual, Observe: func(v trackmatch.RecallStats) { stats = v }})
+	rows, err := c.recallPlayback(ctx, src, t, trackmatch.RecallOptions{Verify: verified, Limit: maxMatchCandidates, ReturnAlternatives: manual, Observe: func(v trackmatch.RecallStats) { stats = v }}, options)
 	if err != nil {
 		return AlternativeSource{}, false, err
 	}
@@ -658,6 +704,9 @@ func (c *Content) resolveAlternative(ctx context.Context, src *plugin.Source, t 
 			}
 			if !ok {
 				continue
+			}
+			if ctx.Err() == nil && !stats.RateLimited && stats.Failures == 0 && key == c.identityKey(src.ID(), t) {
+				matchStore(c.Data, key+"/suggestion", suggestionPolicy, meta, gen)
 			}
 		} else if ctx.Err() == nil {
 			c.saveIdentity(key, gen, []MatchMeta{meta}, stats)

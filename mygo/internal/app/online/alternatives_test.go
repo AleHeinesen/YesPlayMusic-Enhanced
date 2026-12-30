@@ -1039,13 +1039,13 @@ func TestSelectBestQualityPrefersNonApproximateOverHigherApproximate(t *testing.
 		t.Fatalf("SelectBestQuality = %+v (ok=%v), want non-approximate kugou-lite lossless", best, ok)
 	}
 
-	// Only when no non-approximate source has a playable option should an approximate match win.
+	// Even without a playable original, suggestions require manual selection.
 	best, ok = SelectBestQuality([]QualityCandidate{
 		{Source: "kugou-lite", TrackID: "kg1", Option: model.QualityOption{ID: "lossless", Unavailable: true}, Approximate: false},
 		{Source: "netease", TrackID: "ne_approx", Option: model.QualityOption{ID: "hires", Size: 60_000_000}, Approximate: true},
 	}, "kugou-lite")
-	if !ok || best.Source != "netease" || best.Option.ID != "hires" {
-		t.Fatalf("SelectBestQuality fallback = %+v (ok=%v), want approximate netease hires", best, ok)
+	if ok {
+		t.Fatalf("automatic selection accepted an approximate fallback: %+v", best)
 	}
 }
 

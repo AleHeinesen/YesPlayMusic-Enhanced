@@ -679,6 +679,7 @@
   "matchTranslation": "Çeviri albüm ve süreye göre tahmin edildi",
   "matchIncomplete": "Parça bilgileri eksik",
   "matchCreditsDiffer": "Sanatçı bilgileri farklı",
+  "matchSecurityVerification": "Resmî uygulamada güvenlik doğrulamasını tamamlayın",
   "matchVerificationFailed": "Parça doğrulanamadı",
   "matchVersionUncertain": "Kayıt sürümü doğrulanamadı",
   "matchApproximate": "Yaklaşık eşleşme",

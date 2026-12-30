@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	trackmatch "github.com/AleHeinesen/music-track-match/reference/go"
@@ -24,6 +25,7 @@ var trackMatcher = trackmatch.Default()
 type rankedCandidate struct {
 	track *model.Track
 	score matchScore
+	proof *playlistReleaseProof
 }
 
 type matchScore struct {
@@ -88,23 +90,26 @@ func toMatchTrack(t *model.Track) trackmatch.Track {
 // retaining full *model.Track objects (including Cover and Album.ID) so
 // MatchMeta preserves rich display metadata after trackmatch finishes ranking.
 type sourceRecallProvider struct {
-	c                  *Content
-	src                *plugin.Source
-	ctx                context.Context
-	provider, space    string
-	gen                uint64
-	sample             []*model.Track
-	byID               map[string][]*model.Track
-	observe            func(*model.Track)
-	partial, failed    bool
-	target             *model.Track
-	link               *releaseLink
-	warm               *model.AlbumPage
-	checked, uncertain bool
-	catalog            bool
-	remaining          int
-	exhausted, limited bool
-	triedTitle         bool
+	c                        *Content
+	src                      *plugin.Source
+	ctx                      context.Context
+	provider, space          string
+	gen                      uint64
+	sample                   []*model.Track
+	byID                     map[string][]*model.Track
+	observe                  func(*model.Track)
+	partial, failed          bool
+	target                   *model.Track
+	link                     *releaseLink
+	warm, origin             *model.AlbumPage
+	verified                 *model.Track
+	edition                  *editionMatch
+	checked, uncertain       bool
+	catalog                  bool
+	remaining                int
+	exhausted, limited       bool
+	limitErr                 error
+	triedTitle, triedEdition bool
 }
 
 func (p *sourceRecallProvider) remember(t *model.Track) {
@@ -123,7 +128,7 @@ func (p *sourceRecallProvider) remember(t *model.Track) {
 func (p *sourceRecallProvider) original(x trackmatch.Track) *model.Track {
 	var selected *model.Track
 	for _, v := range p.byID[x.ID] {
-		if !reflect.DeepEqual(toMatchTrack(v), x) {
+		if !reflect.DeepEqual(p.rankingTrack(v), x) {
 			continue
 		}
 		if selected == nil || selected.Cover == "" && v.Cover != "" {
@@ -133,12 +138,19 @@ func (p *sourceRecallProvider) original(x trackmatch.Track) *model.Track {
 	return selected
 }
 
+func (p *sourceRecallProvider) noteLimit(err error) {
+	if errors.Is(err, trackmatch.ErrRateLimited) {
+		p.limited = true
+		p.limitErr = err
+	}
+}
+
 func (p *sourceRecallProvider) search(query string, kind model.SearchKind, offset int) (*model.SearchResult, error) {
 	if !p.permitCall() {
 		return nil, nil
 	}
 	key := p.space + "query/" + string(kind) + "/" + strconv.Itoa(offset) + "/" + matchDigest(query)
-	res, err := sharedMatchRequest(p.ctx, p.c, p.src.ID(), key, func(ctx context.Context) (*model.SearchResult, error) {
+	res, err := sharedProviderRequest(p.ctx, p.c, p.src.ID(), p.provider, key, func(ctx context.Context) (*model.SearchResult, error) {
 		return p.src.SearchContext(ctx, query, kind, offset, p.provider, true)
 	})
 	if err == nil && res != nil && !res.Partial && p.c != nil {
@@ -147,9 +159,7 @@ func (p *sourceRecallProvider) search(query string, kind model.SearchKind, offse
 	if err != nil {
 		p.failed = true
 	}
-	if errors.Is(err, trackmatch.ErrRateLimited) {
-		p.limited = true
-	}
+	p.noteLimit(err)
 	if res != nil && res.Partial {
 		p.partial = true
 	}
@@ -208,10 +218,28 @@ func (p *sourceRecallProvider) extendedTitle(rows []*model.Track) string {
 	return hint
 }
 
+func (p *sourceRecallProvider) releaseRows(page *model.AlbumPage) []trackmatch.Track {
+	p.verified = p.verifyPlaylistRelease(page)
+	return p.matchingRows(page.Tracks)
+}
+
 func (p *sourceRecallProvider) SearchTrackPage(query string, offset int) ([]trackmatch.Track, int, error) {
+	if p.edition != nil {
+		return nil, 0, nil
+	}
+	if offset == 0 && !p.triedEdition {
+		p.triedEdition = true
+		if hit := p.resolveEdition(); hit != nil {
+			p.edition = hit
+			if p.catalog && hit.proof != nil {
+				p.verified = hit.track
+			}
+			return p.matchingRows([]*model.Track{hit.track}), 0, nil
+		}
+	}
 	if page := p.warm; page != nil {
 		p.warm = nil
-		if rows := p.matchingRows(page.Tracks); len(trackMatcher.RankCandidates(toMatchTrack(p.target), rows, 1)) > 0 {
+		if rows := p.releaseRows(page); len(trackMatcher.RankCandidates(toMatchTrack(p.target), rows, 1)) > 0 {
 			return rows, 0, nil
 		}
 	}
@@ -220,9 +248,28 @@ func (p *sourceRecallProvider) SearchTrackPage(query string, offset int) ([]trac
 		return nil, 0, err
 	}
 	if page := p.resolveRelease(res.Tracks); page != nil {
-		return p.matchingRows(page.Tracks), 0, nil
+		return p.releaseRows(page), 0, nil
 	}
 	out := p.matchingRows(res.Tracks)
+	// If the credited performer narrows the search too far, try just the
+	// title while there is still room to inspect both album pages. Only a
+	// corroborated release can promote a recording with conflicting credits.
+	if offset == 0 && !p.checked && !p.triedTitle && p.observe == nil && !p.partial && p.remaining >= 3 && p.target.Album.ID != "" && p.src.Can(plugin.OpAlbum) {
+		p.triedTitle = true
+		title := strings.TrimSpace(releaseTitle(p.target.Title))
+		if len([]rune(normMatchText(title))) >= 4 && !strings.EqualFold(title, query) && len(trackMatcher.RankCandidates(toMatchTrack(p.target), out, 1)) == 0 {
+			extra, err := p.search(title, model.SearchTracks, 0)
+			if errors.Is(err, trackmatch.ErrRateLimited) {
+				return nil, 0, err
+			}
+			if err == nil && extra != nil {
+				if page := p.resolveRelease(extra.Tracks); page != nil {
+					return p.releaseRows(page), 0, nil
+				}
+				out = append(out, p.matchingRows(extra.Tracks)...)
+			}
+		}
+	}
 	if offset == 0 {
 		if hint := p.extendedTitle(res.Tracks); hint != "" && !strings.EqualFold(hint, query) {
 			best := trackMatcher.RankCandidates(toMatchTrack(p.target), out, 1)
@@ -248,7 +295,7 @@ func (p *sourceRecallProvider) SearchTrackPage(query string, offset int) ([]trac
 }
 
 func (p *sourceRecallProvider) SearchAlbums(query string) ([]trackmatch.Album, error) {
-	if p.link != nil || !p.src.Can(plugin.OpAlbum) {
+	if p.edition != nil || p.link != nil || !p.src.Can(plugin.OpAlbum) {
 		return nil, trackmatch.ErrUnsupported
 	}
 	res, err := p.search(query, model.SearchAlbums, 0)
@@ -272,7 +319,7 @@ func (p *sourceRecallProvider) SearchAlbums(query string) ([]trackmatch.Album, e
 }
 
 func (p *sourceRecallProvider) GetAlbum(albumID string) (*trackmatch.AlbumPage, error) {
-	if !p.src.Can(plugin.OpAlbum) || !p.accepts(albumID) || p.link != nil && p.link.AlbumID != albumID {
+	if p.edition != nil || !p.src.Can(plugin.OpAlbum) || !p.accepts(albumID) || p.link != nil && p.link.AlbumID != albumID {
 		return nil, nil
 	}
 	page := p.cachedPage(p.src.ID(), albumID)
@@ -321,7 +368,71 @@ func (c *Content) searchTrackMatches(src *plugin.Source, t *model.Track, limit i
 }
 
 func (c *Content) recall(ctx context.Context, src *plugin.Source, t *model.Track, provider string, opts trackmatch.RecallOptions) ([]rankedCandidate, error) {
-	return c.recallObserved(ctx, src, t, provider, opts, nil)
+	if provider != "" || opts.Catalog {
+		return c.recallObserved(ctx, src, t, provider, opts, nil)
+	}
+	return c.recallPlayback(ctx, src, t, opts, nil)
+}
+
+func interleavedSearch(src *plugin.Source) bool {
+	return src.ID() == "multisource" && src.Setting("searchMode") == "alternate"
+}
+
+// Interleaved providers have independent release IDs and native pagination.
+// Competing editions must be resolved within each catalog before comparing
+// playable qualities. The caller's deadline bounds both searches.
+func (c *Content) recallPlayback(ctx context.Context, src *plugin.Source, t *model.Track, opts trackmatch.RecallOptions, options map[string][]model.QualityOption) ([]rankedCandidate, error) {
+	if !interleavedSearch(src) {
+		return c.recallObserved(ctx, src, t, "", opts, nil)
+	}
+	type result struct {
+		rows  []rankedCandidate
+		stats trackmatch.RecallStats
+		err   error
+	}
+	var results [2]result
+	var wg sync.WaitGroup
+	for i, provider := range []string{"netease", "qq"} {
+		wg.Go(func() {
+			r := &results[i]
+			sub := opts
+			sub.Observe = func(s trackmatch.RecallStats) { r.stats = s }
+			r.rows, r.err = c.recallObserved(ctx, src, t, provider, sub, nil)
+		})
+	}
+	wg.Wait()
+	best, other := results[0], results[1]
+	if len(best.rows) == 0 && len(other.rows) == 0 {
+		if opts.Observe != nil {
+			// An incomplete catalog cannot establish an empty result for both.
+			opts.Observe(trackmatch.RecallStats{})
+		}
+		return nil, errors.Join(best.err, other.err)
+	}
+	if len(best.rows) == 0 {
+		best = other
+	} else if len(other.rows) > 0 {
+		a, b := best.rows[0], other.rows[0]
+		prefer := b.score.evidence.BetterThan(a.score.evidence)
+		if options != nil && a.score.evidence.Confident && b.score.evidence.Confident {
+			var all []QualityCandidate
+			for _, tr := range []*model.Track{a.track, b.track} {
+				for _, opt := range options[tr.ID] {
+					all = append(all, QualityCandidate{Source: src.ID(), TrackID: tr.ID, Option: opt})
+				}
+			}
+			if pick, ok := SelectBestQuality(all, src.ID()); ok {
+				prefer = pick.TrackID == b.track.ID
+			}
+		}
+		if prefer {
+			best = other
+		}
+	}
+	if opts.Observe != nil {
+		opts.Observe(best.stats)
+	}
+	return best.rows, best.err
 }
 
 func (c *Content) recallObserved(ctx context.Context, src *plugin.Source, t *model.Track, provider string, opts trackmatch.RecallOptions, observe func(*model.Track)) ([]rankedCandidate, error) {
@@ -344,6 +455,14 @@ func (c *Content) recallObserved(ctx context.Context, src *plugin.Source, t *mod
 		if c.Data != nil {
 			if observe == nil {
 				prov.warm = prov.cachedRelease()
+				if prov.warm == nil && prov.catalog && provider != "" {
+					// A single-provider playback uses the default space.
+					// Keep the explicit provider filter on both page and row.
+					scope := prov.space
+					prov.space = c.matchSpace(src.ID(), t.Source, "")
+					prov.warm = prov.cachedRelease()
+					prov.space = scope
+				}
 			}
 			prov.checked = prov.warm != nil
 			if t.Album.ID == "" {
@@ -360,6 +479,9 @@ func (c *Content) recallObserved(ctx context.Context, src *plugin.Source, t *mod
 					manual = append(manual, v)
 				}
 				return false, nil
+			}
+			if prov.verified != nil && prov.original(v.Track) == prov.verified {
+				return true, nil
 			}
 			return verify(v)
 		}
@@ -384,6 +506,11 @@ func (c *Content) recallObserved(ctx context.Context, src *plugin.Source, t *mod
 		}
 	}
 	cands, err := trackMatcher.RecallWithOptions(prov, toMatchTrack(t), opts)
+	// Release inspection may be nested inside a successful song search.
+	// Preserve the actual cause even if recall reports an empty result.
+	if prov.limitErr != nil && (opts.Catalog || len(cands) == 0) {
+		return nil, prov.limitErr
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -403,7 +530,15 @@ func (c *Content) recallObserved(ctx context.Context, src *plugin.Source, t *mod
 		}
 		rc = prov.review(rc)
 		if tr := prov.original(rc.Track); tr != nil {
-			out = append(out, rankedCandidate{track: tr, score: fromMatchScore(rc.Score)})
+			row := rankedCandidate{track: tr, score: fromMatchScore(rc.Score)}
+			if tr == prov.verified && rc.Score.Confident && !rc.Score.Ambiguous {
+				if prov.edition != nil {
+					row.proof = prov.edition.proof
+				} else {
+					row.proof = &playlistReleaseProof{Origin: prov.link.OriginDigest, Destination: prov.link.TargetDigest}
+				}
+			}
+			out = append(out, row)
 		}
 	}
 	return out, nil
@@ -429,7 +564,7 @@ func rankTrackCandidates(target *model.Track, candidates []*model.Track, limit i
 	prov := &sourceRecallProvider{}
 	tmCands := make([]trackmatch.Track, 0, len(candidates))
 	for _, c := range candidates {
-		if c == nil || c.ID == "" {
+		if c == nil || c.ID == "" || variantConflict(target.Title, c.Title) {
 			continue
 		}
 		prov.remember(c)

@@ -1270,40 +1270,57 @@ export function trackStats({ id }) {
 }
 
 func TestApproximateMatchNoticeInQualityAndComments(t *testing.T) {
-	kgDir := filepath.Join(t.TempDir(), "kugou-lite")
-	if err := os.MkdirAll(kgDir, 0o755); err != nil {
+	type route struct{ source, name, prefix string }
+	routes := []route{{"kugou-lite", "酷狗音乐 Lite", ""}, {"netease", "网易云音乐", ""}, {"multisource", "小林 QQ", "qq:"}, {"multisource", "小林网易云", "netease:"}}
+	for _, from := range routes {
+		for _, to := range routes {
+			// The quality menu shows one section per plugin.
+			if from.source == to.source {
+				continue
+			}
+			t.Run(from.name+"-to-"+to.name, func(t *testing.T) {
+				checkApproximateNotice(t, from.source, from.name, from.prefix, to.source, to.name, to.prefix)
+			})
+		}
+	}
+}
+
+func checkApproximateNotice(t *testing.T, origin, originName, originPrefix, dest, destName, destPrefix string) {
+	t.Helper()
+	baseDir := filepath.Join(t.TempDir(), origin)
+	if err := os.MkdirAll(baseDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(kgDir, "plugin.json"), []byte(`{
-		"id":"kugou-lite","name":"酷狗音乐 Lite","version":"1.0.0","main":"index.js",
+	if err := os.WriteFile(filepath.Join(baseDir, "plugin.json"), []byte(`{
+		"id":"`+origin+`","name":"`+originName+`","version":"1.0.0","main":"index.js",
 		"qualities":[{"id":"standard","label":"标准 128k","shortLabel":"标准"},{"id":"lossless","label":"无损 FLAC","shortLabel":"无损"}]
 	}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(kgDir, "index.js"), []byte(`
+	if err := os.WriteFile(filepath.Join(baseDir, "index.js"), []byte(`
 export function qualities() { return [{ id: "lossless", bitRate: 960000, size: 22000000 }]; }
 export function stream() { return { url: "https://kg.test/rust.flac", type: "flac", quality: "lossless" }; }
 export function comments() {
-  return { total: 377, more: false, comments: [{ id: "kg1", user: { name: "酷狗听众" }, text: "酷狗评论", likes: 10, time: 1700000000000 }] };
+  return { total: 377, more: false, comments: [{ id: "kg1", user: { name: "酷狗听众" }, text: "原始音源评论", likes: 10, time: 1700000000000 }] };
 }
 `), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	neDir := filepath.Join(t.TempDir(), "netease")
-	if err := os.MkdirAll(neDir, 0o755); err != nil {
+	altDir := filepath.Join(t.TempDir(), dest)
+	if err := os.MkdirAll(altDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(neDir, "plugin.json"), []byte(`{
-		"id":"netease","name":"网易云音乐","version":"1.0.0","main":"index.js",
+	if err := os.WriteFile(filepath.Join(altDir, "plugin.json"), []byte(`{
+		"id":"`+dest+`","name":"`+destName+`","version":"1.0.0","main":"index.js",
 		"qualities":[{"id":"standard","label":"标准 128k","shortLabel":"标准"},{"id":"lossless","label":"无损 FLAC","shortLabel":"无损"}]
 	}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(neDir, "index.js"), []byte(`
+	if err := os.WriteFile(filepath.Join(altDir, "index.js"), []byte(`
 export function search() {
   return { tracks: [{
-    id: "2725203198",
+    id: "`+destPrefix+`2725203198",
     name: "未锈的夏天（《龙族》楚子航&夏弥角色主题曲）",
     artists: [{ name: "玉淩" }],
     album: { name: "未锈的夏天（《龙族》楚子航&夏弥角色主题曲）" },
@@ -1313,26 +1330,40 @@ export function search() {
 export function qualities() { return [{ id: "lossless", bitRate: 960000, size: 20000000 }]; }
 export function stream() { return { url: "https://ne.test/2725203198.flac", type: "flac", quality: "lossless" }; }
 export function comments() {
-  return { total: 12, more: false, sorts: ["recommend", "hot", "new"], comments: [{ id: "ne1", user: { name: "网易云听众" }, text: "网易云近似匹配评论", likes: 5, time: 1700000000000 }] };
+  return { total: 12, more: false, sorts: ["recommend", "hot", "new"], comments: [{ id: "ne1", user: { name: "网易云听众" }, text: "候选音源评论", likes: 5, time: 1700000000000 }] };
 }
 `), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
 	qs := newTestQualityStreams()
-	w, _ := openWithOnlineQuality(t, kgDir, "kugou-lite", qs)
-	pkgNE, err := w.plugins.Installer.FromFolder(neDir)
+	w, eng := openWithOnlineQuality(t, baseDir, origin, qs)
+	altPlugin, err := w.plugins.Installer.FromFolder(altDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.plugins.Install(pkgNE); err != nil {
+	if err := w.plugins.Install(altPlugin); err != nil {
+		t.Fatal(err)
+	}
+	if dest == "multisource" {
+		if err := w.plugins.Plugin(dest).SetSetting("searchMode", strings.TrimSuffix(destPrefix, ":")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// An unrelated source failing should only retry that source.
+	bad := writeQualityPlugin(t, "offline", "", `export function search(){throw Error("offline")} export function stream(){}`)
+	pkg, err := w.plugins.Installer.FromFolder(bad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = w.plugins.Install(pkg); err != nil {
 		t.Fatal(err)
 	}
 	w.step(200 * time.Millisecond)
 
 	w.playback.Play(playback.Songs{Tracks: []*model.Track{{
-		Source:   "kugou-lite",
-		ID:       "kg_rust",
+		Source:   origin,
+		ID:       originPrefix + "kg_rust",
 		Title:    "未锈的夏天",
 		Artists:  []model.ArtistRef{{Name: "SaKy"}},
 		Album:    model.AlbumRef{ID: "al_kg", Name: "龙族：卡塞尔之门 OST"},
@@ -1340,7 +1371,7 @@ export function comments() {
 	}}}, 0)
 	w.step(200 * time.Millisecond)
 
-	// Open the quality popover: NetEase matched only by Tier 1 (title + duration),
+	// Open the quality popover: The alternative matched only by Tier 1 (title + duration),
 	// so the popover must show the "近似匹配" badge and candidate summary.
 	qBtn, ok := hasQualityButton(w)
 	if !ok {
@@ -1350,22 +1381,41 @@ export function comments() {
 		t.Fatalf("open quality popover: %v", err)
 	}
 	w.until(func() bool {
-		return w.HasText("网易云音乐") && w.HasText("近似匹配") && w.HasText("歌手署名不同") &&
+		return w.HasText(destName) && w.HasText("近似匹配") && w.HasText("歌手署名不同") &&
 			w.HasText("玉淩 · 未锈的夏天（《龙族》楚子航&夏弥角色主题曲）")
 	})
 
-	// Close popover, then open Now Playing -> Comments -> switch to NetEase: must
+	w.until(func() bool { return !w.HasText("正在查找其他音源…") })
+	// A provider change must not drop the warning or flash a new search.
+	for _, step := range []struct{ label, source string }{{"无损 FLAC · " + destName, dest}, {"无损 FLAC", origin}} {
+		if err := w.Click(step.label); err != nil {
+			t.Fatal(err)
+		}
+		w.until(func() bool { return strings.Contains(eng.loaded, "/"+step.source+"/") })
+		w.playback.Handle(player.Event{Kind: player.EventOpened, ID: eng.load})
+		w.step(200 * time.Millisecond)
+		qBtn, _ = hasQualityButton(w)
+		if err := w.Click(qBtn); err != nil {
+			t.Fatal(err)
+		}
+		w.step(60 * time.Millisecond)
+		if !w.HasText("近似匹配") || !w.HasText("歌手署名不同") || !w.HasText(destName) {
+			t.Errorf("lost warning after selecting %s: %q", step.source, w.Texts())
+		}
+		w.until(func() bool { return !w.HasText("正在查找其他音源…") })
+	}
+	// Close popover, then open Now Playing -> Comments -> switch to the alternative: must
 	// show the compact "近似匹配" + "匹配自：..." notice above the comments.
 	_ = w.Click(qBtn)
 	w.step(200 * time.Millisecond)
 	w.app.Navigation.OpenNowPlaying(navigation.Comments)
 	w.step(500 * time.Millisecond)
-	w.until(func() bool { return w.HasText("酷狗评论") && w.HasText("网易云音乐") })
-	if err := w.Click("网易云音乐"); err != nil {
-		t.Fatalf("switch to NetEase comments: %v", err)
+	w.until(func() bool { return w.HasText("原始音源评论") && w.HasText(destName) })
+	if err := w.Click(destName); err != nil {
+		t.Fatalf("switch to alternative comments: %v", err)
 	}
 	w.until(func() bool {
-		return w.HasText("网易云近似匹配评论") && w.HasText("近似匹配") &&
+		return w.HasText("候选音源评论") && w.HasText("近似匹配") &&
 			w.HasText("匹配自：玉淩 · 未锈的夏天（《龙族》楚子航&夏弥角色主题曲）")
 	})
 }

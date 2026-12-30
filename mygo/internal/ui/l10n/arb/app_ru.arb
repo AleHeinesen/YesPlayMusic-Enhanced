@@ -678,6 +678,7 @@
   "matchTranslation": "Перевод определён по альбому и длительности",
   "matchIncomplete": "Не хватает данных о треке",
   "matchCreditsDiffer": "Исполнители различаются",
+  "matchSecurityVerification": "Пройдите проверку безопасности в официальном приложении",
   "matchVerificationFailed": "Не удалось проверить трек",
   "matchVersionUncertain": "Версия записи не подтверждена",
   "matchApproximate": "Примерное совп.",

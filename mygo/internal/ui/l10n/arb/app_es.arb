@@ -678,6 +678,7 @@
   "matchTranslation": "Traducción estimada por álbum y duración",
   "matchIncomplete": "Datos de pista incompletos",
   "matchCreditsDiffer": "Los artistas no coinciden",
+  "matchSecurityVerification": "Completa la verificación de seguridad en la app oficial",
   "matchVerificationFailed": "No se pudo verificar la canción",
   "matchVersionUncertain": "Versión sin confirmar",
   "matchApproximate": "Coincidencia aprox.",

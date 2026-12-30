@@ -453,6 +453,9 @@ func playlistCheckReason(err error) string {
 	if errors.Is(err, online.ErrPlaylistDuplicate) {
 		return l10n.MenuSongExists()
 	}
+	if errors.Is(err, model.ErrSourceVerification) {
+		return l10n.MatchSecurityVerification()
+	}
 	if errors.Is(err, online.ErrPlaylistVersion) {
 		return l10n.MatchVersionUncertain()
 	}
@@ -470,7 +473,7 @@ func (p *Pages) addToSource(targetSource string, pl model.Playlist, t *model.Tra
 			switch {
 			case errors.Is(err, online.ErrPlaylistPending):
 				return
-			case errors.Is(err, online.ErrPlaylistDuplicate) || errors.Is(err, online.ErrPlaylistVersion):
+			case errors.Is(err, online.ErrPlaylistDuplicate) || errors.Is(err, online.ErrPlaylistVersion) || errors.Is(err, model.ErrSourceVerification):
 				p.Notify(playlistCheckReason(err))
 			case errors.Is(err, online.ErrPlaylistUnconfirmed):
 				p.Playlists.Changed(targetSource, pl.ID)

@@ -53,6 +53,9 @@ func (s ImageSet) Pick(px int, original string) string {
 	return s.Largest()
 }
 
+// ErrSourceVerification requires user action in the official client.
+var ErrSourceVerification = errors.New("source requires security verification")
+
 // SourceErrorKind says what went wrong with a source.
 type SourceErrorKind int
 

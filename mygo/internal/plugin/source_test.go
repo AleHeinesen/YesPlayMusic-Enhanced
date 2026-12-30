@@ -337,3 +337,24 @@ func TestPlaylistMenuDeadlinesDoNotStopTheSource(t *testing.T) {
 		t.Fatalf("normal playlist read after timeout: %v, %v", d, err)
 	}
 }
+
+func TestSourceVerificationError(t *testing.T) {
+	dir := writeFixture(t, t.TempDir(), "netease", nil)
+	writeLocale(t, dir, "en.json", `{"网易云要求安全验证，请先在网易云官方客户端完成验证，再稍后扫码重试":"Please verify in the official client"}`)
+	src := startSource(t, dir, t.TempDir(), func(o *SourceOptions) { o.Language = "en" })
+	for _, row := range []struct {
+		code, text string
+		want       bool
+	}{
+		{"failed", "Please verify in the official client", true},
+		{"failed", "Please verify in the official client later", false},
+		{"failed", "HTTP 405", false},
+		{"verification_required", "Challenge", true},
+		{"signIn", "Please verify in the official client", false},
+	} {
+		err := src.sourceError(OpSearch, &Error{Reason: Thrown, Code: row.code, Message: row.text})
+		if errors.Is(err, model.ErrSourceVerification) != row.want {
+			t.Errorf("unexpected verification result %v", err)
+		}
+	}
+}

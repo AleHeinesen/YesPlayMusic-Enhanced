@@ -31,6 +31,8 @@ type QualityController struct {
 
 	fetched     string // lang|baseSrc|activeSrc|activeID|trackKey
 	altsFetched string // lang|runningIDs|exclude|trackKey
+	retryAlts   bool
+	altRequest  uint64
 }
 
 func newQualityController(app App, toast func(string)) *QualityController {
@@ -97,6 +99,8 @@ func (q *QualityController) Preferred(source string) string {
 func (q *QualityController) Reset() {
 	q.fetched = ""
 	q.altsFetched = ""
+	q.altRequest++
+	q.retryAlts = false
 	q.trackKey.Set("")
 	q.sourceOpts.Set(nil)
 	q.loading.Set(false)
@@ -147,6 +151,8 @@ func (q *QualityController) EnsureLoaded(t *model.Track) {
 	}
 	if q.trackKey.Peek() != key {
 		q.altsFetched = ""
+		q.altRequest++
+		q.retryAlts = false
 		q.alts.Set(nil)
 		q.loadingAlts.Set(false)
 	}
@@ -204,14 +210,12 @@ func (q *QualityController) EnsureAlternatives(t *model.Track) {
 		return
 	}
 	baseSrc, _ := q.basePlaybackSource(t)
-	activeSrc, _, _ := q.playbackTarget(t)
 	exclude := []string{baseSrc}
 	if t.Source != "" && !slices.Contains(exclude, t.Source) {
 		exclude = append(exclude, t.Source)
 	}
-	if activeSrc != "" && !slices.Contains(exclude, activeSrc) {
-		exclude = append(exclude, activeSrc)
-	}
+	// Switching sources must not invalidate the current song's discoveries.
+	// State merges the active row by both provider and recording ID.
 	slices.Sort(exclude)
 
 	var running []string
@@ -220,39 +224,49 @@ func (q *QualityController) EnsureAlternatives(t *model.Track) {
 		if s == nil {
 			continue
 		}
-		running = append(running, q.app.Content.Space(s.ID()))
+		running = append(running, q.app.Content.MatchScope(s))
 		if !slices.Contains(exclude, s.ID()) && q.app.Content.SourceCan(s.ID(), "search") && q.app.Content.SourceCan(s.ID(), "stream") {
 			hasCandidate = true
 		}
 	}
 	slices.Sort(running)
 	altKey := l10n.Current() + "|" + strings.Join(running, ",") + "|" + strings.Join(exclude, ",") + "|" + online.MatchKey(t)
-	if !hasCandidate {
-		q.altsFetched = altKey
-		q.alts.Set(nil)
-		q.loadingAlts.Set(false)
+	if q.altsFetched == altKey && !q.retryAlts {
 		return
 	}
-	if q.altsFetched == altKey {
-		return
+	var saved []online.AlternativeSource
+	if q.altsFetched == altKey && hasCandidate {
+		saved = q.alts.Peek()
+		for _, alt := range saved {
+			exclude = append(exclude, alt.Source)
+		}
 	}
 	q.altsFetched = altKey
-	q.loadingAlts.Set(true)
-	q.alts.Set(nil)
-	q.app.Content.AlternativeQualityUpdates(t, exclude, func(alts []online.AlternativeSource) {
-		if q.altsFetched == altKey {
-			q.alts.Set(alts)
-		}
-	}, func(alts []online.AlternativeSource, err error) {
-		if q.altsFetched != altKey {
+	q.retryAlts = false
+	q.altRequest++
+	request := q.altRequest
+	q.alts.Set(saved)
+	q.loadingAlts.Set(hasCandidate)
+	if !hasCandidate {
+		return
+	}
+	// Retry failed providers without blanking successful rows. Invalidate
+	// late callbacks even if the user has returned to the same song.
+	publish := func(alts []online.AlternativeSource) {
+		if request != q.altRequest {
 			return
 		}
-		q.loadingAlts.Set(false)
-		q.alts.Set(alts)
-		if err != nil || len(alts) == 0 {
-			// Allow reopening to retry failed plugins (succeeded ones stay cached in Content.Data).
-			q.altsFetched = ""
+		merged := slices.Concat(saved, alts)
+		slices.SortFunc(merged, func(a, b online.AlternativeSource) int { return strings.Compare(a.Source, b.Source) })
+		q.alts.Set(merged)
+	}
+	q.app.Content.AlternativeQualityUpdates(t, exclude, publish, func(alts []online.AlternativeSource, err error) {
+		if request != q.altRequest {
+			return
 		}
+		publish(alts)
+		q.loadingAlts.Set(false)
+		q.retryAlts = err != nil || len(saved)+len(alts) == 0
 	})
 }
 
@@ -273,7 +287,7 @@ func (q *QualityController) Open() {
 // Surface missing credits and subtitles without replacing the original
 // listing or labeling a verified recording as an approximate match.
 func catalogSummary(score trackmatch.Score, summary string) string {
-	if !score.Confident || score.Path == "partial-credits" || score.Path == "attribution" {
+	if !score.Confident || score.Path == "partial-credits" || score.Path == "attribution" || score.Path == "release-credits" || score.Path == "release-live" {
 		return summary
 	}
 	return ""
@@ -352,10 +366,23 @@ func (q *QualityController) State() widget.QualityMenuState {
 			Options:    optsFor(activeSrc),
 		}
 		if q.app.Content != nil {
-			if m, ok := q.app.Content.PeekMatchMeta(activeSrc, t); ok && m.TrackID == activeID {
+			if m, ok := q.app.Content.PlaybackMatch(activeSrc, activeID, t); ok {
 				sec.Approximate = m.Approximate
 				sec.MatchSummary = catalogSummary(m.Evidence, m.Summary())
 				sec.MatchReason = matchReason(m.Evidence)
+			}
+		}
+		if sameTrack {
+			for _, alt := range q.alts.Get() {
+				if alt.Source == activeSrc && alt.TrackID == activeID {
+					sec.Approximate = alt.Approximate
+					sec.MatchSummary = catalogSummary(alt.Evidence, alt.MatchSummary)
+					sec.MatchReason = matchReason(alt.Evidence)
+					if len(dynBySrc[activeSrc]) == 0 && len(alt.Options) > 0 {
+						sec.Options = alt.Options
+					}
+					break
+				}
 			}
 		}
 		sections = append(sections, sec)
@@ -593,6 +620,19 @@ func (q *QualityController) SelectCurrent(source, trackID, qualityID string) {
 		return
 	}
 
+	approximate := false
+	if source != baseSrc && q.app.Content != nil {
+		m, _ := q.app.Content.PlaybackMatch(source, trackID, t)
+		approximate = m.Approximate
+		if q.trackKey.Peek() == t.Key() {
+			for _, alt := range q.alts.Peek() {
+				if alt.Source == source && alt.TrackID == trackID {
+					approximate = alt.Approximate
+					break
+				}
+			}
+		}
+	}
 	prevSource := activeSrc
 	commit := func() {
 		if q.app.Settings != nil {
@@ -601,9 +641,10 @@ func (q *QualityController) SelectCurrent(source, trackID, qualityID string) {
 				q.app.Settings.SetStreamQuality(source, qualityID)
 			} else {
 				q.app.Settings.SetTrackSource(t.Key(), model.TrackSourceChoice{
-					Source:  source,
-					ID:      trackID,
-					Quality: qualityID,
+					Source:      source,
+					ID:          trackID,
+					Quality:     qualityID,
+					Approximate: approximate,
 				})
 			}
 		}

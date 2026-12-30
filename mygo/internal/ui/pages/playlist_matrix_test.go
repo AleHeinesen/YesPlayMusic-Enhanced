@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/online"
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/playlists"
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
@@ -16,16 +18,28 @@ import (
 )
 
 func playlistTestSource(t *testing.T, id string, synthetic bool) *plugin.Source {
+	return playlistFixture(t, id, synthetic, false)
+}
+func playlistFixture(t *testing.T, id string, synthetic, editions bool) *plugin.Source {
 	t.Helper()
+	fixtures := "testdata"
+	if editions {
+		fixtures = filepath.Join("..", "..", "testdata")
+	}
 	read := func(file string) string {
-		b, err := os.ReadFile(filepath.Join("testdata", file))
+		b, err := os.ReadFile(filepath.Join(fixtures, file))
 		if err != nil {
 			t.Fatal(err)
 		}
 		return string(b)
 	}
 	root := t.TempDir()
-	js := fmt.Sprintf("const source=%q, synthetic=%t, catalog=%s;\n%s", id, synthetic, read("playlist_releases.json"), read("playlist_source.js"))
+	var js string
+	if editions {
+		js = fmt.Sprintf("const source=%q, data=%s;\n%s", id, read("editions.json"), read("edition_source.js"))
+	} else {
+		js = fmt.Sprintf("const source=%q, synthetic=%t, catalog=%s;\n%s", id, synthetic, read("playlist_releases.json"), read("playlist_source.js"))
+	}
 	for file, data := range map[string]string{"plugin.json": fmt.Sprintf(`{"id":%q,"name":%q,"version":"1.0.0","main":"index.js","acceptExternalTracks":true}`, id, id), "index.js": js} {
 		if err := os.WriteFile(filepath.Join(root, file), []byte(data), 0600); err != nil {
 			t.Fatal(err)
@@ -47,9 +61,9 @@ type playlistRoute struct {
 func (r playlistRoute) name() string { return r.source + strings.TrimSuffix(r.prefix, ":") }
 
 func TestPlaylistReleaseMatrix(t *testing.T) {
-	for _, mode := range []string{"catalog", "identical", "sparse"} {
+	for _, mode := range []string{"catalog", "identical", "sparse", "soundtrack"} {
 		t.Run(mode, func(t *testing.T) {
-			synthetic := mode != "catalog"
+			synthetic := mode == "identical" || mode == "sparse"
 			sources := map[string]*plugin.Source{}
 			for _, id := range []string{"netease", "multisource", "kugou-lite"} {
 				sources[id] = playlistTestSource(t, id, synthetic)
@@ -61,6 +75,13 @@ func TestPlaylistReleaseMatrix(t *testing.T) {
 				{"multisource", "netease:", []string{"3390058", "", "79164588", "253558403"}},
 			}
 			years := []int{2015, 2019, 2020, 2024}
+			if mode == "soundtrack" {
+				// The matrix slots now identify two equal-length album tracks.
+				years = []int{4, 14}
+				for i := range routes {
+					routes[i].albums = []string{"ost", "ost"}
+				}
+			}
 			songs := map[string][]*model.Track{}
 			for _, r := range routes {
 				for i, id := range r.albums {
@@ -78,7 +99,7 @@ func TestPlaylistReleaseMatrix(t *testing.T) {
 							t.Fatal(err)
 						}
 						for _, v := range page.Tracks {
-							if strings.HasPrefix(v.Title, "SPÏKA") || v.Title == "Orbit" {
+							if strings.HasPrefix(v.Title, "SPÏKA") || v.Title == "Orbit" || mode == "soundtrack" && v.ID == fmt.Sprintf("%sost%d", r.prefix, years[i]) {
 								song = v
 								break
 							}
@@ -317,5 +338,86 @@ func TestPlaylistCheckFailureIsDistinctFromPlaylistLoad(t *testing.T) {
 	got := playlistCheckReason(&model.SourceError{Kind: model.SourceFailed, Op: "search"})
 	if got != l10n.MatchVerificationFailed() || got == l10n.StateLoadFailed() {
 		t.Fatalf("catalog error shown as %q", got)
+	}
+}
+
+func TestPlaylistChallengeReason(t *testing.T) {
+	err := &model.SourceError{Kind: model.SourceFailed, Cause: model.ErrSourceVerification, Op: "search"}
+	if reason := playlistCheckReason(fmt.Errorf("lookup: %w", err)); reason != l10n.MatchSecurityVerification() || reason == l10n.MatchVerificationFailed() || reason == l10n.MatchVersionUncertain() {
+		t.Fatalf("security challenge shown as %q", reason)
+	}
+}
+
+// Exercise the reactive disabled state, including the transition from a
+// pending preview and the shared check across two catalogs in one plugin.
+func TestPlaylistSoundtrackMenu(t *testing.T) {
+	sources := map[string]*plugin.Source{}
+	for _, id := range []string{"netease", "multisource", "kugou-lite"} {
+		sources[id] = playlistTestSource(t, id, false)
+	}
+	page, err := sources["kugou-lite"].Album("ost")
+	if err != nil {
+		t.Fatal(err)
+	}
+	posts := make(chan func(), 128)
+	post := func(f func()) { posts <- f }
+	c := &online.Content{Plugin: func(id string) *plugin.Source { return sources[id] }, Post: post, Data: &online.Data{Dir: t.TempDir()}}
+	lists := playlists.NewOf(playlists.FromPlugins(func() string { return "local" }, c.Plugin), post)
+	lists.Cache = c.PlaylistCache()
+	p := &Pages{App: App{Content: c, Playlists: lists, Post: post}}
+	type row struct {
+		id     string
+		reason func() string
+		want   string
+	}
+	for _, n := range []int{14, 4, 14} {
+		song := page.Tracks[n]
+		visible := ui.NewSignal(false)
+		var rows []row
+		for _, target := range []string{"kugou-lite", "netease", "multisource"} {
+			check := c.PlaylistCheck(target, song)
+			prefixes := []string{""}
+			if target == "multisource" {
+				prefixes = []string{"qq:", "netease:"}
+			}
+			for _, prefix := range prefixes {
+				for _, existing := range []int{4, 14} {
+					id := fmt.Sprintf("%s%d-soundtrack-menu", prefix, existing)
+					pl := model.Playlist{ID: id, Name: "Shared", Source: target}
+					want := ""
+					if n == existing {
+						want = l10n.MenuSongExists()
+					}
+					rows = append(rows, row{target + id, p.playlistReason(visible, target, pl, song, "", check), want})
+				}
+			}
+		}
+		visible.Set(true)
+		deadline := time.After(5 * time.Second)
+		for {
+			ui.Flush()
+			done := true
+			for _, r := range rows {
+				got := r.reason()
+				if got == l10n.StateLoadingShort() {
+					done = false
+					continue
+				}
+				if got != r.want {
+					t.Fatalf("song %d %s: got %q, want %q", n, r.id, got, r.want)
+				}
+			}
+			if done {
+				break
+			}
+			select {
+			case f := <-posts:
+				f()
+			case <-deadline:
+				t.Fatalf("song %d still loading", n)
+			}
+		}
+		visible.Set(false)
+		ui.Flush()
 	}
 }

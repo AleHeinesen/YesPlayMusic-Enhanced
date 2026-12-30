@@ -12,6 +12,7 @@ import (
 
 	trackmatch "github.com/AleHeinesen/music-track-match/reference/go"
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
+	"github.com/qier222/YesPlayMusic/mygo/internal/plugin"
 )
 
 // A request lives until the last interested caller leaves. A short playback
@@ -20,10 +21,26 @@ type matchRequests struct {
 	mu        sync.Mutex
 	running   map[string]*matchRequest
 	slots     map[string]chan struct{}
-	cooldown  map[string]time.Time
+	cooldown  map[string]matchCooldown
 	catalogMu sync.Mutex
 	recovery  chan struct{}
 }
+type matchCooldown struct {
+	until  time.Time
+	reason error
+}
+
+// Caller holds mu. Keep only the reason needed by the UI.
+func (g *matchRequests) blocked(scope string) error {
+	if state, ok := g.cooldown[scope]; ok {
+		if time.Now().Before(state.until) {
+			return state.reason
+		}
+		delete(g.cooldown, scope)
+	}
+	return nil
+}
+
 type matchRequest struct {
 	done   chan struct{}
 	cancel context.CancelFunc
@@ -49,6 +66,12 @@ var (
 	artistMatchPolicy = diskPolicy(PolicyArtist)
 )
 
+// MatchScope invalidates a live menu and the auto-best decision together
+// when a plugin switches its search catalog without switching accounts.
+func (c *Content) MatchScope(s *plugin.Source) string {
+	return strings.Join([]string{c.Space(s.ID()), s.Info().Version, s.Setting("searchMode"), s.Setting("activeProvider")}, "\x00")
+}
+
 // Include both catalogs. Track and album IDs are local to their provider.
 func (c *Content) matchSpace(source, origin, provider string) string {
 	if c == nil {
@@ -64,22 +87,37 @@ func (c *Content) matchSpace(source, origin, provider string) string {
 			}
 		}
 	}
-	return c.key(source, "match6/"+matchDigest(scope)+"/")
+	return c.key(source, "match11/"+matchDigest(scope)+"/")
 }
 
 func sharedMatchRequest[T any](ctx context.Context, c *Content, source, key string, fetch func(context.Context) (*T, error)) (*T, error) {
+	return sharedProviderRequest(ctx, c, source, "", key, fetch)
+}
+
+func sharedProviderRequest[T any](ctx context.Context, c *Content, source, provider, key string, fetch func(context.Context) (*T, error)) (*T, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if c == nil {
 		return fetch(ctx)
 	}
+	scope := c.Space(source)
+	if source == "multisource" {
+		if provider == "" && c.Plugin != nil {
+			if s := c.Plugin(source); s != nil {
+				provider = s.Setting("searchMode")
+			}
+		}
+		if provider == "netease" || provider == "qq" {
+			scope += "/" + provider
+		}
+	}
 	group := &c.requests
-	key = source + "\x00" + key + "\x00" + fmt.Sprint(matchGeneration(c.Data))
+	key = scope + "\x00" + key + "\x00" + fmt.Sprint(matchGeneration(c.Data))
 	group.mu.Lock()
-	if time.Now().Before(group.cooldown[source]) {
+	if err := group.blocked(scope); err != nil {
 		group.mu.Unlock()
-		return nil, trackmatch.ErrRateLimited
+		return nil, err
 	}
 	if group.running == nil {
 		group.running = map[string]*matchRequest{}
@@ -101,10 +139,10 @@ func sharedMatchRequest[T any](ctx context.Context, c *Content, source, key stri
 			case slots <- struct{}{}:
 				if work.Err() == nil {
 					group.mu.Lock()
-					limited := time.Now().Before(group.cooldown[source])
+					limited := group.blocked(scope)
 					group.mu.Unlock()
-					if limited {
-						call.err = trackmatch.ErrRateLimited
+					if limited != nil {
+						call.err = limited
 					} else {
 						call.value, call.err = fetch(work)
 						if call.err != nil {
@@ -112,13 +150,19 @@ func sharedMatchRequest[T any](ctx context.Context, c *Content, source, key stri
 							switch {
 							case errors.As(call.err, &se) && se.Kind == model.SourceUnsupported:
 								call.err = trackmatch.ErrUnsupported
-							case strings.Contains(call.err.Error(), "HTTP 429") || strings.Contains(call.err.Error(), "rate_limited"):
+							case errors.Is(call.err, model.ErrSourceVerification), errors.Is(call.err, trackmatch.ErrRateLimited), strings.Contains(call.err.Error(), "HTTP 429"), strings.Contains(call.err.Error(), "rate_limited"):
+								reason := trackmatch.ErrRateLimited
+								if errors.Is(call.err, model.ErrSourceVerification) {
+									reason = errors.Join(reason, model.ErrSourceVerification)
+								}
 								call.err = fmt.Errorf("%w: %w", trackmatch.ErrRateLimited, call.err)
 								group.mu.Lock()
 								if group.cooldown == nil {
-									group.cooldown = map[string]time.Time{}
+									group.cooldown = map[string]matchCooldown{}
 								}
-								group.cooldown[source] = time.Now().Add(15 * time.Second)
+								if !errors.Is(group.blocked(scope), model.ErrSourceVerification) {
+									group.cooldown[scope] = matchCooldown{time.Now().Add(15 * time.Second), reason}
+								}
 								group.mu.Unlock()
 							}
 						}

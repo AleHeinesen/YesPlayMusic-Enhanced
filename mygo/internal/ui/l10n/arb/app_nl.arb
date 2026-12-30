@@ -679,6 +679,7 @@
   "matchTranslation": "Vertaling afgeleid uit album en duur",
   "matchIncomplete": "Onvolledige nummerinformatie",
   "matchCreditsDiffer": "Andere artiestvermelding",
+  "matchSecurityVerification": "Voltooi de beveiligingscontrole in de officiële app",
   "matchVerificationFailed": "Nummercontrole mislukt",
   "matchVersionUncertain": "Opnameversie onbevestigd",
   "matchApproximate": "Ongeveer",
