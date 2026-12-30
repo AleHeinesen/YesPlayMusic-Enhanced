@@ -77,6 +77,7 @@ type QualityCandidate struct {
 	Option      model.QualityOption
 	Approximate bool
 	checkedAt   time.Time
+	retries     *playbackPlan
 }
 
 func (c QualityCandidate) playable() bool {
@@ -276,7 +277,8 @@ func (c *Content) ResolveBestTarget(t *model.Track) (source, id, quality string,
 	key := c.bestCacheKey(t)
 	gen := matchGeneration(c.Data)
 	c.bestMu.Lock()
-	age := time.Since(c.best[key].checkedAt)
+	previous := c.best[key]
+	age := time.Since(previous.checkedAt)
 	c.bestMu.Unlock()
 	if src, tid, q, hit := c.PeekBestTarget(t); hit && age < time.Minute {
 		return src, tid, q, true
@@ -386,11 +388,18 @@ pick:
 	if !found {
 		return "", "", "", false
 	}
-	if gen != matchGeneration(c.Data) || key != c.bestCacheKey(t) {
+	if gen != matchGeneration(c.Data) || key != c.bestCacheKey(t) || c.HasTrackOverride(t) {
 		return "", "", "", false
 	}
 	best.checkedAt = time.Now()
+	best.retries = playbackRetries(best, candidates, currentSource)
 	c.bestMu.Lock()
+	// Playback and lookahead may finish discovery for the same track
+	// concurrently. Keep a decision that has already started opening.
+	if current, ok := c.best[key]; ok && current != previous {
+		c.bestMu.Unlock()
+		return current.Source, current.TrackID, current.Option.ID, true
+	}
 	if c.best == nil || len(c.best) >= 2048 {
 		c.best = map[string]QualityCandidate{}
 	}
@@ -404,9 +413,10 @@ pick:
 // candidate. Used as a runtime playback fallback when t's own source fails to
 // stream an uncopyrighted or restricted track. Off the main thread only.
 func (c *Content) ResolveAlternativeTarget(t *model.Track, excludeSource string) (source, id, quality string, ok bool) {
-	if t == nil || !t.FromPlugin() || strings.TrimSpace(t.Title) == "" || c.Sources == nil {
+	if t == nil || !t.FromPlugin() || strings.TrimSpace(t.Title) == "" || c.Sources == nil || c.HasTrackOverride(t) {
 		return "", "", "", false
 	}
+	key, gen := c.bestCacheKey(t), matchGeneration(c.Data)
 	lang, _ := c.language.Load().(string)
 	trackKey := t.Key()
 
@@ -474,14 +484,15 @@ func (c *Content) ResolveAlternativeTarget(t *model.Track, excludeSource string)
 
 pickAlt:
 	best, found := c.selectBest(candidates, "", deadline)
-	if !found {
+	if !found || key != c.bestCacheKey(t) || gen != matchGeneration(c.Data) || c.HasTrackOverride(t) {
 		return "", "", "", false
 	}
-	key := c.bestCacheKey(t)
 	c.bestMu.Lock()
 	if c.runtimeFallback == nil || len(c.runtimeFallback) >= 2048 {
 		c.runtimeFallback = map[string]QualityCandidate{}
 	}
+	best.checkedAt = time.Now()
+	best.retries = playbackRetries(best, candidates, "")
 	c.runtimeFallback[key] = best
 	c.bestMu.Unlock()
 	return best.Source, best.TrackID, best.Option.ID, true

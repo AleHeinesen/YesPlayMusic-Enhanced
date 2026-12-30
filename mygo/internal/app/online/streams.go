@@ -5,7 +5,6 @@ package online
 import (
 	"context"
 	"errors"
-	"log"
 	"slices"
 	"sync"
 	"time"
@@ -45,8 +44,8 @@ type Streams struct {
 	// ResolveBest resolves the highest available quality target across enabled
 	// plugins off the main thread when AutoBestEnabled is true.
 	ResolveBest func(t *model.Track) (source, id, quality string, ok bool)
-	// ClearBest drops a cached auto-best target if streaming from it fails.
-	ClearBest func(t *model.Track)
+	// OpenPlayback uses the current selection and its verified retry list.
+	OpenPlayback func(*model.Track, string, string, string, Streamer) (*model.AudioStream, error)
 	// FallbackTarget finds a playable alternative in another enabled source
 	// when t's own source fails to stream (e.g. uncopyrighted track in a
 	// playlist).
@@ -159,19 +158,18 @@ func (s *Streams) cached(key string) (*model.AudioStream, bool) {
 func (s *Streams) fresh(t *model.Track) (*model.AudioStream, error) {
 	if s.AutoBestEnabled != nil && s.AutoBestEnabled() && s.ResolveBest != nil {
 		if src, id, q, ok := s.ResolveBest(t); ok {
-			if st, hit := s.Audio.Peek(s.keyForTarget(src, id, q)); hit {
-				return st, nil
-			}
-			st, err := s.freshTarget(src, id, q)
-			if err == nil {
-				return st, nil
-			}
-			if s.ClearBest != nil {
-				s.ClearBest(t)
-			}
+			return s.automatic(t, src, id, q, s.freshOrCached)
 		}
 	}
-	return s.freshFor(t, s.PreferredQuality(t))
+	src, id := s.target(t)
+	return s.automatic(t, src, id, s.PreferredQuality(t), s.freshOrCached)
+}
+
+func (s *Streams) freshOrCached(src, id, q string) (*model.AudioStream, error) {
+	if st, hit := s.Audio.Peek(s.keyForTarget(src, id, q)); hit {
+		return st, nil
+	}
+	return s.freshTarget(src, id, q)
 }
 
 func (s *Streams) freshTarget(source, id, quality string) (*model.AudioStream, error) {
@@ -199,13 +197,6 @@ func (s *Streams) newTicket(source, id, quality string) (*model.AudioStream, err
 		return nil, errors.New("stream: source returned no usable playback URL")
 	}
 	return st, nil
-}
-
-// freshFor asks the plugin once at quality; it must not return an already
-// expired URL.
-func (s *Streams) freshFor(t *model.Track, quality string) (*model.AudioStream, error) {
-	src, id := s.target(t)
-	return s.freshTarget(src, id, quality)
 }
 
 func (p preloaded) valid(now time.Time) bool {
@@ -240,7 +231,7 @@ func (s *Streams) Reopen(t *model.Track) (*model.AudioStream, error) {
 		return st, nil
 	}
 	src, id := s.target(t)
-	return s.newTicket(src, id, s.PreferredQuality(t))
+	return s.automatic(t, src, id, s.PreferredQuality(t), s.newTicket)
 }
 
 // Resolve finds where a song plays from at its active quality, asking its
@@ -249,67 +240,27 @@ func (s *Streams) Reopen(t *model.Track) (*model.AudioStream, error) {
 func (s *Streams) Resolve(t *model.Track) (*model.AudioStream, error) {
 	if s.AutoBestEnabled != nil && s.AutoBestEnabled() && s.ResolveBest != nil {
 		if src, id, q, ok := s.ResolveBest(t); ok {
-			st, err := s.ResolveTarget(src, id, q)
-			if err == nil {
-				return st, nil
-			}
-			if s.ClearBest != nil {
-				s.ClearBest(t)
-			}
-			// Fall back to the track's base source if the auto-picked target failed.
-			baseSrc, baseID := s.target(t)
-			if baseSrc != src || baseID != id || s.QualityOf(baseSrc) != q {
-				if fb, ferr := s.ResolveTarget(baseSrc, baseID, s.QualityOf(baseSrc)); ferr == nil {
-					return fb, nil
-				}
-			}
-			// If even the base source failed (e.g. uncopyrighted track), try
-			// another enabled source as a last resort.
-			if s.FallbackTarget != nil {
-				if altSrc, altID, altQ, ok := s.FallbackTarget(t, baseSrc); ok && (altSrc != src || altID != id) {
-					if fb, ferr := s.ResolveTarget(altSrc, altID, altQ); ferr == nil {
-						return fb, nil
-					}
-					if s.ClearBest != nil {
-						s.ClearBest(t)
-					}
-				}
-			}
-			return nil, err
+			return s.automatic(t, src, id, q, s.ResolveTarget)
 		}
 	}
-	baseSrc, _ := s.target(t)
-	// When a track is unavailable on its home source and has not been
-	// explicitly redirected to another source, try a cross-source fallback
-	// first instead of waiting for the unavailable source to fail.
-	if t.Unavailable && baseSrc == t.Source && s.FallbackTarget != nil {
-		if altSrc, altID, altQ, ok := s.FallbackTarget(t, baseSrc); ok {
-			if fb, ferr := s.ResolveTarget(altSrc, altID, altQ); ferr == nil {
-				log.Printf("streams: unavailable %s:%s (%s) -> fallback %s:%s (%s)", t.Source, t.ID, t.Title, altSrc, altID, altQ)
-				return fb, nil
-			} else {
-				log.Printf("streams: fallback %s:%s for %s:%s failed: %v", altSrc, altID, t.Source, t.ID, ferr)
-			}
-			if s.ClearBest != nil {
-				s.ClearBest(t)
-			}
+	baseSrc, baseID := s.target(t)
+	// A saved manual choice or a previous runtime fallback already has a
+	// target. Do not rediscover it or silently replace a manual choice.
+	if s.OverrideQuality != nil {
+		if q := s.OverrideQuality(t); model.ValidQualityID(q) {
+			return s.automatic(t, baseSrc, baseID, q, s.ResolveTarget)
 		}
 	}
-	st, err := s.ResolveQuality(t, s.PreferredQuality(t))
-	if err != nil {
-		log.Printf("streams: %s:%s (%s) failed: %v", baseSrc, t.ID, t.Title, err)
+	skipBase := t.Unavailable && baseSrc == t.Source
+	if skipBase && s.FallbackTarget != nil {
+		if src, id, q, ok := s.FallbackTarget(t, baseSrc); ok {
+			return s.automatic(t, src, id, q, s.ResolveTarget)
+		}
 	}
-	if err != nil && s.FallbackTarget != nil && !(t.Unavailable && baseSrc == t.Source) {
-		if altSrc, altID, altQ, ok := s.FallbackTarget(t, baseSrc); ok {
-			if fb, ferr := s.ResolveTarget(altSrc, altID, altQ); ferr == nil {
-				log.Printf("streams: %s:%s failed -> fallback %s:%s (%s)", baseSrc, t.ID, altSrc, altID, altQ)
-				return fb, nil
-			} else {
-				log.Printf("streams: fallback %s:%s for %s:%s failed: %v", altSrc, altID, baseSrc, t.ID, ferr)
-			}
-			if s.ClearBest != nil {
-				s.ClearBest(t)
-			}
+	st, err := s.ResolveTarget(baseSrc, baseID, s.QualityOf(baseSrc))
+	if err != nil && !errors.Is(err, context.Canceled) && !skipBase && s.FallbackTarget != nil {
+		if src, id, q, ok := s.FallbackTarget(t, baseSrc); ok {
+			return s.automatic(t, src, id, q, s.ResolveTarget)
 		}
 	}
 	return st, err
