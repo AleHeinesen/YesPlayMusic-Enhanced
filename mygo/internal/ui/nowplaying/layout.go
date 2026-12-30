@@ -28,9 +28,9 @@ type layout struct {
 	growth, tallest float32
 	// gen tells layouts apart in the keys of their lines, which are printed
 	// in the accessibility tree.
-	gen      int64
-	sheet    *lyrics.Line // the same slice of lyrics, before and after reflow
-	standard bool
+	gen        int64
+	sheet      *lyrics.Line // the same slice of lyrics, before and after reflow
+	standard   bool
 	timedWidth float32
 }
 

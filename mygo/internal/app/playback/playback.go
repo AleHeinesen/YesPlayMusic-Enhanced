@@ -77,7 +77,7 @@ type Playback struct {
 	activeFile player.File
 	loaded     bool // whether the engine still has the song, as it has not ended
 	scrubbing  bool
-	seeking *ui.Signal[bool]
+	seeking    *ui.Signal[bool]
 	wentBack   bool
 	left       int // how often the music source was left for another
 

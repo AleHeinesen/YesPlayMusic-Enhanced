@@ -71,6 +71,10 @@ func drawBars(playing ui.Reader[bool], levels BarLevels, rest float32, color s.C
 	// Looking stops while nothing of the bars shows, and the frame they show
 	// in again starts it anew.
 	ui.Watch(b.hidden.Get, func(now, _ bool) {
+		if now && b.look != nil {
+			b.look()
+			b.look = nil
+		}
 		if !now {
 			el.Repaint()
 		}
@@ -132,7 +136,7 @@ func (b *bars) draw(p *ui.Painter, r ui.Rect) {
 		drawn[i] = shapeOf(box, radius, scale)
 	}
 	b.still, b.drawn = drawn == b.drawn, drawn
-	if !moving {
+	if !moving || b.hidden.Get() {
 		return
 	}
 	if b.still {

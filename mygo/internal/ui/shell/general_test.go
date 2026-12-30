@@ -6,6 +6,8 @@ import (
 
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/qier222/YesPlayMusic/mygo/internal/app/settings"
 )
 
@@ -33,8 +35,9 @@ func TestGeneralSettingsChangeTheChoices(t *testing.T) {
 func TestLyricFontSettings(t *testing.T) {
 	w := open(t)
 	w.click("设置")
-	w.wants("晨光 · Morning light", true)
+	w.Scroll(ui.Point{X: width / 2, Y: height / 2}, 0, 200)
 	w.step(time.Second)
+	w.wants("晨光 · Morning light", true)
 	box, ok := w.shown("晨光 · Morning light")
 	if !ok {
 		t.Fatal("no lyric font preview")

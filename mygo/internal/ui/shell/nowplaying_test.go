@@ -701,7 +701,19 @@ func TestNowPlayingFullScreenMenuAndExitButton(t *testing.T) {
 	w.wants("退出全屏", false)
 	w.MoveTo(ui.Point{X: width / 2, Y: height / 2})
 	w.Frame()
-	if exit, more := w.middle("退出全屏"), w.middle("更多"); exit.X >= more.X || exit.Y != more.Y {
+	w.MoveTo(ui.Point{X: width / 2, Y: height - 20})
+	w.step(300 * time.Millisecond)
+	more := w.middle("更多")
+	var exit ui.Point
+	for _, action := range w.AccessAll() {
+		if action.Name == "退出全屏" && !action.Offscreen {
+			box := action.Bounds
+			if box.Y+box.H/2 == more.Y {
+				exit = ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2}
+			}
+		}
+	}
+	if exit.X <= 0 || exit.X >= more.X {
 		t.Fatal("Exit Full Screen must be immediately to the left of More")
 	}
 	w.click("更多")
@@ -709,7 +721,7 @@ func TestNowPlayingFullScreenMenuAndExitButton(t *testing.T) {
 	w.wants("进入全屏", false)
 	w.Key(0, ui.KeyEscape)
 	w.step(300 * time.Millisecond)
-	w.click("退出全屏")
+	w.ClickAt(exit)
 	w.Frame()
 	if screen.Peek() {
 		t.Fatal("the bar button did not leave full screen")

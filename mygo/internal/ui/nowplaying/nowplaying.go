@@ -151,7 +151,6 @@ func (n *Page) page(up *ui.Animated, closing func() bool) {
 		n.primaryCount.Set(n.countFor(n.Content.CommentScope(src, id)))
 		n.stats.Set(n.Content.TrackStats(t))
 	}
-	loadStats(n.Playback.Current().Peek())
 	ui.Watch(n.Playback.Current().Get, func(t, _ *model.Track) { loadStats(t) })
 	closeOrExitFull := func() {
 		if n.FullScreen != nil && n.FullScreen.Peek() && n.ToggleFullScreen != nil {
