@@ -80,10 +80,11 @@ jobs:
       run:
         working-directory: mygo
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ env.TAG }}
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: mygo/go.mod
           cache-dependency-path: mygo/go.sum
@@ -136,7 +137,7 @@ jobs:
 
       - id: mpv-cache
         name: Cache macOS libmpv
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/mpv-cache
           key: macos-libmpv-v1-${{ matrix.arch }}-${{ hashFiles('mygo/packaging/macos/mpv/**') }}
