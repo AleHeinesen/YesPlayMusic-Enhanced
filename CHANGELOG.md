@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [3.2.22] - 2026-12-30
+
+- 修复同一张原声带在不同平台使用不同语言的专辑名时漏掉音源的问题。核对发行日期和其他曲目后，可识别歌名中的重音符号差异和重复出现的中文译注。 / Fixed missing sources when services list the same soundtrack under different languages. Matching now checks release dates and other tracks to account for accents and recurring Chinese translations in song titles.
+- 修复酷狗歌单中部分跨平台导入歌曲未被标记为已存在的问题。专辑缓存不完整时会重新获取缺失的页面并核验版本。 / Fixed duplicate detection for imported tracks in Kugou playlists. Missing album pages are fetched again to verify the edition when the cache is incomplete.
+
 ## [3.2.21] - 2026-12-30
 
 - 自动选择最高音质或切换备用音源时，某一档取流失败后会尝试其他已匹配的可用选项，保留手动选择和近似匹配限制。 / Automatic quality selection and source fallback now try other eligible options for the same recording when a stream fails. Manual selections stay fixed and approximate matches still require confirmation.
@@ -209,7 +214,8 @@ YesPlayMusic 用 Flutter 重写的第一个版本。
 - 日志写进本地文件，设置 → 关于 里可以打开。
 - 匿名使用统计，可以在 设置 → 关于 里关闭。
 
-[Unreleased]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.21...HEAD
+[Unreleased]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.22...HEAD
+[3.2.22]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.21...v3.2.22
 [3.2.21]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.20...v3.2.21
 [3.2.20]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.19...v3.2.20
 [3.2.19]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.18...v3.2.19
