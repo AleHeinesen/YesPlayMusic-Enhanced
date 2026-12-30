@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+## [3.2.23] - 2026-12-30
+
+- 修复跨平台查找音源时，双语歌名和分开填写的译名无法对应的问题。会结合专辑曲序、时长等信息核对录音，减少不同版本误配。 / Fixed missing sources when one service combines a title and its translation and another lists them separately. Matching checks album order, duration and other details to distinguish recordings.
+
 ## [3.2.22] - 2026-12-30
 
 - 修复同一张原声带在不同平台使用不同语言的专辑名时漏掉音源的问题。核对发行日期和其他曲目后，可识别歌名中的重音符号差异和重复出现的中文译注。 / Fixed missing sources when services list the same soundtrack under different languages. Matching now checks release dates and other tracks to account for accents and recurring Chinese translations in song titles.
@@ -214,7 +218,8 @@ YesPlayMusic 用 Flutter 重写的第一个版本。
 - 日志写进本地文件，设置 → 关于 里可以打开。
 - 匿名使用统计，可以在 设置 → 关于 里关闭。
 
-[Unreleased]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.22...HEAD
+[Unreleased]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.23...HEAD
+[3.2.23]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.22...v3.2.23
 [3.2.22]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.21...v3.2.22
 [3.2.21]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.20...v3.2.21
 [3.2.20]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.19...v3.2.20
