@@ -189,7 +189,7 @@ func run() error {
 	streams.OverrideQuality = content.PlaybackQualityOverride
 	streams.AutoBestEnabled = content.AutoBest
 	streams.ResolveBest = content.ResolveBestTarget
-	streams.ClearBest = content.ClearBestTarget
+	streams.OpenPlayback = content.OpenPlayback
 	streams.FallbackTarget = content.ResolveAlternativeTarget
 	ahead := &online.Prefetch{
 		Streams: streams,

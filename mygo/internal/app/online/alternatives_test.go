@@ -297,7 +297,7 @@ export function stream({ id, quality, silent }) { return { url: "https://ne.test
 		OverrideQuality: c.PlaybackQualityOverride,
 		AutoBestEnabled: c.AutoBest,
 		ResolveBest:     c.ResolveBestTarget,
-		ClearBest:       c.ClearBestTarget,
+		OpenPlayback:    c.OpenPlayback,
 		Stream: func(src, id, q string) (*model.AudioStream, error) {
 			streamed = append(streamed, src+"/"+id+"/"+q)
 			return &model.AudioStream{URL: "https://media.test/" + src + "/" + id + "/" + q, Type: "flac", Quality: q}, nil
@@ -472,7 +472,7 @@ export function stream({ id, quality }) {
 		OverrideQuality: c.PlaybackQualityOverride,
 		AutoBestEnabled: c.AutoBest,
 		ResolveBest:     c.ResolveBestTarget,
-		ClearBest:       c.ClearBestTarget,
+		OpenPlayback:    c.OpenPlayback,
 		FallbackTarget:  c.ResolveAlternativeTarget,
 		Stream: func(src, id, q string) (*model.AudioStream, error) {
 			streamed = append(streamed, src+"/"+id+"/"+q)
