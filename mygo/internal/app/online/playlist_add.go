@@ -207,9 +207,13 @@ func (c *Content) playlistPlan(target string, t *model.Track) func(string, *mode
 			}
 			// Imported rows may carry different credits or a localized title.
 			// Only a plausible album and timing warrant a native ID lookup.
-			if row.Fallback != nil && !samePlaylistSong(r, origin) &&
-				(r.Album.ID == "" || origin.Album.ID == "" || !closeDuration(r.Duration, origin.Duration) || !sharedReleaseTitle(r.Album.Name, origin.Album.Name)) {
-				return false
+			if row.Fallback != nil && !samePlaylistSong(r, origin) {
+				if r.Album.ID == "" || origin.Album.ID == "" || !closeDuration(r.Duration, origin.Duration) {
+					return false
+				}
+				if !sharedReleaseTitle(r.Album.Name, origin.Album.Name) && !translatedScoreCandidate(r, origin) {
+					return false
+				}
 			}
 			k := catalog{r.Source, rowProvider}
 			native, seen := resolved[k]

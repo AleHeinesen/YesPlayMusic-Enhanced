@@ -64,7 +64,7 @@ func releaseTitle(name string) string {
 
 func titleKey(t *model.Track) string {
 	v := toMatchTrack(t)
-	v.Title = releaseTitle(v.Title)
+	v.Title = scoreCueKey(releaseTitle(v.Title), v.Album)
 	f := trackMatcher.BuildFingerprint(v)
 	return strings.Join(f.TitleTokens, " ")
 }
@@ -129,12 +129,26 @@ func (p *sourceRecallProvider) cachedRelease() *model.AlbumPage {
 	if !ok || !link.supports(p.target) || !p.accepts(link.AlbumID) {
 		return nil
 	}
-	origin := p.cachedPage(p.target.Source, p.target.Album.ID)
-	if origin == nil && p.catalog || origin != nil && releaseDigest(origin) != link.OriginDigest {
+	// A translated score needs both snapshots. If the cache evicted one,
+	// recover it by ID and recheck its digest before reusing the link.
+	page := p.cachedPage(p.src.ID(), link.AlbumID)
+	if page == nil && p.target.ID != "" && scoreName(p.target.Album.Name) != "" {
+		page = p.releasePage(p.src, link.AlbumID)
+	}
+	if page == nil || releaseDigest(page) != link.TargetDigest {
 		return nil
 	}
-	page := p.cachedPage(p.src.ID(), link.AlbumID)
-	if page == nil || releaseDigest(page) != link.TargetDigest {
+	origin := p.cachedPage(p.target.Source, p.target.Album.ID)
+	if origin == nil && p.target.ID != "" && distinctScores(p.target.Album.Name, page.Album.Name) {
+		if p.c.Plugin == nil {
+			return nil
+		}
+		origin = p.releasePage(p.c.Plugin(p.target.Source), p.target.Album.ID)
+		if origin == nil {
+			return nil
+		}
+	}
+	if origin == nil && p.catalog || origin != nil && releaseDigest(origin) != link.OriginDigest {
 		return nil
 	}
 	p.link = link
@@ -231,7 +245,7 @@ func uniqueTracks(page *model.AlbumPage) map[string]*model.Track {
 }
 
 func closeRecording(a, b *model.Track) bool {
-	if variantConflict(a.Title, b.Title) {
+	if variantConflict(a.Title, b.Title) || conflictingScoreGloss(a.Title, b.Title) {
 		return false
 	}
 	x, y := trackMatcher.BuildFingerprint(toMatchTrack(a)), trackMatcher.BuildFingerprint(toMatchTrack(b))
@@ -612,7 +626,9 @@ func (p *sourceRecallProvider) resolveRelease(rows []*model.Track) *model.AlbumP
 			}
 			continue
 		}
-		if score.RecordingCode {
+		if distinctScores(a.Album.Name, v.Album.Name) {
+			inspect = true
+		} else if score.RecordingCode {
 			return nil
 		}
 		other := trackMatcher.BuildFingerprint(toMatchTrack(v))
@@ -810,6 +826,9 @@ func (p *sourceRecallProvider) matchingRows(rows []*model.Track) []trackmatch.Tr
 	var out []trackmatch.Track
 	for _, t := range rows {
 		if t == nil || !p.accepts(t.ID) || p.target != nil && variantConflict(p.target.Title, t.Title) {
+			continue
+		}
+		if p.edition != nil && t != p.edition.track {
 			continue
 		}
 		if p.target != nil && p.edition == nil && distinctScores(p.target.Album.Name, t.Album.Name) {

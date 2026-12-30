@@ -218,7 +218,18 @@ func (p *sourceRecallProvider) extendedTitle(rows []*model.Track) string {
 	return hint
 }
 
+func (p *sourceRecallProvider) editionRows(hit *editionMatch) []trackmatch.Track {
+	p.edition = hit
+	if p.catalog && hit.proof != nil {
+		p.verified = hit.track
+	}
+	return p.matchingRows([]*model.Track{hit.track})
+}
+
 func (p *sourceRecallProvider) releaseRows(page *model.AlbumPage) []trackmatch.Track {
+	if hit := p.translatedScore(page); hit != nil {
+		return p.editionRows(hit)
+	}
 	p.verified = p.verifyPlaylistRelease(page)
 	return p.matchingRows(page.Tracks)
 }
@@ -230,11 +241,7 @@ func (p *sourceRecallProvider) SearchTrackPage(query string, offset int) ([]trac
 	if offset == 0 && !p.triedEdition {
 		p.triedEdition = true
 		if hit := p.resolveEdition(); hit != nil {
-			p.edition = hit
-			if p.catalog && hit.proof != nil {
-				p.verified = hit.track
-			}
-			return p.matchingRows([]*model.Track{hit.track}), 0, nil
+			return p.editionRows(hit), 0, nil
 		}
 	}
 	if page := p.warm; page != nil {

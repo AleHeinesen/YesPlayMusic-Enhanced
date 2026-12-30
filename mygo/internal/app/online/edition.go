@@ -16,6 +16,8 @@ import (
 var (
 	cuePunctuation     = strings.NewReplacer(" ", "", "“", "", "”", "", "\"", "")
 	scoreSeries        = regexp.MustCompile(`(?i)(?:sound\s*(?:selection|track)|サウンド(?:セレクション|[・ ]?トラック)|原[声聲](?:带|帶|集)|音[乐樂][选選]集)\s*$`)
+	scoreGloss         = regexp.MustCompile(`^([\p{Latin}][\p{Latin}\p{M} 0-9.'’&-]+?)\s*[（(]([\p{Han}]{2,40})[）)]$`)
+	scoreVariant       = regexp.MustCompile(`(?i)sound\s*selection|\b(?:sampler|live|concert|remix|remaster(?:ed)?|deluxe|highlights|best\s+of)\b|音[乐樂][选選]集|精[选選]|[现現][场場]|重[制製]|混音|演唱[会會]|音[乐樂][会會]|ライブ|コンサート|リマスター|リミックス`)
 	scoreTranslation   = regexp.MustCompile(`\s*\([^()]{1,80}(?:原声集|原声带|音乐选集|原聲集|原聲帶|音樂選集)\)$`)
 	repeatedTime       = regexp.MustCompile(`\s*\([\p{Latin}\p{Han} ]{2,36}\((昼|夜|朝|夕)\)\)`)
 	instrumentalTag    = regexp.MustCompile(`(?i)\s*\(inst\.?\)$`)
@@ -40,6 +42,71 @@ func distinctScores(a, b string) bool {
 	}
 	y := scoreName(b)
 	return y != "" && !strings.EqualFold(x, y)
+}
+
+// Only use a gloss for release alignment. compareRelease requires
+// one-sided annotations to recur on multiple unique tracks.
+func scoreCueKey(title, album string) string {
+	if !strings.ContainsAny(title, "(（") {
+		return title
+	}
+	m := scoreGloss.FindStringSubmatch(title)
+	if m == nil || editionLabel.MatchString(m[2]) || scoreVariant.MatchString(m[2]) ||
+		variantConflict(title, m[1]) || scoreName(album) == "" {
+		return title
+	}
+	return m[1]
+}
+
+// Two different labels may be distinct movements, not translations.
+func conflictingScoreGloss(a, b string) bool {
+	if a == b || !strings.ContainsAny(a, "(（") || !strings.ContainsAny(b, "(（") {
+		return false
+	}
+	x, y := scoreGloss.FindStringSubmatch(a), scoreGloss.FindStringSubmatch(b)
+	return x != nil && y != nil && trackMatcher.NormalizeInput(x[2]) != trackMatcher.NormalizeInput(y[2])
+}
+
+// A different soundtrack title can be a translation. A sampler or a
+// performance label still identifies a separate edition.
+func translatedScoreCandidate(x, y *model.Track) bool {
+	if !cueCompatible(x, y) || !closeDuration(x.Duration, y.Duration) {
+		return false
+	}
+	left := scoreCueKey(strings.TrimSpace(x.Title), x.Album.Name)
+	right := scoreCueKey(strings.TrimSpace(y.Title), y.Album.Name)
+	if trackMatcher.NormalizeInput(left) != trackMatcher.NormalizeInput(right) {
+		return false
+	}
+	a, b := scoreName(x.Album.Name), scoreName(y.Album.Name)
+	if a == "" || b == "" || strings.EqualFold(a, b) || scoreVariant.MatchString(a) || scoreVariant.MatchString(b) {
+		return false
+	}
+	ok, ratio := matchArtistSets(x.Artists, y.Artists)
+	return ok && ratio == 1 && closeRecording(x, y)
+}
+
+// Only the unique native rows on the two inspected pages can override
+// the name conflict. A later search hit cannot inherit this permission.
+func (p *sourceRecallProvider) translatedScore(page *model.AlbumPage) *editionMatch {
+	a, link, t := p.origin, p.link, p.target
+	if a == nil || link == nil || t == nil || p.partial || p.failed || p.limited || p.exhausted || p.observe != nil {
+		return nil
+	}
+	if page.Album.ID != link.AlbumID || !distinctScores(t.Album.Name, page.Album.Name) ||
+		!sameScoreDate(a.Album, page.Album) || !link.supports(t) {
+		return nil
+	}
+	key := titleKey(t)
+	if !link.Support[key].Credit {
+		return nil
+	}
+	x, y := releaseRow(a, t), uniqueTracks(page)[key]
+	if x == nil || y == nil || !p.accepts(y.ID) || releaseRow(page, y) != y ||
+		!translatedScoreCandidate(t, y) || !cueCompatible(x, y) || !closeDuration(x.Duration, y.Duration) {
+		return nil
+	}
+	return &editionMatch{track: y, proof: &playlistReleaseProof{Origin: link.OriginDigest, Destination: link.TargetDigest}}
 }
 
 // Keep the original performance and time labels. Only remove a repeated
