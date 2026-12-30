@@ -2213,6 +2213,10 @@
   "@matchCreditsDiffer": {
     "description": "Reason for approximate track match. Artist credits differ."
   },
+  "matchSecurityVerification": "请在官方客户端完成安全验证",
+  "@matchSecurityVerification": {
+    "description": "Playlist check blocked by a security challenge from the source."
+  },
   "matchVerificationFailed": "歌曲核验失败",
   "@matchVerificationFailed": {
     "description": "Disabled playlist menu item when the playlist loaded but the catalog check failed."

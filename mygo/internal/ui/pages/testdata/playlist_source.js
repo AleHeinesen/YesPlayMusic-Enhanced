@@ -25,11 +25,32 @@ for (const prefix of prefixes) {
     pages[album.id] = {album,tracks,prefix,year,song:tracks.find(v=>v.id===tag+tid)};
   }
 }
-export function album({id}) { return pages[id]; }
+// Two equal-length recordings, a spelling change and a catalog that
+// credits the album owner on every song. Track search only finds an edit.
+function soundtrack(prefix) {
+  const flat = source==="kugou-lite", qq = prefix==="qq:";
+  const owner={name:"森下弘生"}, composer={name:"金﨑猛"};
+  const album={id:prefix+"ost", name:"風花雪月 オリジナル・サウンドトラック"+(qq?" (游戏原声带)":""),
+               artists:flat?[owner]:[owner,composer], released:"2021-02-27"};
+  const tracks=Array.from({length:18},(_,i)=>({
+    id:album.id+i, album, name:i===4?(flat||qq?"鷺獅子たちの蒼穹":"鷲獅子たちの蒼穹"):i===14?"天と地の境界":"風の物語 "+i,
+    artists:flat||i%2?[owner]:[composer], duration:i===4||i===14?(flat?365505:365453):100000+i*1000,
+    trackNo:flat?0:qq?i+1:i%9+1, disc:flat||qq?0:Math.floor(i/9)+1
+  }));
+  return {album,tracks,prefix};
+}
+export function album({id}) {
+  return id.endsWith("ost") ? soundtrack(id.slice(0,-3)) : pages[id];
+}
 function compact(t, sparse) {
   return {...t,year:0,trackNo:0,album:{name:t.album.name,id:sparse?"":t.album.id}};
 }
-export function search({kind,provider}) {
+export function search({kind,provider,query}) {
+  if (query.includes("風花雪月") || query.includes("境界") || query.includes("蒼穹")) {
+    const prefix=provider?provider+":":"";
+    return kind==="albums" ? {albums:[soundtrack(prefix).album]} :
+      {tracks:[{id:prefix+"short",name:"鷺獅子たちの蒼穹",album:{id:prefix+"old",name:"Selection"},artists:[{name:"金﨑猛"}],duration:184840}]};
+  }
   const rows = Object.values(pages).filter(p=>!provider||p.prefix===provider+":");
   return kind==="albums" ? {albums:rows.map(p=>p.album)}
     : {tracks:rows.map(p=>compact(p.song,false))};
@@ -37,7 +58,7 @@ export function search({kind,provider}) {
 export function playlist({id}) {
   const prefix = prefixes.find(x=>id.startsWith(x));
   const [year,mode] = id.slice(prefix.length).split("-");
-  const initial = Object.values(pages).find(p=>p.prefix===prefix && String(p.year)===year);
+  const initial = mode==="soundtrack" ? {song:soundtrack(prefix).tracks[Number(year)]} : Object.values(pages).find(p=>p.prefix===prefix && String(p.year)===year);
   const list = lists[id] ||= {tracks:[compact(initial.song,mode==="sparse")],writes:0};
   return {id,name:"Shared",subtitle:String(list.writes),mine:true,trackCount:list.tracks.length,tracks:list.tracks};
 }
@@ -48,6 +69,12 @@ export function addToPlaylist({id,trackIds,externalTracks}) {
     const e = externalTracks[0];
     list.tracks.push({id:"cloud-"+list.writes,name:e.name,duration:e.duration,
        album:{id:e.albumId,name:e.album},artists:e.artistItems,fallback:{source:e.source,id:e.id}});
+    return;
+  }
+  if (id.includes("-soundtrack-")) {
+    const track=soundtrack(prefixes.find(x=>id.startsWith(x))).tracks.find(v=>v.id===trackIds[0]);
+    if (!track || trackIds.length!==1) throw Error("wrong native soundtrack ID");
+    list.tracks.push(compact(track,false));
     return;
   }
   const page = Object.values(pages).find(p=>p.song.id===trackIds[0] && id.startsWith(p.prefix));

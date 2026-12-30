@@ -450,7 +450,27 @@ func (s *Source) sourceError(op string, err error) error {
 	}
 	kind := map[string]model.SourceErrorKind{"signIn": model.SourceSignIn, "setup": model.SourceSetup,
 		"unavailable": model.SourceUnavailable, "unsupported": model.SourceUnsupported}[pe.Code]
-	return s.failure(kind, op, pe.Message, pe.Stack)
+	failure := s.failure(kind, op, pe.Message, pe.Stack)
+	if pe.Code == "verification_required" || s.legacyVerification(pe) {
+		failure.Cause = model.ErrSourceVerification
+	}
+	return failure
+}
+
+// Older NetEase plugins translate the server challenge and send the generic
+// failed code. Match only their exact locale key or its installed translation.
+func (s *Source) legacyVerification(pe *Error) bool {
+	if s.ID() != "netease" || pe.Code != "failed" || pe.Message == "" {
+		return false
+	}
+	const key = "网易云要求安全验证，请先在网易云官方客户端完成验证，再稍后扫码重试"
+	if pe.Message == key {
+		return true
+	}
+	s.rt.mu.Lock()
+	lang := s.rt.language
+	s.rt.mu.Unlock()
+	return pe.Message == s.Translate(lang, key)
 }
 
 func (s *Source) traceCall(op string, started time.Time, err error) {

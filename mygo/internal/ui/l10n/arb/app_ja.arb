@@ -674,6 +674,7 @@
   "matchTranslation": "アルバムと再生時間から訳名を推定",
   "matchIncomplete": "楽曲情報が不足しています",
   "matchCreditsDiffer": "アーティスト表記が異なります",
+  "matchSecurityVerification": "公式アプリでセキュリティ認証を完了してください",
   "matchVerificationFailed": "曲の確認に失敗しました",
   "matchVersionUncertain": "録音バージョンを確認できません",
   "matchApproximate": "近似一致",

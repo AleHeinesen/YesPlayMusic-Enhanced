@@ -58,6 +58,9 @@ func samePlaylistSong(a, b *model.Track) bool {
 	if a.Fallback == nil && b.Fallback == nil && x.Source == y.Source && x.ID != "" && y.ID != "" && (x.Source == "netease" || x.Source == "qq" || x.Source == "kugou-lite") {
 		return false
 	}
+	if variantConflict(a.Title, b.Title) || distinctScores(a.Album.Name, b.Album.Name) {
+		return false
+	}
 	// Apply the same version, timing and credit gates as a native catalog write.
 	if a.Duration > 0 && b.Duration > 0 && (a.Duration-b.Duration).Abs() > 2*time.Second && (a.ISRC == "" || b.ISRC == "") {
 		return false
@@ -202,7 +205,10 @@ func (c *Content) playlistPlan(target string, t *model.Track) func(string, *mode
 			if rowProvider == originalProvider {
 				return samePlaylistSong(r, origin)
 			}
-			if row.Fallback != nil && !samePlaylistSong(r, origin) {
+			// Imported rows may carry different credits or a localized title.
+			// Only a plausible album and timing warrant a native ID lookup.
+			if row.Fallback != nil && !samePlaylistSong(r, origin) &&
+				(r.Album.ID == "" || origin.Album.ID == "" || !closeDuration(r.Duration, origin.Duration) || !sharedReleaseTitle(r.Album.Name, origin.Album.Name)) {
 				return false
 			}
 			k := catalog{r.Source, rowProvider}
@@ -228,8 +234,16 @@ func (c *Content) playlistPlan(target string, t *model.Track) func(string, *mode
 // result can supply a candidate, but missing credits need a round trip.
 func (c *Content) cachedCatalogCandidate(key, target, provider string, t *model.Track) (MatchMeta, bool) {
 	if m, ok := c.cachedIdentity(key); ok && (provider == "" || strings.HasPrefix(m.TrackID, provider+":")) &&
-		(m.Evidence.SafeForWrite() || needsCreditCheck(m.Evidence) && m.AlbumID != "") {
-		return m, true
+		(provider == "" || m.AlbumID == "" || strings.HasPrefix(m.AlbumID, provider+":")) {
+		if m.PlaylistProof != nil {
+			if m.PlaylistProof.current(c, t, target, m.AlbumID) {
+				return m, true
+			}
+			return MatchMeta{}, false
+		}
+		if m.Evidence.SafeForWrite() || needsCreditCheck(m.Evidence) && m.AlbumID != "" {
+			return m, true
+		}
 	}
 	m, ok := c.PeekMatchMeta(target, t)
 	if !ok || provider != "" && !strings.HasPrefix(m.TrackID, provider+":") {
@@ -262,7 +276,7 @@ func uniqueCreditMatch(input *model.Track, rows []*model.Track, want model.Track
 	fp := trackMatcher.BuildFingerprint(toMatchTrack(input))
 	var match *model.Track
 	for _, row := range rows {
-		if row == nil || row.ID == "" {
+		if row == nil || row.ID == "" || variantConflict(input.Title, row.Title) {
 			continue
 		}
 		score, ok := trackMatcher.CompareFingerprints(fp, toMatchTrack(row), 0)
@@ -540,6 +554,11 @@ func (c *Content) catalogSong(s *plugin.Source, list string, t *model.Track) (*m
 			return nil, ErrPlaylistUnconfirmed
 		}
 	}
+	if t.Source == s.ID() && provider == "" {
+		// Keep the full native ID. PlaylistRef is only a comparison key.
+		tr := *t
+		return &tr, nil
+	}
 	ref := model.PlaylistRef(t.Source, t.ID)
 	if provider != "" && ref.Source == provider || provider == "" && ref.Source == s.ID() {
 		tr := *t
@@ -582,11 +601,12 @@ func (c *Content) catalogSong(s *plugin.Source, list string, t *model.Track) (*m
 			return nil, ErrPlaylistVersion
 		}
 		tr, m = rows[0].track, candidateMeta(rows[0])
+		m.PlaylistProof = rows[0].proof
 	}
-	if !m.Evidence.SafeForWrite() {
-		if stats.Failures != 0 || stats.BudgetExhausted || stats.RateLimited {
-			return nil, ErrPlaylistVersion
-		}
+	if (m.PlaylistProof != nil || !m.Evidence.SafeForWrite()) && (stats.Failures != 0 || stats.BudgetExhausted || stats.RateLimited) {
+		return nil, ErrPlaylistVersion
+	}
+	if m.PlaylistProof == nil && !m.Evidence.SafeForWrite() {
 		var err error
 		tr, err = c.confirmCredits(ctx, s, provider, t, m, gen)
 		if err != nil {

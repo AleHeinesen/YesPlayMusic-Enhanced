@@ -674,6 +674,7 @@
   "matchTranslation": "คาดเดาชื่อแปลจากอัลบั้มและความยาว",
   "matchIncomplete": "ข้อมูลเพลงไม่ครบ",
   "matchCreditsDiffer": "ชื่อศิลปินต่างกัน",
+  "matchSecurityVerification": "ยืนยันความปลอดภัยในแอปทางการให้เสร็จสิ้น",
   "matchVerificationFailed": "ตรวจสอบเพลงไม่สำเร็จ",
   "matchVersionUncertain": "ยังไม่ยืนยันเวอร์ชันบันทึกเสียง",
   "matchApproximate": "ตรงกันใกล้เคียง",

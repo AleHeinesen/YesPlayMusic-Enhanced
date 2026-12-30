@@ -435,7 +435,8 @@ func MatchIncomplete() string { return t("matchIncomplete") }
 
 func MatchCreditsDiffer() string { return t("matchCreditsDiffer") }
 
-func MatchVerificationFailed() string { return t("matchVerificationFailed") }
+func MatchSecurityVerification() string { return t("matchSecurityVerification") }
+func MatchVerificationFailed() string   { return t("matchVerificationFailed") }
 
 func MatchVersionUncertain() string { return t("matchVersionUncertain") }
 

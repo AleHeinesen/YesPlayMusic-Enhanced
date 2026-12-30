@@ -2,9 +2,9 @@ package online
 
 import (
 	"context"
-	"errors"
 	"maps"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -25,8 +25,13 @@ type releaseLink struct {
 	OriginYear                             int
 	OriginName, OriginDigest, TargetDigest string
 	Aliases                                []creditLink
+	Context                                map[string]string `json:",omitempty"`
 }
-type trackSupport struct{ Credit, Code bool }
+type trackSupport struct {
+	Credit, Code bool
+	CreditPair   string `json:",omitempty"`
+	ConcertPair  string `json:",omitempty"`
+}
 
 type creditLink struct {
 	From, To model.ArtistRef
@@ -34,8 +39,33 @@ type creditLink struct {
 	Support  []string
 }
 
+// Some catalogs use the Japanese long-vowel mark as a separator just
+// before a version label. Preserve the mark inside words and the entire
+// edition label. Bilingual annotations are only hints for album alignment.
+var (
+	versionSeparator = regexp.MustCompile(`(?i)ー([\p{Han}]{1,8}\s*ver(?:sion)?\.?)$`)
+	kanaBody         = regexp.MustCompile(`[\p{Hiragana}\p{Katakana}]`)
+	translatedLabel  = regexp.MustCompile(`[（(]([\p{Han}]{2,40})( [IVX]+)?[）)]`)
+	editionLabel     = regexp.MustCompile(`版|翻唱|混音|重制|重製|伴奏|演奏|现场|現場|独唱|獨唱|合唱|剧中|劇中|剪辑|剪輯|原唱|录音|錄音|弾唱|纯音|純音`)
+)
+
+func releaseTitle(name string) string {
+	name = versionSeparator.ReplaceAllString(name, " $1")
+	if !kanaBody.MatchString(name) {
+		return name
+	}
+	return translatedLabel.ReplaceAllStringFunc(name, func(part string) string {
+		if editionLabel.MatchString(part) {
+			return part
+		}
+		return " "
+	})
+}
+
 func titleKey(t *model.Track) string {
-	f := trackMatcher.BuildFingerprint(toMatchTrack(t))
+	v := toMatchTrack(t)
+	v.Title = releaseTitle(v.Title)
+	f := trackMatcher.BuildFingerprint(v)
 	return strings.Join(f.TitleTokens, " ")
 }
 
@@ -46,7 +76,11 @@ func (r *releaseLink) supports(t *model.Track) bool {
 	if r.OriginName != "" && t.Album.Name != "" && r.OriginName != normMatchText(t.Album.Name) {
 		return false
 	}
-	return r.hitsExcept(titleKey(t)) >= r.Required
+	key := titleKey(t)
+	if _, ok := r.Support[key]; !ok && key != "" && concertName.MatchString(t.Album.Name) {
+		return false
+	}
+	return r.hitsExcept(key) >= r.Required
 }
 
 func (r *releaseLink) hitsExcept(exclude string) int {
@@ -72,10 +106,10 @@ func (r *releaseLink) hitsExcept(exclude string) int {
 // Only identity-bearing fields invalidate a verified page. Artwork, play
 // rights and localized descriptions may change independently of the release.
 func releaseDigest(page *model.AlbumPage) string {
-	keys := []any{page.Album.ID, page.Album.Year, page.Album.Name, albumArtistRefs(page.Album)}
+	keys := []any{page.Album.ID, page.Album.Year, page.Album.Released, page.Album.Name, albumArtistRefs(page.Album)}
 	for _, v := range page.Tracks {
 		if v != nil {
-			keys = append(keys, []any{v.ID, v.Title, v.Artists, v.ISRC, v.Duration, v.Number, v.Disc, v.ContentRating})
+			keys = append(keys, []any{v.Source, v.ID, v.Title, v.Artists, v.ISRC, v.Duration, v.Number, v.Disc, v.ContentRating, v.Album.ID, v.Album.Name, v.Year, v.AlbumArtist, v.Aliases})
 		}
 	}
 	return matchDigest(keys)
@@ -95,7 +129,8 @@ func (p *sourceRecallProvider) cachedRelease() *model.AlbumPage {
 	if !ok || !link.supports(p.target) || !p.accepts(link.AlbumID) {
 		return nil
 	}
-	if origin := p.cachedPage(p.target.Source, p.target.Album.ID); origin != nil && releaseDigest(origin) != link.OriginDigest {
+	origin := p.cachedPage(p.target.Source, p.target.Album.ID)
+	if origin == nil && p.catalog || origin != nil && releaseDigest(origin) != link.OriginDigest {
 		return nil
 	}
 	page := p.cachedPage(p.src.ID(), link.AlbumID)
@@ -103,6 +138,7 @@ func (p *sourceRecallProvider) cachedRelease() *model.AlbumPage {
 		return nil
 	}
 	p.link = link
+	p.origin = origin
 	return page
 }
 
@@ -159,11 +195,9 @@ func (p *sourceRecallProvider) fetchPage(src *plugin.Source, id string) (*model.
 	if p.c != nil {
 		key = p.c.key(src.ID(), "album/"+url.PathEscape(id))
 	}
-	page, err := sharedMatchRequest(p.ctx, p.c, src.ID(), key, func(ctx context.Context) (*model.AlbumPage, error) { return src.AlbumContext(ctx, id) })
+	page, err := sharedProviderRequest(p.ctx, p.c, src.ID(), model.PlaylistRef(src.ID(), id).Source, key, func(ctx context.Context) (*model.AlbumPage, error) { return src.AlbumContext(ctx, id) })
 	if err != nil {
-		if errors.Is(err, trackmatch.ErrRateLimited) {
-			p.limited = true
-		}
+		p.noteLimit(err)
 		return nil, err
 	}
 	if !validPage(page, src.ID(), id) {
@@ -197,18 +231,28 @@ func uniqueTracks(page *model.AlbumPage) map[string]*model.Track {
 }
 
 func closeRecording(a, b *model.Track) bool {
+	if variantConflict(a.Title, b.Title) {
+		return false
+	}
 	x, y := trackMatcher.BuildFingerprint(toMatchTrack(a)), trackMatcher.BuildFingerprint(toMatchTrack(b))
-	if x.Edition != y.Edition || x.Rating != y.Rating || !maps.Equal(x.Qualifiers, y.Qualifiers) || !slices.Equal(x.TitleTokens, y.TitleTokens) {
+	if x.Edition != y.Edition || x.Rating != y.Rating || !maps.Equal(x.Qualifiers, y.Qualifiers) || !slices.Equal(x.TitleNums, y.TitleNums) || (!slices.Equal(x.TitleTokens, y.TitleTokens) && titleKey(a) != titleKey(b)) {
 		return false
 	}
 	if x.ISRC != "" && y.ISRC != "" {
 		return x.ISRC == y.ISRC
 	}
+	return closeDuration(a.Duration, b.Duration)
+}
+
+func closeDuration(a, b time.Duration) bool {
+	if a <= 0 || b <= 0 {
+		return false
+	}
 	tolerance := 450 * time.Millisecond
-	if a.Duration%time.Second == 0 || b.Duration%time.Second == 0 {
+	if a%time.Second == 0 || b%time.Second == 0 {
 		tolerance = 1100 * time.Millisecond
 	}
-	return (a.Duration - b.Duration).Abs() <= tolerance
+	return (a - b).Abs() <= tolerance
 }
 
 // A repeated explicit guest credit can disambiguate a localized structured
@@ -271,6 +315,153 @@ func differentReleaseDates(a, b *model.Album) bool {
 	return e == nil && f == nil && x.Sub(y).Abs() > 90*24*time.Hour
 }
 
+// A collective may be credited for the album on both services, but for
+// individual songs on only one. Bind that observation to the two actual
+// rows. It is not an alias for the artists or permission to edit playlists.
+func releaseCreditKey(x, y *model.Track) string {
+	return matchDigest([]any{model.PlaylistRef(x.Source, x.ID), toMatchArtists(x.Artists), model.PlaylistRef(y.Source, y.ID), toMatchArtists(y.Artists)})
+}
+
+func (r *releaseLink) recordCredits(left, right map[string]*model.Track, a, b *model.Album) {
+	if a.Year == 0 || a.Year != b.Year || len(albumArtistRefs(a)) != 1 || len(albumArtistRefs(b)) != 1 {
+		return
+	}
+	group := albumArtistRefs(a)[0].Name
+	if !r.AlbumCredit {
+		// If the album owners disagree, require the same release title and a
+		// uniquely corroborated credit on at least three other recordings.
+		if !sharedReleaseTitle(a.Name, b.Name) {
+			return
+		}
+		confirmed := ""
+		for _, artist := range []string{group, albumArtistRefs(b)[0].Name} {
+			count := 0
+			for k, row := range r.Support {
+				if row.Credit && matchSingleArtistName(artist, left[k].ArtistNames()) && matchSingleArtistName(artist, right[k].ArtistNames()) {
+					count++
+				}
+			}
+			if count >= 3 {
+				if confirmed != "" {
+					return
+				}
+				confirmed = artist
+			}
+		}
+		group = confirmed
+	}
+	if !knownCredit(group) {
+		return
+	}
+	type credit struct {
+		title, side string
+		names       []string
+	}
+	var rows []credit
+	counts := map[string]int{}
+	for k, e := range r.Support {
+		if e.Credit {
+			continue
+		}
+		x, y := left[k], right[k]
+		if !compatibleCredits(x, y) {
+			continue
+		}
+		gx := len(x.Artists) == 1 && matchSingleArtistName(x.Artists[0].Name, group)
+		gy := len(y.Artists) == 1 && matchSingleArtistName(y.Artists[0].Name, group)
+		if gx == gy {
+			// A track may list both composer and vocalist, while its counterpart
+			// lists just that vocalist. No arbitrary guest may be dropped.
+			joint, solo := x, y
+			if len(y.Artists) > len(x.Artists) {
+				joint, solo = y, x
+			}
+			if len(joint.Artists) == 2 && len(solo.Artists) == 1 && knownCredit(solo.ArtistNames()) &&
+				!matchSingleArtistName(solo.ArtistNames(), group) {
+				for i, ar := range joint.Artists {
+					if matchSingleArtistName(ar.Name, group) && matchSingleArtistName(joint.Artists[1-i].Name, solo.ArtistNames()) {
+						e.CreditPair = releaseCreditKey(x, y)
+						r.Support[k] = e
+					}
+				}
+			}
+			continue
+		}
+		side, artists := "left/", x.Artists
+		if gx {
+			side, artists = "right/", y.Artists
+		}
+		var names []string
+		for _, ar := range artists {
+			name := normMatchText(ar.Name)
+			if knownCredit(ar.Name) && !slices.Contains(names, name) && !matchSingleArtistName(ar.Name, group) {
+				names = append(names, name)
+				counts[side+name]++
+			}
+		}
+		rows = append(rows, credit{k, side, names})
+	}
+	for _, row := range rows {
+		for _, name := range row.names {
+			if counts[row.side+name] < 2 {
+				continue
+			}
+			e := r.Support[row.title]
+			e.CreditPair = releaseCreditKey(left[row.title], right[row.title])
+			r.Support[row.title] = e
+			break
+		}
+	}
+}
+
+func knownCredit(name string) bool {
+	known, _ := trackMatcher.MatchArtistSets([]string{name}, []string{name})
+	return known
+}
+
+func compatibleCredits(x, y *model.Track) bool {
+	if len(x.Artists) == 0 || len(y.Artists) == 0 || x.Disc > 0 && y.Disc > 0 && x.Disc != y.Disc || x.Number > 0 && y.Number > 0 && x.Number != y.Number {
+		return false
+	}
+	a, b := trackMatcher.BuildFingerprint(toMatchTrack(x)), trackMatcher.BuildFingerprint(toMatchTrack(y))
+	return len(a.Guests) == 0 && len(b.Guests) == 0 && a.Edition == b.Edition
+}
+
+// Use release evidence only for the ranking copy. Preserve both real artist
+// lists for presentation and for the stricter playlist write check.
+func (p *sourceRecallProvider) rankingTrack(t *model.Track) trackmatch.Track {
+	v := toMatchTrack(t)
+	if p.edition != nil && p.edition.track == t {
+		v.Title = p.target.Title
+		if p.edition.proof != nil {
+			v.Artists = toMatchArtists(p.target.Artists)
+		}
+		v.TrackNo = p.target.Number
+		return v
+	}
+	if p.link == nil || p.target == nil || p.catalog && t != p.verified || p.link.AlbumID != t.Album.ID {
+		return v
+	}
+	if p.link.contextualPair(p.target, t) {
+		v.Title = p.target.Title
+		v.Artists = toMatchArtists(p.target.Artists)
+		if p.target.Number > 0 && v.TrackNo > 0 && p.target.Number != v.TrackNo {
+			v.TrackNo = 0
+		}
+		return v
+	}
+	k := titleKey(p.target)
+	if pair := p.link.Support[k].ConcertPair; pair != "" && pair == releaseCreditKey(p.target, t) && titleKey(t) == k && concertPair(p.target, t) {
+		v.Title = p.target.Title
+		return v
+	}
+	if pair := p.link.Support[k].CreditPair; pair != "" && t.ID != "" && titleKey(t) == k && pair == releaseCreditKey(p.target, t) && compatibleCredits(p.target, t) && closeRecording(p.target, t) {
+		v.Artists = toMatchArtists(p.target.Artists)
+		v.Title = p.target.Title
+	}
+	return v
+}
+
 func compareRelease(origin, other *model.AlbumPage, exclude string) releaseEvidence {
 	a, b := origin.Album, other.Album
 	if differentReleaseDates(a, b) {
@@ -279,9 +470,30 @@ func compareRelease(origin, other *model.AlbumPage, exclude string) releaseEvide
 	left, right := uniqueTracks(origin), uniqueTracks(other)
 	aligned, ratio := matchArtistSets(albumArtistRefs(a), albumArtistRefs(b))
 	link := releaseLink{AlbumID: b.ID, Year: b.Year, OriginYear: a.Year, OriginName: normMatchText(a.Name), AlbumCredit: aligned && ratio >= .8, Support: map[string]trackSupport{}}
+	concert := link.AlbumCredit && concertPages(origin, other)
+	// Require a repeated localization pattern before treating bracketed
+	// translations as annotations. Single labels can be alternate versions.
+	localized := 0
 	for k, x := range left {
+		if y := right[k]; x != nil && y != nil && translatedLabel.MatchString(x.Title) != translatedLabel.MatchString(y.Title) && closeRecording(x, y) {
+			localized++
+		}
+	}
+	for k, x := range left {
+		if y := right[k]; localized < 3 && x != nil && y != nil && translatedLabel.MatchString(x.Title) != translatedLabel.MatchString(y.Title) {
+			continue
+		}
 		y := right[k]
-		if x == nil || y == nil || !closeRecording(x, y) {
+		if x == nil || y == nil {
+			continue
+		}
+		if concert {
+			if concertPair(x, y) {
+				link.Support[k] = trackSupport{Credit: true, ConcertPair: releaseCreditKey(x, y)}
+			}
+			continue
+		}
+		if !closeRecording(x, y) {
 			continue
 		}
 		ok, r := matchArtistSets(x.Artists, y.Artists)
@@ -314,6 +526,10 @@ func compareRelease(origin, other *model.AlbumPage, exclude string) releaseEvide
 	if hits < link.Required {
 		return releaseEvidence{}
 	}
+	link.recordCredits(left, right, a, b)
+	if !concert {
+		link.recordContext(origin, other, left, right)
+	}
 	link.OriginDigest = releaseDigest(origin)
 	link.TargetDigest = releaseDigest(other)
 	return releaseEvidence{other, link, hits}
@@ -325,6 +541,8 @@ func (p *sourceRecallProvider) comparePages(origin *model.AlbumPage, ids []strin
 		return nil
 	}
 	var best releaseEvidence
+	concert := exclude != "" && concertName.MatchString(origin.Album.Name)
+	foundTrack := false
 	runner := 0
 	for _, id := range ids {
 		if !p.accepts(id) {
@@ -336,6 +554,18 @@ func (p *sourceRecallProvider) comparePages(origin *model.AlbumPage, ids []strin
 		}
 		if differentReleaseDates(origin.Album, page.Album) {
 			p.uncertain = true
+		}
+		if concert {
+			if uniqueTracks(page)[exclude] == nil {
+				continue
+			}
+			if normMatchText(origin.Album.Name) == normMatchText(page.Album.Name) && !differentReleaseDates(origin.Album, page.Album) {
+				if foundTrack {
+					p.uncertain = true
+					return nil
+				}
+				foundTrack = true
+			}
 		}
 		ev := compareRelease(origin, page, exclude)
 		if ev.hits > best.hits {
@@ -351,6 +581,7 @@ func (p *sourceRecallProvider) comparePages(origin *model.AlbumPage, ids []strin
 		best.link.Required = max(best.link.Required, runner+2)
 	}
 	p.link = &best.link
+	p.origin = origin
 	if p.target.Album.ID != "" && p.c != nil && !p.failed && p.space == p.c.matchSpace(p.src.ID(), p.target.Source, p.provider) {
 		matchStore(p.c.Data, p.releaseKey(), identityPolicy, p.link, p.gen)
 	}
@@ -366,30 +597,52 @@ func (p *sourceRecallProvider) resolveRelease(rows []*model.Track) *model.AlbumP
 	a := p.target
 	fp := trackMatcher.BuildFingerprint(toMatchTrack(a))
 	var ids []string
-	var inspect bool
+	var inspect, risk bool
 	for _, v := range rows {
 		if v == nil || !p.accepts(v.Album.ID) || v.ID == "" {
 			continue
 		}
 		score, ok := trackMatcher.CompareFingerprints(fp, toMatchTrack(v), 0)
 		if !ok || score.TitleSim < .9 || !score.DurationKnown || score.Diff > 3*time.Second {
+			// The regular scorer can reject a localized title before comparing
+			// credits. This only nominates an album for independent inspection.
+			if a.Album.ID != "" && sharedReleaseTitle(a.Album.Name, v.Album.Name) && closeRecording(a, v) && compatibleCredits(a, v) && !slices.Contains(ids, v.Album.ID) {
+				ids = append(ids, v.Album.ID)
+				inspect = true
+			}
 			continue
 		}
 		if score.RecordingCode {
 			return nil
 		}
-		if trackMatcher.BuildFingerprint(toMatchTrack(v)).Edition != fp.Edition {
+		other := trackMatcher.BuildFingerprint(toMatchTrack(v))
+		if other.Edition != fp.Edition {
 			continue
 		}
 		if score.ArtistKnown && score.ArtistRatio == 0 && !score.AlbumHit && !matchSingleArtistName(a.AlbumArtist, v.ArtistNames()) && !matchSingleArtistName(a.ArtistNames(), v.AlbumArtist) {
-			continue
+			// Compact listings can omit both album artists. A shared album
+			// title without its subtitle only authorizes a page lookup.
+			if a.Album.ID == "" || !closeRecording(a, v) || !sharedReleaseTitle(a.Album.Name, v.Album.Name) {
+				continue
+			}
 		}
 		if !slices.Contains(ids, v.Album.ID) {
 			ids = append(ids, v.Album.ID)
 		}
-		if yearsApart(a.Year, v.Year) {
-			inspect = true
+		// Compact results can omit the year and guest credit. A different
+		// album, guest list or material duration shift needs edition evidence.
+		if a.Album.ID != "" && p.src.Can(plugin.OpAlbum) && (a.Year == 0 || v.Year == 0) {
+			if p.c != nil && p.c.Plugin != nil {
+				if origin := p.c.Plugin(a.Source); origin != nil && origin.Can(plugin.OpAlbum) {
+					inspect = true
+				}
+			}
+			changed := a.Album.Name != "" && v.Album.Name != "" && normMatchText(a.Album.Name) != normMatchText(v.Album.Name)
+			if !slices.Equal(fp.Guests, other.Guests) || score.Diff >= time.Second || changed && !score.AlbumHit {
+				risk = true
+			}
 		}
+		inspect = inspect || risk || yearsApart(a.Year, v.Year)
 		inspect = inspect || !score.AlbumHit || score.ArtistRatio < 1 || !score.Confident || v.Year == 0 && a.Year > 0 && (a.Number > 0 || score.Diff >= 200*time.Millisecond)
 	}
 	// A lone search result can be a different edition when the target
@@ -397,16 +650,21 @@ func (p *sourceRecallProvider) resolveRelease(rows []*model.Track) *model.AlbumP
 	if p.catalog && a.Album.ID != "" && len(ids) == 1 {
 		inspect = true
 	}
-	if len(ids) == 0 || len(ids) == 1 && !inspect && !p.uncertain {
+	// A title-only search may list only a short edit or miss a spelling
+	// variant. Reserve enough calls to check both full album pages.
+	byName := len(ids) == 0 && !p.partial && p.remaining >= 3 && a.Album.ID != "" && (concertName.MatchString(a.Album.Name) ||
+		p.triedTitle && a.Duration > 0 && len([]rune(normMatchText(a.Title))) >= 4 && len([]rune(normMatchText(a.Album.Name))) >= 6)
+	if len(ids) == 0 && !byName || len(ids) == 1 && !inspect && !p.uncertain {
 		return nil
 	}
 	p.checked = true
-	p.uncertain = p.uncertain || len(ids) > 1
+	p.uncertain = p.uncertain || len(ids) > 1 || risk
 	if a.Album.ID == "" || p.c == nil || p.c.Plugin == nil || !p.src.Can(plugin.OpAlbum) || p.partial {
 		return nil
 	}
 	origin := p.releasePage(p.c.Plugin(a.Source), a.Album.ID)
 	if origin == nil || yearsApart(a.Year, origin.Album.Year) {
+		p.uncertain = true
 		return nil
 	}
 	page := p.comparePages(origin, ids, titleKey(a))
@@ -414,6 +672,9 @@ func (p *sourceRecallProvider) resolveRelease(rows []*model.Track) *model.AlbumP
 		return page
 	}
 	page, _ = p.searchReleasePages(origin, ids, titleKey(a))
+	if page == nil && (p.partial || p.exhausted || p.limited || p.ctx.Err() != nil) {
+		p.uncertain = true
+	}
 	return page
 }
 
@@ -436,6 +697,15 @@ func releaseQueries(name string) []string {
 	return []string{name}
 }
 
+func sharedReleaseTitle(a, b string) bool {
+	left, right := releaseQueries(a), releaseQueries(b)
+	if len(left) == 0 || len(right) == 0 {
+		return false
+	}
+	core := normMatchText(left[len(left)-1])
+	return len([]rune(core)) >= 3 && core == normMatchText(right[len(right)-1])
+}
+
 func (p *sourceRecallProvider) searchReleasePages(origin *model.AlbumPage, ids []string, exclude string) (*model.AlbumPage, bool) {
 	a := origin.Album
 	seen := false
@@ -454,7 +724,7 @@ func (p *sourceRecallProvider) searchReleasePages(origin *model.AlbumPage, ids [
 			}
 			artist, _ := trackMatcher.MatchArtistSets(al.Artists, toMatchArtists(albumArtistRefs(a)))
 			same, _, _ := matchAlbumNameSimilarity(a.Name, al.Name)
-			if artist || same && q == a.Name && exclude == "" {
+			if artist || same && q == a.Name && (exclude == "" || sharedReleaseTitle(a.Name, al.Name)) {
 				ids = append(ids, al.ID)
 			}
 		}
@@ -463,6 +733,9 @@ func (p *sourceRecallProvider) searchReleasePages(origin *model.AlbumPage, ids [
 		}
 		seen = true
 		if page := p.comparePages(origin, ids, exclude); page != nil {
+			return page, true
+		}
+		if page := p.splitConcert(origin, ids, exclude); page != nil {
 			return page, true
 		}
 	}
@@ -481,6 +754,16 @@ func (p *sourceRecallProvider) allows(c trackmatch.Candidate) bool {
 
 // Use the provider's original metadata for display and playlist writes.
 func (p *sourceRecallProvider) review(v trackmatch.Candidate) trackmatch.Candidate {
+	if p.edition != nil {
+		if p.edition.proof == nil || v.Track.ID != p.edition.track.ID {
+			v.Score.Confident = false
+			v.Score.Ambiguous = true
+		}
+		// Never let the adjusted score alone authorize a write.
+		v.Score.TitleSim = 0
+		v.Score.Path = "release-edition"
+		return v
+	}
 	if !p.allows(v) {
 		v.Score.Confident = false
 		v.Score.Ambiguous = true
@@ -488,6 +771,30 @@ func (p *sourceRecallProvider) review(v trackmatch.Candidate) trackmatch.Candida
 	}
 	if p.link != nil && v.Track.AlbumID == p.link.AlbumID {
 		if original := p.original(v.Track); original != nil {
+			if (!p.catalog || original == p.verified) && p.link.contextualPair(p.target, original) {
+				// The match relies on release context. Withhold standalone title
+				// evidence from consumers that require a safe playlist write.
+				v.Score.Path = "release-context"
+				v.Score.TitleSim = 0
+				if !slices.Equal(v.Track.Artists, toMatchArtists(original.Artists)) {
+					v.Score.ArtistRatio = 0
+					v.Score.PrimaryHit = false
+				}
+				return v
+			}
+			if v.Track.Title != original.Title && p.link.Support[titleKey(p.target)].ConcertPair != "" {
+				// Keep the raw title comparison for consumers that require an
+				// independent title match, including playlist writes.
+				v.Score.Path = "release-live"
+				_, v.Score.TitleSim, _ = trackMatcher.MatchTitleSimilarity(p.target.Title, toMatchArtists(p.target.Artists), original.Title, toMatchArtists(original.Artists))
+				return v
+			}
+			if !slices.Equal(v.Track.Artists, toMatchArtists(original.Artists)) {
+				v.Score.Path = "release-credits"
+				v.Score.ArtistRatio = 0
+				v.Score.PrimaryHit = false
+				return v
+			}
 			x, y := p.link.aligned(p.target, original)
 			if !slices.Equal(x.Artists, toMatchTrack(p.target).Artists) || !slices.Equal(y.Artists, v.Track.Artists) {
 				if sc, ok := trackMatcher.CompareFingerprints(trackMatcher.BuildFingerprint(x), y, 0); ok && !v.Score.Ambiguous && v.Score.Confident {
@@ -502,7 +809,10 @@ func (p *sourceRecallProvider) review(v trackmatch.Candidate) trackmatch.Candida
 func (p *sourceRecallProvider) matchingRows(rows []*model.Track) []trackmatch.Track {
 	var out []trackmatch.Track
 	for _, t := range rows {
-		if t == nil || !p.accepts(t.ID) {
+		if t == nil || !p.accepts(t.ID) || p.target != nil && variantConflict(p.target.Title, t.Title) {
+			continue
+		}
+		if p.target != nil && p.edition == nil && distinctScores(p.target.Album.Name, t.Album.Name) {
 			continue
 		}
 		if p.link != nil && t.Album.ID != p.link.AlbumID {
@@ -512,7 +822,7 @@ func (p *sourceRecallProvider) matchingRows(rows []*model.Track) []trackmatch.Tr
 			}
 		}
 		p.remember(t)
-		out = append(out, toMatchTrack(t))
+		out = append(out, p.rankingTrack(t))
 	}
 	return out
 }

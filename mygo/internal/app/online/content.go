@@ -1033,7 +1033,7 @@ func (c *Content) CommentSourceSlots(t *model.Track) []CommentTarget {
 		if c.SourceCan(src, plugin.OpComments) {
 			ct.TrackID = id
 			if src != t.Source {
-				if m, ok := c.PeekMatchMeta(src, t); ok && m.TrackID == id {
+				if m, ok := c.PlaybackMatch(src, id, t); ok {
 					ct.Approximate = m.Approximate
 					ct.MatchSummary = m.Summary()
 				}
