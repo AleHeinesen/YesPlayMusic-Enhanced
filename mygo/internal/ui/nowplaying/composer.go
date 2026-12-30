@@ -62,10 +62,7 @@ func (n *Page) writing(d *draft) {
 				sending.Set(false)
 				return
 			}
-			d.feed.total.Set(d.feed.total.Peek() + 1)
-			if c != nil {
-				d.feed.items.Set(append([]*shownComment{shown(c)}, d.feed.items.Peek()...))
-			}
+			n.recordPost(d.feed, r, c)
 			if r == nil {
 				n.notify(l10n.CommentPosted())
 			} else {

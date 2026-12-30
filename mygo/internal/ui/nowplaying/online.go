@@ -87,7 +87,7 @@ func (n *Page) songRow(t *model.Track, play func()) {
 // feed is the comments on a song in an order, a page at a time.
 type feed struct {
 	items   *ui.Signal[[]*shownComment]
-	total   *ui.Signal[int]
+	count   *commentCount
 	more    *ui.Signal[bool]
 	loading *ui.Signal[bool]
 	err     *ui.Signal[error]
@@ -134,12 +134,16 @@ const keptFeeds = 18
 
 // feedOf is the comments on (source, trackID) in an order: those read before,
 // if it was shown lately, or the first page, which it asks for.
-func (n *Page) feedOf(t *model.Track, source, trackID, sort string) *feed {
-	key := [3]string{source, trackID, sort}
+func (n *Page) feedOf(source, trackID, sort string) *feed {
+	key := feedKey{n.Content.CommentScope(source, trackID), sort}
+	count := n.countFor(key.scope)
 	i := slices.Index(n.feedKeys, key)
 	if i >= 0 {
 		n.feedKeys = append(slices.Delete(n.feedKeys, i, i+1), key)
-		return n.feeds[key]
+		if f := n.feeds[key]; f.count == count && f.err.Peek() == nil {
+			return f
+		}
+		n.feedKeys = n.feedKeys[:len(n.feedKeys)-1]
 	}
 	if len(n.feedKeys) >= keptFeeds {
 		delete(n.feeds, n.feedKeys[0])
@@ -147,32 +151,38 @@ func (n *Page) feedOf(t *model.Track, source, trackID, sort string) *feed {
 	}
 	f := &feed{
 		items:   ui.NewSignalFunc[[]*shownComment](nil, nil),
-		total:   ui.NewSignal(0),
+		count:   count,
 		more:    ui.NewSignal(true),
 		loading: ui.NewSignal(true),
 		err:     ui.NewSignal[error](nil),
 		sorts:   ui.NewSignalFunc([]string{"hot", "new"}, slices.Equal),
 	}
 	if n.feeds == nil {
-		n.feeds = map[[3]string]*feed{}
+		n.feeds = map[feedKey]*feed{}
 	}
 	n.feeds[key], n.feedKeys = f, append(n.feedKeys, key)
-	n.askComments(t, source, trackID, sort, f)
+	n.askComments(source, trackID, sort, f)
 	return f
 }
 
-func (n *Page) loadComments(t *model.Track, source, trackID, sort string, f *feed) {
+func (n *Page) loadComments(source, trackID, sort string, f *feed) {
 	if f.loading.Peek() || !f.more.Peek() {
 		return
 	}
 	f.loading.Set(true)
-	n.askComments(t, source, trackID, sort, f)
+	n.askComments(source, trackID, sort, f)
 }
 
 // askComments asks for the next page of f, which tells already that it loads.
-func (n *Page) askComments(t *model.Track, source, trackID, sort string, f *feed) {
+func (n *Page) askComments(source, trackID, sort string, f *feed) {
+	f.count.issued++
+	seq := f.count.issued
 	n.Content.CommentsOf(source, trackID, sort, len(f.items.Peek()), f.cursor, func(page *model.CommentPage, err error) {
 		f.loading.Set(false)
+		if n.feeds[feedKey{f.count.scope, sort}] != f || f.count.scope != n.Content.CommentScope(source, trackID) {
+			f.more.Set(false)
+			return
+		}
 		if err != nil || page == nil {
 			f.more.Set(false)
 			f.err.Set(err)
@@ -181,29 +191,11 @@ func (n *Page) askComments(t *model.Track, source, trackID, sort string, f *feed
 		if len(page.Sorts) > 0 {
 			f.sorts.Set(page.Sorts)
 		}
-		items := slices.Clone(f.items.Peek())
-		seen := map[string]bool{}
-		for _, c := range items {
-			seen[c.ID] = true
-		}
-		added := 0
-		for _, c := range page.Comments {
-			if !seen[c.ID] {
-				seen[c.ID] = true
-				items = append(items, shown(c))
-				added++
-			}
-		}
+		items := mergeComments(f.items.Peek(), page.Comments)
+		added := len(items) - len(f.items.Peek())
 		f.cursor = page.Cursor
 		f.more.Set(page.More && added > 0)
-		f.total.Set(page.Total)
-		if n.cmtTotal != nil && page.Total > 0 {
-			if cur := n.Playback.Current().Peek(); cur != nil && cur.Key() == t.Key() {
-				if primSrc, _ := n.Content.CommentsSource(cur); primSrc == "" || primSrc == source {
-					n.cmtTotal.Set(page.Total)
-				}
-			}
-		}
+		f.count.accept(n.Content, seq, page, len(items))
 		f.items.Set(items)
 	})
 }
@@ -407,6 +399,26 @@ func (n *Page) comments() {
 				unsupported: ct.Unsupported,
 			}
 		}, func(state feedState) {
+			var selected *commentCount
+			live := true
+			signal := n.selectedCount
+			ui.Current().Post(func() {
+				if live {
+					signal.Set(selected)
+					if primary := n.primaryCount.Peek(); primary != nil && selected.scope == primary.scope {
+						n.primaryCount.Set(selected)
+					}
+				}
+			})
+			ui.OnCleanup(func() {
+				live = false
+				if signal.Peek() == selected {
+					signal.Set(nil)
+				}
+			})
+			if state.loading || state.unsupported || state.trackID == "" {
+				selected = newCommentCount(online.CommentScope{}, -1)
+			}
 			if state.loading {
 				ui.Text(l10n.StateLoading()).Style(s.MarginTop(24), theme.Text(15, 600, theme.Body), s.TextColor(white(0.5)))
 				return
@@ -418,9 +430,10 @@ func (n *Page) comments() {
 			source, trackID, order := state.source, state.trackID, state.order
 			canLike := n.Content.SourceCan(source, "likeComment")
 			canPost := n.Content.SourceCan(source, "postComment")
-			f := n.feedOf(t, source, trackID, order)
+			f := n.feedOf(source, trackID, order)
+			selected = f.count
 			// Remember known sorts across sort tabs of the same (source, trackID).
-			hotFeed := n.feeds[[3]string{source, trackID, "hot"}]
+			hotFeed := n.feeds[feedKey{f.count.scope, "hot"}]
 			sortsList := func() []string {
 				if v := f.sorts.Get(); len(v) > 2 {
 					return v
@@ -452,7 +465,7 @@ func (n *Page) comments() {
 					}
 				})
 				ui.Dynamic(func() {
-					if total := f.total.Get(); total > 0 {
+					if total := f.count.value(n.trackStats()); total > 0 {
 						ui.Text(l10n.CountCommentsShort(total)).Style(s.Grow(1), s.TextAlign(s.End), theme.Text(13, 500, theme.Body), s.TextColor(white(0.5)))
 					} else {
 						ui.Box().Style(s.Grow(1))
@@ -483,7 +496,7 @@ func (n *Page) comments() {
 					return 0
 				}, func(near, _ int) {
 					if near > 0 {
-						n.loadComments(t, source, trackID, order, f)
+						n.loadComments(source, trackID, order, f)
 					}
 				})
 				list.Style(s.MarginTop(20), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
@@ -505,7 +518,7 @@ func (n *Page) comments() {
 								ui.Text(l10n.StateLoading()).Style(s.MarginLeft(44), s.MarginTop(4), theme.Text(13, 500, theme.Body), s.TextColor(white(0.45)))
 							}, func() {
 								ui.ButtonBase().Label(l10n.ActionLoadMore()).OnClick(func() {
-									n.loadComments(t, source, trackID, order, f)
+									n.loadComments(source, trackID, order, f)
 								}).Group().Style(s.MarginLeft(44), s.MarginTop(4), s.Height(28), s.Align(s.Center)).Children(func() {
 									ui.Text(l10n.ActionLoadMore()).Style(
 										theme.Text(13, 600, theme.Body), s.TextColor(theme.Accent),

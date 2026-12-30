@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -1057,8 +1058,22 @@ func (s *Source) commentReplies(op Op, id, commentID, cursor string, offset int,
 }
 
 func (s *Source) commentPage(j map[string]any) *model.CommentPage {
+	var total int
+	var known bool
+	switch v := j["total"].(type) {
+	case float64:
+		total = int(v)
+		known = total >= 0 && float64(total) == v
+	case string:
+		n, err := strconv.Atoi(strings.TrimSpace(v))
+		total = n
+		known = err == nil && n >= 0
+	}
+	if !known {
+		total = 0
+	}
 	p := &model.CommentPage{
-		Total:  intOf(j["total"]),
+		Total: total, TotalKnown: known,
 		More:   j["more"] == true,
 		Cursor: str(j["cursor"]),
 	}

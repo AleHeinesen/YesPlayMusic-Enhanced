@@ -141,18 +141,20 @@ type CommentQuote struct {
 
 // CommentPage is a page of comments.
 type CommentPage struct {
-	Comments []*Comment
-	Total    int
-	More     bool
-	Cursor   string   // optional opaque pagination cursor for the next page
-	Sorts    []string // optional supported sort orders (e.g. ["recommend","hot","new"])
+	Comments   []*Comment
+	TotalKnown bool
+	Total      int
+	More       bool
+	Cursor     string   // optional opaque pagination cursor for the next page
+	Sorts      []string // optional supported sort orders (e.g. ["recommend","hot","new"])
 }
 
 // TrackStats holds optional social counts for a track (favorites/likes and
 // comment total). Zero means unknown or omitted by the source.
 type TrackStats struct {
-	Likes    int
-	Comments int
+	CommentKey string // Host-assigned identity of the preview.
+	Likes      int
+	Comments   int
 }
 
 // ChorusSegment marks one chorus/highlight time range within a song.

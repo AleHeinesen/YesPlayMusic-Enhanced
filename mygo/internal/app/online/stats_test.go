@@ -74,6 +74,7 @@ func startStatsTestPlugin(t *testing.T, id, js string) *plugin.Source {
 
 func TestTrackStatsCrossPlatformFallbackRanking(t *testing.T) {
 	kugou := startStatsTestPlugin(t, "kugou", `
+export function comments(){return {total:5,comments:[]}}
 export function stream() { return { url: "https://kg.test/1.mp3", type: "mp3" }; }
 export function trackStats({ id }) { return { likes: 12, comments: 5 }; }
 `)
@@ -136,8 +137,12 @@ export function trackStats({ id }) { return { likes: 50000, comments: 8000 }; }
 	c.best = map[string]QualityCandidate{
 		c.bestCacheKey(playable): {Source: "netease", TrackID: "ne_1", Option: model.QualityOption{ID: "hires"}},
 	}
-	if got := waitStats(c.TrackStats(playable)); got.Comments != 5 || got.Likes != 12 {
+	if got := waitStats(c.TrackStats(playable)); got.Comments != 5 || got.Likes != 12 || got.CommentKey != c.CommentScope("kugou", "kg_ok").Key {
 		t.Fatalf("playable track stats with AutoBest = %+v, want kugou {12 5}", got)
+	}
+
+	if src, id := c.CommentsSource(playable); src != "kugou" || id != "kg_ok" {
+		t.Fatalf("AutoBest changed comment target to %s %s", src, id)
 	}
 
 	// Unavailable on current platform -> queries other platforms and picks NetEase (8000 comments > QQ 2000).
