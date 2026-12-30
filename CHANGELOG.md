@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [3.2.19] - 2026-12-30
+
+- 跨平台查找歌曲时，结合发行日期、曲序和同专辑其他曲目核对版本，减少误选片段版、演唱会版和同名原声曲目。 / Cross-service matching now checks release dates, track order and neighboring tracks to avoid confusing excerpts, concert versions and identically named soundtrack cues.
+- 最高音质播放会避开无法确认的版本，切换音源后保留近似匹配提示，并复用已核验的匹配结果。 / Automatic quality selection avoids uncertain versions. Approximate matches stay labeled when switching sources, and verified matches are reused.
+- 添加到歌单时区分歌曲已存在、无法确认版本和平台需要验证，减少重复查询。 / Playlist menus distinguish duplicates, uncertain versions and service verification requests while reducing repeated lookups.
+
 ## [3.2.18] - 2026-12-29
 
 - 设置中可以一次检查并更新所有插件。 / Check for and install updates for all plugins from Settings.
@@ -193,7 +199,8 @@ YesPlayMusic 用 Flutter 重写的第一个版本。
 - 日志写进本地文件，设置 → 关于 里可以打开。
 - 匿名使用统计，可以在 设置 → 关于 里关闭。
 
-[Unreleased]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.18...HEAD
+[Unreleased]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.19...HEAD
+[3.2.19]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.18...v3.2.19
 [3.2.18]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.17...v3.2.18
 [3.2.17]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.16...v3.2.17
 [3.2.0]: https://github.com/qier222/YesPlayMusic/compare/v3.1.1...v3.2.0
