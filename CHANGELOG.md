@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [3.2.20] - 2026-12-30
+
+- 播放页评论按钮和列表同步显示当前平台的评论总数，切换排序或返回歌曲时复用近期确认的数字。 / The playback comment button and list share the selected service’s total and reuse recent counts when changing sort order or returning to a song.
+- 修复楼中楼回复被计入一级评论、旧请求覆盖新数字的问题。 / Fixed replies increasing the top-level count and late responses overwriting newer totals.
+
 ## [3.2.19] - 2026-12-30
 
 - 跨平台查找歌曲时，结合发行日期、曲序和同专辑其他曲目核对版本，减少误选片段版、演唱会版和同名原声曲目。 / Cross-service matching now checks release dates, track order and neighboring tracks to avoid confusing excerpts, concert versions and identically named soundtrack cues.
@@ -199,7 +204,8 @@ YesPlayMusic 用 Flutter 重写的第一个版本。
 - 日志写进本地文件，设置 → 关于 里可以打开。
 - 匿名使用统计，可以在 设置 → 关于 里关闭。
 
-[Unreleased]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.19...HEAD
+[Unreleased]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.20...HEAD
+[3.2.20]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.19...v3.2.20
 [3.2.19]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.18...v3.2.19
 [3.2.18]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.17...v3.2.18
 [3.2.17]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.16...v3.2.17
