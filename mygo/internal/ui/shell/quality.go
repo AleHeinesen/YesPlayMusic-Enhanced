@@ -28,6 +28,7 @@ type QualityController struct {
 	loading     *ui.Signal[bool]
 	alts        *ui.Signal[[]online.AlternativeSource]
 	loadingAlts *ui.Signal[bool]
+	altIssue    *ui.Signal[online.MatchIssue]
 
 	fetched     string // lang|baseSrc|activeSrc|activeID|trackKey
 	altsFetched string // lang|runningIDs|exclude|trackKey
@@ -50,6 +51,7 @@ func newQualityController(app App, toast func(string)) *QualityController {
 			})
 		}),
 		loadingAlts: ui.NewSignal(false),
+		altIssue:    ui.NewSignal(online.MatchIssue{}),
 	}
 }
 
@@ -101,6 +103,7 @@ func (q *QualityController) Reset() {
 	q.altsFetched = ""
 	q.altRequest++
 	q.retryAlts = false
+	q.altIssue.Set(online.MatchIssue{})
 	q.trackKey.Set("")
 	q.sourceOpts.Set(nil)
 	q.loading.Set(false)
@@ -153,6 +156,7 @@ func (q *QualityController) EnsureLoaded(t *model.Track) {
 		q.altsFetched = ""
 		q.altRequest++
 		q.retryAlts = false
+		q.altIssue.Set(online.MatchIssue{})
 		q.alts.Set(nil)
 		q.loadingAlts.Set(false)
 	}
@@ -243,6 +247,7 @@ func (q *QualityController) EnsureAlternatives(t *model.Track) {
 	}
 	q.altsFetched = altKey
 	q.retryAlts = false
+	q.altIssue.Set(online.MatchIssue{})
 	q.altRequest++
 	request := q.altRequest
 	q.alts.Set(saved)
@@ -266,6 +271,7 @@ func (q *QualityController) EnsureAlternatives(t *model.Track) {
 		}
 		publish(alts)
 		q.loadingAlts.Set(false)
+		q.altIssue.Set(online.MatchIssueFor(err))
 		q.retryAlts = err != nil || len(saved)+len(alts) == 0
 	})
 }
@@ -517,6 +523,7 @@ func (q *QualityController) State() widget.QualityMenuState {
 		FallbackLabel:     fallbackLabel,
 		Loading:           q.loading.Get(),
 		LoadingOthers:     q.loadingAlts.Get(),
+		MatchIssue:        q.altIssue.Get(),
 		Switching:         info.TrackKey == t.Key() && info.Switching,
 		Sections:          sections,
 	}
@@ -674,38 +681,18 @@ func (q *QualityController) selectAutoBest(t *model.Track) {
 		q.refreshAhead()
 		return
 	}
-	go func() {
-		src, tid, qid, ok := q.app.Content.ResolveBestTarget(t)
-		q.app.System.Post(func() {
-			cur := q.app.Playback.Current().Peek()
-			if cur == nil || cur.Key() != key {
-				return
-			}
-			if !ok {
-				src, tid = q.app.Content.BasePlaybackSource(cur)
-				qid = q.Preferred(src)
-			}
-			info := q.app.Playback.Stream().Peek()
-			curSrc := info.Source
-			if curSrc == "" {
-				curSrc = prevSource
-			}
-			if info.TrackKey == key && !info.Switching && curSrc == src && info.Quality == qid {
-				q.refreshAhead()
-				return
-			}
-			q.app.Playback.SwitchTrackQuality(key, src, tid, qid, func() {
-				q.refreshAhead()
-				if prevSource != src && q.app.Lyrics != nil {
-					q.app.Lyrics.Reload()
-				}
-			}, func(_ playback.StreamInfo, err error) {
-				if err != nil && q.toast != nil {
-					q.toast(l10n.Why(err, l10n.AudioQualitySwitchFailed()))
-				}
-			})
-		})
-	}()
+	// An explicit reset should also reconsider a previous downgrade.
+	q.app.Content.ClearBestTarget(t)
+	q.app.Playback.SwitchAutoQuality(key, func() {
+		q.refreshAhead()
+		if prevSource != q.playbackSource(t) && q.app.Lyrics != nil {
+			q.app.Lyrics.Reload()
+		}
+	}, func(_ playback.StreamInfo, err error) {
+		if err != nil && q.toast != nil {
+			q.toast(l10n.Why(err, l10n.AudioQualitySwitchFailed()))
+		}
+	})
 }
 
 // SelectSource saves and applies quality id for source (used by General

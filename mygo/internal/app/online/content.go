@@ -293,7 +293,7 @@ func (c *Content) qualitiesContext(ctx context.Context, source, id, lang string,
 	var err error
 	if !hit {
 		gen := matchGeneration(c.Data)
-		got, err = sharedMatchRequest(ctx, c, source, key, func(work context.Context) (*box, error) {
+		got, err = sharedProviderRequest(ctx, c, source, model.PlaylistRef(source, id).Source, key, func(work context.Context) (*box, error) {
 			src := c.Plugin(source)
 			if src == nil {
 				return nil, &model.SourceMissing{ID: source}
@@ -1020,6 +1020,7 @@ type CommentTarget struct {
 	MatchSummary string
 	Approximate  bool
 	Loading      bool
+	Issue        MatchIssue
 	Unsupported  bool
 }
 
@@ -1091,53 +1092,42 @@ func (c *Content) CommentSources(t *model.Track, done func([]CommentTarget)) {
 		c.Post(func() { done(nil) })
 		return
 	}
-	slots := c.CommentSourceSlots(t)
-	type job struct {
-		idx int
-		src *plugin.Source
-	}
-	var jobs []job
-	for i, sl := range slots {
-		if !sl.Loading {
+	c.ResolveCommentSources(t, c.CommentSourceSlots(t), done)
+}
+
+// ResolveCommentSources resolves just the pending slots. Retrying a single source
+// leaves successful lookups and the selected comment feed intact.
+func (c *Content) ResolveCommentSources(t *model.Track, slots []CommentTarget, done func([]CommentTarget)) {
+	out := slices.Clone(slots)
+	var wg sync.WaitGroup
+	for i, slot := range out {
+		if !slot.Loading {
 			continue
 		}
-		if s := c.Plugin(sl.Source); s != nil {
-			jobs = append(jobs, job{idx: i, src: s})
-		} else {
-			slots[i].Loading = false
+		src := c.Plugin(slot.Source)
+		out[i].Loading = false
+		if src == nil {
+			continue
 		}
+		wg.Go(func() {
+			key := c.identityKey(src.ID(), t)
+			m, ok := c.matchPreview(key)
+			var err error
+			if !ok {
+				m, ok, err = c.matchTrackInSource(src, t, t.Key())
+			} else if verified, found := c.cachedIdentity(key); found {
+				m = verified
+			}
+			out[i].Issue = MatchIssueFor(err)
+			if ok && m.TrackID != "" {
+				out[i].TrackID = m.TrackID
+				out[i].MatchSummary = m.Summary()
+				out[i].Approximate = m.Approximate
+			}
+		})
 	}
-	if len(jobs) == 0 {
-		c.Post(func() { done(slots) })
-		return
-	}
-	trackKey := t.Key()
 	go func() {
-		type found struct {
-			idx    int
-			target CommentTarget
-		}
-		ch := make(chan found, len(jobs))
-		for _, j := range jobs {
-			job := j
-			go func() {
-				ct := CommentTarget{
-					Source:     job.src.ID(),
-					SourceName: c.SourceName(job.src.ID()),
-				}
-				if m, ok, _ := c.matchTrackInSource(job.src, t, trackKey); ok && m.TrackID != "" {
-					ct.TrackID = m.TrackID
-					ct.MatchSummary = m.Summary()
-					ct.Approximate = m.Approximate
-				}
-				ch <- found{idx: job.idx, target: ct}
-			}()
-		}
-		out := slices.Clone(slots)
-		for range len(jobs) {
-			f := <-ch
-			out[f.idx] = f.target
-		}
+		wg.Wait()
 		c.Post(func() { done(out) })
 	}()
 }
@@ -1410,6 +1400,7 @@ type AlbumCommentTarget struct {
 	MatchSummary string
 	Approximate  bool
 	Loading      bool
+	Issue        MatchIssue
 	Unsupported  bool
 }
 
@@ -1482,53 +1473,35 @@ func (c *Content) AlbumCommentSources(a *model.Album, done func([]AlbumCommentTa
 		c.Post(func() { done(nil) })
 		return
 	}
-	slots := c.AlbumCommentSourceSlots(a)
-	type job struct {
-		idx int
-		src *plugin.Source
-	}
-	var jobs []job
-	for i, sl := range slots {
-		if !sl.Loading {
+	c.ResolveAlbumCommentSources(a, c.AlbumCommentSourceSlots(a), done)
+}
+
+// ResolveAlbumCommentSources resolves just the pending slots. Retrying a single source
+// leaves successful lookups and the selected comment feed intact.
+func (c *Content) ResolveAlbumCommentSources(a *model.Album, slots []AlbumCommentTarget, done func([]AlbumCommentTarget)) {
+	out := slices.Clone(slots)
+	var wg sync.WaitGroup
+	for i, slot := range out {
+		if !slot.Loading {
 			continue
 		}
-		if s := c.Plugin(sl.Source); s != nil {
-			jobs = append(jobs, job{idx: i, src: s})
-		} else {
-			slots[i].Loading = false
+		src := c.Plugin(slot.Source)
+		out[i].Loading = false
+		if src == nil {
+			continue
 		}
+		wg.Go(func() {
+			m, ok, err := c.matchAlbumInSource(src, a, a.Source+":"+a.ID)
+			out[i].Issue = MatchIssueFor(err)
+			if ok && m.TrackID != "" {
+				out[i].AlbumID = m.TrackID
+				out[i].MatchSummary = m.Summary()
+				out[i].Approximate = m.Approximate
+			}
+		})
 	}
-	if len(jobs) == 0 {
-		c.Post(func() { done(slots) })
-		return
-	}
-	albumKey := a.Source + ":" + a.ID
 	go func() {
-		type found struct {
-			idx    int
-			target AlbumCommentTarget
-		}
-		ch := make(chan found, len(jobs))
-		for _, j := range jobs {
-			job := j
-			go func() {
-				ct := AlbumCommentTarget{
-					Source:     job.src.ID(),
-					SourceName: c.SourceName(job.src.ID()),
-				}
-				if m, ok, _ := c.matchAlbumInSource(job.src, a, albumKey); ok && m.TrackID != "" {
-					ct.AlbumID = m.TrackID
-					ct.MatchSummary = m.Summary()
-					ct.Approximate = m.Approximate
-				}
-				ch <- found{idx: job.idx, target: ct}
-			}()
-		}
-		out := slices.Clone(slots)
-		for range len(jobs) {
-			f := <-ch
-			out[f.idx] = f.target
-		}
+		wg.Wait()
 		c.Post(func() { done(out) })
 	}()
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"sync"
 	"time"
@@ -27,18 +28,112 @@ type matchRequests struct {
 }
 type matchCooldown struct {
 	until  time.Time
+	delay  time.Duration
+	probe  chan struct{}
 	reason error
 }
 
-// Caller holds mu. Keep only the reason needed by the UI.
+func (m matchCooldown) Error() string { return m.reason.Error() }
+func (m matchCooldown) Unwrap() error { return m.reason }
+
+// MatchIssue is safe to display and compare in a reactive view. A zero value
+// means the lookup completed, even if it returned no suitable recording.
+type MatchIssue struct {
+	Failed       bool
+	Verification bool
+	CheckOnly    bool
+	RetryAt      time.Time
+}
+
+// A combined retry must wait for the slowest provider. An explicit
+// verification request takes precedence over a generic security check.
+func MatchIssueFor(err error) MatchIssue {
+	if err == nil {
+		return MatchIssue{}
+	}
+	issue := MatchIssue{Failed: true}
+	switch e := err.(type) {
+	case matchCooldown:
+		issue = MatchIssueFor(e.reason)
+		issue.RetryAt = e.until
+		return issue
+	case interface{ Unwrap() []error }:
+		for _, cause := range e.Unwrap() {
+			sub := MatchIssueFor(cause)
+			if sub.RetryAt.After(issue.RetryAt) {
+				issue.RetryAt = sub.RetryAt
+			}
+			if sub.Verification && (!issue.Verification || !sub.CheckOnly) {
+				issue.Verification, issue.CheckOnly = true, sub.CheckOnly
+			}
+		}
+		return issue
+	case interface{ Unwrap() error }:
+		if err != model.ErrSourceSecurityCheck && e.Unwrap() != nil {
+			return MatchIssueFor(e.Unwrap())
+		}
+	}
+	issue.Verification = errors.Is(err, model.ErrSourceVerification)
+	issue.CheckOnly = errors.Is(err, model.ErrSourceSecurityCheck)
+	return issue
+}
+
+// Caller holds mu. Retain a recent delay past its deadline so only a new
+// response from the provider can increase it.
 func (g *matchRequests) blocked(scope string) error {
 	if state, ok := g.cooldown[scope]; ok {
-		if time.Now().Before(state.until) {
-			return state.reason
+		now := time.Now()
+		if now.Before(state.until) {
+			return state
 		}
-		delete(g.cooldown, scope)
+		if now.Sub(state.until) >= 5*time.Minute {
+			delete(g.cooldown, scope)
+		}
 	}
 	return nil
+}
+
+// Only real plugin responses reach this point. A burst of in-flight failures
+// counts once. A late success cannot undo a sibling's active restriction.
+func (g *matchRequests) finish(scope, source string, err error) error {
+	if err == nil {
+		g.mu.Lock()
+		if state, ok := g.cooldown[scope]; ok && !time.Now().Before(state.until) {
+			delete(g.cooldown, scope)
+		}
+		g.mu.Unlock()
+		return nil
+	}
+	var se *model.SourceError
+	if errors.As(err, &se) && se.Kind == model.SourceUnsupported {
+		return trackmatch.ErrUnsupported
+	}
+	verification := errors.Is(err, model.ErrSourceVerification)
+	if !verification && !errors.Is(err, trackmatch.ErrRateLimited) && !strings.Contains(err.Error(), "HTTP 429") && !strings.Contains(err.Error(), "rate_limited") {
+		return err
+	}
+
+	g.mu.Lock()
+	if g.cooldown == nil {
+		g.cooldown = map[string]matchCooldown{}
+	}
+	state := g.cooldown[scope]
+	now := time.Now()
+	if !now.Before(state.until) {
+		delay := min(2*time.Minute, max(15*time.Second, 2*state.delay))
+		state = matchCooldown{until: now.Add(delay), delay: delay, probe: make(chan struct{}, 1), reason: trackmatch.ErrRateLimited}
+	}
+	checkOnly := errors.Is(err, model.ErrSourceSecurityCheck)
+	if verification && !checkOnly {
+		state.reason = errors.Join(trackmatch.ErrRateLimited, model.ErrSourceVerification)
+	} else if checkOnly && !errors.Is(state.reason, model.ErrSourceVerification) {
+		state.reason = errors.Join(trackmatch.ErrRateLimited, model.ErrSourceSecurityCheck)
+	}
+	g.cooldown[scope] = state
+	g.mu.Unlock()
+	log.Printf("match: source=%s restricted=true verification=%t check_only=%t cooldown=%s", source, verification, checkOnly, state.delay)
+	state.reason = errors.Join(state.reason, err)
+	return state
 }
 
 type matchRequest struct {
@@ -103,7 +198,7 @@ func sharedProviderRequest[T any](ctx context.Context, c *Content, source, provi
 	}
 	scope := c.Space(source)
 	if source == "multisource" {
-		if provider == "" && c.Plugin != nil {
+		if provider != "netease" && provider != "qq" && c.Plugin != nil {
 			if s := c.Plugin(source); s != nil {
 				provider = s.Setting("searchMode")
 			}
@@ -133,53 +228,47 @@ func sharedProviderRequest[T any](ctx context.Context, c *Content, source, provi
 		work, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		call = &matchRequest{done: make(chan struct{}), cancel: cancel}
 		group.running[key] = call
+		// When a restriction expires, let one pending lookup test the
+		// provider first. Wait outside the plugin slots so a restricted
+		// catalog cannot occupy its sibling's capacity.
+		probe := group.cooldown[scope].probe
 		go func() {
 			defer cancel()
+			defer func() {
+				group.mu.Lock()
+				if group.running[key] == call {
+					delete(group.running, key)
+				}
+				close(call.done)
+				group.mu.Unlock()
+			}()
+			if probe != nil {
+				select {
+				case probe <- struct{}{}:
+					defer func() { <-probe }()
+				case <-work.Done():
+					call.err = work.Err()
+					return
+				}
+			}
 			select {
 			case slots <- struct{}{}:
-				if work.Err() == nil {
-					group.mu.Lock()
-					limited := group.blocked(scope)
-					group.mu.Unlock()
-					if limited != nil {
-						call.err = limited
-					} else {
-						call.value, call.err = fetch(work)
-						if call.err != nil {
-							var se *model.SourceError
-							switch {
-							case errors.As(call.err, &se) && se.Kind == model.SourceUnsupported:
-								call.err = trackmatch.ErrUnsupported
-							case errors.Is(call.err, model.ErrSourceVerification), errors.Is(call.err, trackmatch.ErrRateLimited), strings.Contains(call.err.Error(), "HTTP 429"), strings.Contains(call.err.Error(), "rate_limited"):
-								reason := trackmatch.ErrRateLimited
-								if errors.Is(call.err, model.ErrSourceVerification) {
-									reason = errors.Join(reason, model.ErrSourceVerification)
-								}
-								call.err = fmt.Errorf("%w: %w", trackmatch.ErrRateLimited, call.err)
-								group.mu.Lock()
-								if group.cooldown == nil {
-									group.cooldown = map[string]matchCooldown{}
-								}
-								if !errors.Is(group.blocked(scope), model.ErrSourceVerification) {
-									group.cooldown[scope] = matchCooldown{time.Now().Add(15 * time.Second), reason}
-								}
-								group.mu.Unlock()
-							}
-						}
-					}
-				} else {
-					call.err = work.Err()
-				}
-				<-slots
+				defer func() { <-slots }()
 			case <-work.Done():
 				call.err = work.Err()
+				return
 			}
 			group.mu.Lock()
-			if group.running[key] == call {
-				delete(group.running, key)
-			}
-			close(call.done)
+			call.err = group.blocked(scope)
 			group.mu.Unlock()
+			if call.err != nil {
+				return
+			}
+			if call.err = work.Err(); call.err != nil {
+				return
+			}
+			call.value, call.err = fetch(work)
+			call.err = group.finish(scope, source, call.err)
 		}()
 	}
 	call.users++

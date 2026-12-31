@@ -439,6 +439,9 @@ func MatchIncomplete() string { return t("matchIncomplete") }
 
 func MatchCreditsDiffer() string { return t("matchCreditsDiffer") }
 
+func MatchRateLimited() string          { return t("matchRateLimited") }
+func MatchRetryPending() string         { return t("matchRetryPending") }
+func MatchSecurityCheck() string        { return t("matchSecurityCheck") }
 func MatchSecurityVerification() string { return t("matchSecurityVerification") }
 func MatchVerificationFailed() string   { return t("matchVerificationFailed") }
 

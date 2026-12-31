@@ -20,11 +20,12 @@ import (
 )
 
 type testQualityStreams struct {
-	mu       sync.Mutex
-	cur      map[string]string
-	delegate func(*model.Track) string
-	asked    []string
-	streams  map[string]*model.AudioStream
+	resolveAuto func(*model.Track) (*model.AudioStream, error)
+	mu          sync.Mutex
+	cur         map[string]string
+	delegate    func(*model.Track) string
+	asked       []string
+	streams     map[string]*model.AudioStream
 }
 
 func (s *testQualityStreams) PlaybackSource(t *model.Track) string {
@@ -74,6 +75,9 @@ func (s *testQualityStreams) QualityOf(source string) string {
 }
 
 func (s *testQualityStreams) Resolve(t *model.Track) (*model.AudioStream, error) {
+	if s.resolveAuto != nil {
+		return s.resolveAuto(t)
+	}
 	return s.ResolveQuality(t, s.QualityOf(t.Source))
 }
 
@@ -618,6 +622,12 @@ export async function qualities() {
 }
 
 func TestQualityMenuAutoBestDefaultsToHighestAcrossPlatformsAndAllowsPinAndReset(t *testing.T) {
+	for _, delivered := range []string{"hires", "lossless"} {
+		t.Run(delivered, func(t *testing.T) { testQualityMenuAutoReset(t, delivered) })
+	}
+}
+
+func testQualityMenuAutoReset(t *testing.T, delivered string) {
 	writeNamedPlugin := func(id, name, manifestExtra, js string) string {
 		t.Helper()
 		dir := filepath.Join(t.TempDir(), id)
@@ -669,6 +679,7 @@ export async function qualities() {
 
 	qs := newTestQualityStreams()
 	qs.streams["kugou-lite:kg1:lossless"] = &model.AudioStream{URL: "https://kg.test/kg1/lossless", Type: "flac", Quality: "lossless", BitRate: 960000, Size: 31000000}
+	qs.streams["netease:186016:lossless"] = &model.AudioStream{URL: "https://ne.test/186016/lossless", Type: "flac", Quality: "lossless", BitRate: 960000, Size: 36000000}
 	qs.streams["netease:186016:hires"] = &model.AudioStream{URL: "https://ne.test/186016/hires", Type: "flac", Quality: "hires", BitRate: 1999000, Size: 68000000}
 
 	w, eng := openWithOnlineQuality(t, kgDir, "kugou-lite", qs)
@@ -729,7 +740,15 @@ export async function qualities() {
 		t.Fatalf("pin = (%+v, %v), want kugou-lite/lossless", pin, ok)
 	}
 
-	// Clicking 自动最高音质 clears the pin and switches to NetEase Hi-Res (highest original tier across platforms).
+	// The automatic resolver can choose a different tier after discovery.
+	// A direct manual open of the first catalog choice would skip that step.
+	qs.resolveAuto = func(tr *model.Track) (*model.AudioStream, error) {
+		src, id, q, ok := w.content.ResolveBestTarget(tr)
+		if !ok || src != "netease" || id != "186016" || q != "hires" {
+			t.Errorf("unexpected first choice %s %s %s", src, id, q)
+		}
+		return qs.ResolveTarget(src, id, delivered)
+	}
 	name, _ = hasQualityButton(w)
 	if err := w.Click(name); err != nil {
 		t.Fatalf("reopen quality menu: %v", err)
@@ -738,10 +757,13 @@ export async function qualities() {
 	if err := w.Click("自动最高音质"); err != nil {
 		t.Fatalf("click 自动最高音质: %v", err)
 	}
-	w.until(func() bool { return eng.loaded == "https://ne.test/186016/hires" })
+	w.until(func() bool { return eng.loaded == "https://ne.test/186016/"+delivered })
 	w.playback.Handle(player.Event{Kind: player.EventOpened, ID: eng.load})
 	w.step(200 * time.Millisecond)
 
+	if got := w.playback.Stream().Peek(); got.Source != "netease" || got.Quality != delivered {
+		t.Fatalf("wrong stream after auto switch: %+v", got)
+	}
 	if _, ok := w.settings.TrackSource("kugou-lite:kg1"); ok {
 		t.Fatal("expected per-track pin cleared after clicking 自动最高音质")
 	}
@@ -1025,18 +1047,19 @@ export function artist({ id }) {
     albums: []
   };
 }
-export function albumComments({ id }) {
+export function albumComments({ id, sort }) {
+  if (sort !== "hot") return { comments: [{ id: "ac1", text: "wrong album sort" }] };
   return {
-    total: 88,
     more: false,
-    comments: [{ id: "kg_ac1", user: { name: "酷狗专辑乐迷" }, text: "这是酷狗平台的专辑评论", likes: 66, time: 1700000000000 }]
+    comments: [{ id: "ac1", user: { name: "酷狗专辑乐迷" }, text: "这是酷狗平台的专辑评论", likes: 66, time: 1700000000000 }]
   };
 }
-export function comments({ id }) {
+export function comments({ id, sort }) {
+  if (sort !== "hot") return { comments: [{ id: "c1", text: "wrong track sort" }] };
   return {
     total: 520,
     more: false,
-    comments: [{ id: "kg_c1", user: { name: "酷狗热评" }, text: "这是酷狗平台的评论", likes: 88, time: 1700000000000 }]
+    comments: [{ id: "c_rec", user: { name: "酷狗热评" }, text: "这是酷狗平台的评论", likes: 88, time: 1700000000000 }]
   };
 }
 `), 0o644); err != nil {
@@ -1108,6 +1131,10 @@ export function commentReplies({ id, commentId }) {
   };
 }
 export function albumComments({ id, sort, cursor }) {
+  if (sort === "recommend") return {
+    total: 5110, sorts: ["recommend", "hot", "new"],
+    comments: [{ id: "ac1", text: "网易云专辑推荐评论" }]
+  };
   if (cursor === "p2|alHot#20") {
     return {
       total: 5110,
@@ -1218,7 +1245,14 @@ export function trackStats({ id }) {
 	if err := w.Click("酷狗音乐 Lite"); err != nil {
 		t.Fatalf("click 酷狗音乐 Lite comment pill: %v", err)
 	}
-	w.until(func() bool { return w.HasText("这是酷狗平台的评论") })
+	w.until(func() bool { return w.HasText("这是酷狗平台的评论") || w.HasText("wrong track sort") })
+	if w.HasText("wrong track sort") || w.HasText("这是网易云推荐评论") {
+		t.Error("track comments leaked the previous platform's order or rows")
+	}
+	if err := w.Click("网易云音乐"); err != nil {
+		t.Fatal(err)
+	}
+	w.until(func() bool { return w.HasText("这是网易云推荐评论") })
 
 	// Clicking the view-album button beside the selectable album name closes Now Playing and navigates to the fallback NetEase Album page.
 	if err := w.Click("查看专辑"); err != nil {
@@ -1252,10 +1286,24 @@ export function trackStats({ id }) {
 	w.until(func() bool {
 		return w.HasText("专辑一级回复") && w.HasText("专辑二级回复") && w.HasText("▸ @专辑回复甲")
 	})
+	if err := w.Click("推荐"); err != nil {
+		t.Fatal(err)
+	}
+	w.until(func() bool { return w.HasText("网易云专辑推荐评论") })
 	if err := w.Click("酷狗音乐 Lite"); err != nil {
 		t.Fatalf("switch album comments to Kugou: %v", err)
 	}
-	w.until(func() bool { return w.HasText("这是酷狗平台的专辑评论") })
+	w.until(func() bool { return w.HasText("这是酷狗平台的专辑评论") || w.HasText("wrong album sort") })
+	if w.HasText("wrong album sort") || w.HasText("网易云专辑推荐评论") {
+		t.Error("album comments leaked the previous platform's order or rows")
+	}
+	if w.HasText("5110 条评论") {
+		t.Error("an album source without a count inherited the previous source's total")
+	}
+	if err := w.Click("网易云音乐"); err != nil {
+		t.Fatal(err)
+	}
+	w.until(func() bool { return w.HasText("网易云专辑推荐评论") })
 
 	// Navigate to Artist page and verify Artist bio can also switch between NetEase and Kugou!
 	w.app.Navigation.Go(navigation.Route{Page: navigation.Artist, ID: "6452", Source: "netease"})
@@ -1632,4 +1680,126 @@ func TestNowPlayingAddWithRecoveredCatalogTitle(t *testing.T) {
 	w.step(400 * time.Millisecond)
 	openMenu()
 	w.requirePlaylistState("另一个版本", true)
+}
+
+func TestMatchFailureDoesNotLookLikeMissingComments(t *testing.T) {
+	for _, tc := range []struct{ name, failure, want string }{
+		{"offline", "throw Error('offline')", "加载失败"},
+		{"challenge", "throw Object.assign(Error('challenge'),{code:'verification_required'})", "请在官方客户端完成安全验证"},
+		{"legacy", "throw Object.assign(Error('网易云要求安全验证，请先在网易云官方客户端完成验证，再稍后扫码重试'),{code:'failed'})", "平台触发了安全检查。若持续受限，请在官方客户端查看是否需要验证。"},
+		{"limited", "throw Error('HTTP 429')", "请求过于频繁"},
+		{"absent", "return {tracks:[],albums:[]}", "未获取到评论"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := writeQualityPlugin(t, "base", "", "export function stream(){} export function comments(){return {total:0,comments:[]}}")
+			w, _ := openWithOnlineQuality(t, dir, "base", newTestQualityStreams())
+			w.playback.Play(playback.Songs{Tracks: []*model.Track{{Source: "base", ID: "t", Title: "出航", Artists: []model.ArtistRef{{Name: "橋本慎"}}, Album: model.AlbumRef{Name: "銀河英雄伝説 Die Neue These オリジナルサウンドトラック 1"}, Duration: 252813 * time.Millisecond}}}, 0)
+			w.step(200 * time.Millisecond)
+			other := writeQualityPlugin(t, "netease", "", `
+    export function search(){
+      if(!host.setting("online")){`+tc.failure+`}
+      return {tracks:[{id:"n",name:"出航",artists:[{name:"橋本しん"}],album:{name:"銀河英雄伝説 Die Neue These オリジナルサウンドトラック 1"},duration:252773}]}
+    }
+    export function comments(){return {total:1,comments:[{id:"c",text:"Recovered comment",user:{name:"N"}}]}}
+    export function qualities(){return [{id:"high",available:true}]}
+    export function stream(){}
+    `)
+			if err := os.WriteFile(filepath.Join(other, "plugin.json"), []byte(`{"id":"netease","name":"Other","version":"1.0.0","main":"index.js"}`), 0644); err != nil {
+				t.Fatal(err)
+			}
+			pkg, err := w.plugins.Installer.FromFolder(other)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = w.plugins.Install(pkg); err != nil {
+				t.Fatal(err)
+			}
+			w.step(200 * time.Millisecond)
+			if tc.name == "limited" || tc.name == "challenge" || tc.name == "legacy" {
+				btn, _ := hasQualityButton(w)
+				if err := w.Click(btn); err != nil {
+					t.Fatal(err)
+				}
+				w.until(func() bool { return w.HasText(tc.want) })
+				if err := w.Click(btn); err != nil {
+					t.Fatal(err)
+				}
+				w.step(200 * time.Millisecond)
+			}
+			w.app.Navigation.OpenNowPlaying(navigation.Comments)
+			w.until(func() bool { return w.HasText("Other") })
+			w.step(500 * time.Millisecond)
+			if err := w.Click("Other"); err != nil {
+				t.Fatal(err)
+			}
+			w.until(func() bool { return w.HasText(tc.want) })
+			if tc.name == "offline" {
+				if err := w.plugins.Plugin("netease").SetSetting("online", "yes"); err != nil {
+					t.Fatal(err)
+				}
+				if err := w.Click("重试"); err != nil {
+					t.Fatal(err)
+				}
+				w.until(func() bool { return w.HasText("Recovered comment") && w.HasText("近似匹配") })
+			}
+		})
+	}
+}
+
+func TestOpenCommentsFollowTrackAndProviderWithReusedIDs(t *testing.T) {
+	dir := writeQualityPlugin(t, "multisource", "", `
+export function stream() {}
+export function comments({ id, sort }) {
+  return {
+    sorts: ["recommend", "hot", "new"],
+    comments: [{ id: "same", text: id + " " + sort, user: { name: "Listener" } }]
+  };
+}`)
+	w, _ := openWithOnlineQuality(t, dir, "multisource", newTestQualityStreams())
+	var previous string
+	for _, id := range []string{"netease:42", "qq:42", "qq:43", "netease:42"} {
+		track := &model.Track{Source: "multisource", ID: id, Title: "Same title", Duration: 180 * time.Second}
+		w.playback.Play(playback.Songs{Tracks: []*model.Track{track}}, 0)
+		if previous == "" {
+			w.app.Navigation.OpenNowPlaying(navigation.Comments)
+		}
+		w.until(func() bool { return w.HasText(id + " hot") })
+		w.step(500 * time.Millisecond)
+		if previous != "" && w.HasText(previous) {
+			t.Fatalf("still showing %q on %s", previous, id)
+		}
+		for _, order := range []struct{ label, key string }{{"最新", "new"}, {"推荐", "recommend"}} {
+			if err := w.Click(order.label); err != nil {
+				t.Fatal(err)
+			}
+			previous = id + " " + order.key
+			w.until(func() bool { return w.HasText(previous) })
+		}
+	}
+}
+
+func TestCommentReplyFailureRetainsPreviewsAndRetriesInPlace(t *testing.T) {
+	dir := writeQualityPlugin(t, "base", "", `
+export function stream() {}
+export function comments() {
+  return {comments: [{id:"top",text:"Top",replyCount:3,replies:[{id:"preview",text:"Preview"}]}]}
+}
+let attempts = 0
+export function commentReplies({id,commentId,offset}) {
+  if (++attempts === 1) throw Error("Replies unavailable")
+  return {comments: [{id:"real",text:id+"/"+commentId+"/"+offset}]}
+}`)
+	w, _ := openWithOnlineQuality(t, dir, "base", newTestQualityStreams())
+	w.playback.Play(playback.Songs{Tracks: []*model.Track{{Source: "base", ID: "42", Title: "Song"}}}, 0)
+	w.app.Navigation.OpenNowPlaying(navigation.Comments)
+	w.until(func() bool { return w.HasText("展开 3 条回复") })
+	w.step(500 * time.Millisecond)
+	if err := w.Click("展开 3 条回复"); err != nil {
+		t.Fatal(err)
+	}
+	w.until(func() bool { return w.HasText("Preview") && w.HasText("重试") })
+	if err := w.Click("重试"); err != nil {
+		t.Fatal(err)
+	}
+	w.until(func() bool { return w.HasText("42/top/0") && !w.HasText("重试") })
 }

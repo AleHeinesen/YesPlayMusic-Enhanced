@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"fmt"
 	"net/url"
 	"time"
 )
@@ -55,6 +56,10 @@ func (s ImageSet) Pick(px int, original string) string {
 
 // ErrSourceVerification requires user action in the official client.
 var ErrSourceVerification = errors.New("source requires security verification")
+
+// ErrSourceSecurityCheck is a legacy challenge with no explicit action code.
+// Keep the same block on automatic retries and playlist writes.
+var ErrSourceSecurityCheck = fmt.Errorf("unspecified security check: %w", ErrSourceVerification)
 
 // SourceErrorKind says what went wrong with a source.
 type SourceErrorKind int

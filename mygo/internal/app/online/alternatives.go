@@ -72,17 +72,25 @@ var AutoBestTimeout = 2500 * time.Millisecond
 // QualityCandidate represents one playable audio quality option from a
 // specific source plugin for a track.
 type QualityCandidate struct {
-	Source      string
-	TrackID     string
-	Option      model.QualityOption
-	Approximate bool
-	checkedAt   time.Time
-	retries     *playbackPlan
+	Source        string
+	TrackID       string
+	Option        model.QualityOption
+	Approximate   bool
+	checkedAt     time.Time
+	deliveredRank int // A confirmed downgrade during this comparison, or zero.
+	retries       *playbackPlan
 }
 
 func (c QualityCandidate) playable() bool {
 	return c.Source != "" && c.TrackID != "" && model.ValidQualityID(c.Option.ID) &&
 		!model.IsProcessedQuality(c.Option.ID) && !c.Option.Unavailable
+}
+
+func (c QualityCandidate) rank() int {
+	if c.deliveredRank > 0 {
+		return c.deliveredRank
+	}
+	return QualityRank(c.Option)
 }
 
 // QualityRank maps a quality option to a cross-platform comparable tier rank
@@ -142,7 +150,7 @@ func betterQualityCandidate(a, b QualityCandidate, currentSource string) bool {
 	if a.Approximate != b.Approximate {
 		return !a.Approximate
 	}
-	if ra, rb := QualityRank(a.Option), QualityRank(b.Option); ra != rb {
+	if ra, rb := a.rank(), b.rank(); ra != rb {
 		return ra > rb
 	}
 	if av, bv := a.Option.SizeVerified && a.Option.Size > 0, b.Option.SizeVerified && b.Option.Size > 0; av != bv {
@@ -518,6 +526,25 @@ func (c *Content) PeekMatchMeta(source string, t *model.Track) (MatchMeta, bool)
 // automatic selection, recording identity, cover art or playlist writes.
 var suggestionPolicy = Policy{Fresh: 10 * time.Minute, MaxAge: time.Hour, DiskOnly: true}
 
+// A completed lookup can supply a short-lived display hint even when it
+// cannot authorize automatic playback. The menu still checks availability
+// before offering it. Keep this separate from checked manual suggestions.
+var previewPolicy = Policy{Fresh: 30 * time.Second, MaxAge: 30 * time.Second, Memory: true}
+
+func (c *Content) savePreview(key string, gen uint64, m MatchMeta, stats trackmatch.RecallStats) {
+	if !m.Approximate || m.TrackID == "" || stats.Failures != 0 || stats.RateLimited || stats.BudgetExhausted || stats.Verified != 0 {
+		return
+	}
+	matchStore(c.Data, key+"/preview", previewPolicy, m, gen)
+}
+
+func (c *Content) matchPreview(key string) (MatchMeta, bool) {
+	if m, ok := peekMatch[MatchMeta](c.Data, key+"/preview", previewPolicy); ok && m.Approximate && m.TrackID != "" {
+		return *m, true
+	}
+	return MatchMeta{}, false
+}
+
 func (c *Content) PlaybackMatch(source, id string, t *model.Track) (MatchMeta, bool) {
 	if t == nil || source == "" || id == "" {
 		return MatchMeta{}, false
@@ -599,6 +626,7 @@ func (c *Content) matchTrackCandidatesInSource(src *plugin.Source, t *model.Trac
 	}
 	if ctx.Err() == nil && stats.Failures == 0 {
 		c.saveIdentity(key, gen, out, stats)
+		c.savePreview(key, gen, out[0], stats)
 	}
 	return out, nil
 }
@@ -690,10 +718,20 @@ func (c *Content) resolveAlternative(ctx context.Context, src *plugin.Source, t 
 				return AlternativeSource{}, false, err
 			}
 		}
+		if m, ok := c.matchPreview(key); ok {
+			if valid, err := check(m.TrackID, m.Evidence.Playable); valid {
+				if ctx.Err() == nil && key == c.identityKey(src.ID(), t) {
+					matchStore(c.Data, key+"/suggestion", suggestionPolicy, m, gen)
+				}
+				return accept(m)
+			} else if err != nil {
+				return AlternativeSource{}, false, err
+			}
+		}
 	}
 	verified := func(v trackmatch.Candidate) (bool, error) { return check(v.Track.ID, v.Score.Playable) }
 	var stats trackmatch.RecallStats
-	rows, err := c.recallPlayback(ctx, src, t, trackmatch.RecallOptions{Verify: verified, Limit: maxMatchCandidates, ReturnAlternatives: manual, Observe: func(v trackmatch.RecallStats) { stats = v }}, options)
+	rows, err := c.recallPlayback(ctx, src, t, trackmatch.RecallOptions{Verify: verified, Limit: maxMatchCandidates, ReturnAlternatives: true, Observe: func(v trackmatch.RecallStats) { stats = v }}, options)
 	if err != nil {
 		return AlternativeSource{}, false, err
 	}
@@ -702,6 +740,11 @@ func (c *Content) resolveAlternative(ctx context.Context, src *plugin.Source, t 
 			matchStore(c.Data, key+"/empty", emptyMatchPolicy, true, gen)
 		}
 		return AlternativeSource{}, false, nil
+	}
+	// Requesting alternatives only exposes candidates already ranked by
+	// recall. An automatic lookup may supply a preview but never select it.
+	if ctx.Err() == nil && key == c.identityKey(src.ID(), t) {
+		c.savePreview(key, gen, candidateMeta(rows[0]), stats)
 	}
 	for _, row := range rows {
 		meta := candidateMeta(row)
@@ -783,7 +826,7 @@ func (c *Content) AlternativeQualityUpdates(t *model.Track, exclude []string, pr
 			}()
 		}
 		var out []AlternativeSource
-		var firstErr error
+		var failures []error
 		for i := range candidates {
 			sl := <-results
 			if sl.ok {
@@ -793,11 +836,11 @@ func (c *Content) AlternativeQualityUpdates(t *model.Track, exclude []string, pr
 					snapshot := slices.Clone(out)
 					c.Post(func() { progress(snapshot) })
 				}
-			} else if sl.err != nil && firstErr == nil {
-				firstErr = sl.err
+			} else if sl.err != nil {
+				failures = append(failures, sl.err)
 			}
 		}
-		c.Post(func() { done(out, firstErr) })
+		c.Post(func() { done(out, errors.Join(failures...)) })
 	}()
 }
 
@@ -844,8 +887,8 @@ func (c *Content) matchAlbumInSource(src *plugin.Source, a *model.Album, albumKe
 		}
 		unverified = seen
 	}
-	if p.limited {
-		return MatchMeta{}, false, trackmatch.ErrRateLimited
+	if p.limitErr != nil {
+		return MatchMeta{}, false, p.limitErr
 	}
 	if ctx.Err() != nil {
 		return MatchMeta{}, false, ctx.Err()
@@ -860,7 +903,7 @@ func (c *Content) matchAlbumInSource(src *plugin.Source, a *model.Album, albumKe
 		}
 		return *m, true, nil
 	}
-	best, tier, err := searchBestAlbumMatch(src, a)
+	best, tier, err := c.searchBestAlbumMatch(ctx, src, a)
 	if err != nil {
 		return MatchMeta{}, false, err
 	}
@@ -1191,7 +1234,7 @@ func searchAlbumViaTracks(src *plugin.Source, a *model.Album) (*model.Album, boo
 	return top.album, !sameTitle, true
 }
 
-func searchBestAlbumMatch(src *plugin.Source, a *model.Album) (*model.Album, int, error) {
+func (c *Content) searchBestAlbumMatch(ctx context.Context, src *plugin.Source, a *model.Album) (*model.Album, int, error) {
 	name := strings.TrimSpace(a.Name)
 	if name == "" {
 		return nil, 0, nil
@@ -1226,7 +1269,13 @@ func searchBestAlbumMatch(src *plugin.Source, a *model.Album) (*model.Album, int
 	var lastErr error
 	succeeded := false
 	for _, q := range queries {
-		res, err := src.Search(q, model.SearchAlbums, 0)
+		key := c.matchSpace(src.ID(), a.Source, "") + "album-query/" + matchDigest(q)
+		res, err := sharedMatchRequest(ctx, c, src.ID(), key, func(work context.Context) (*model.SearchResult, error) {
+			return src.SearchContext(work, q, model.SearchAlbums, 0, "", true)
+		})
+		if errors.Is(err, trackmatch.ErrRateLimited) {
+			return nil, 0, err
+		}
 		if err != nil {
 			lastErr = err
 			continue

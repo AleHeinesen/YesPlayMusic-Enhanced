@@ -286,10 +286,34 @@ func (n *Page) comments() {
 	}
 	targets := ui.NewSignalFunc(initialList, nil)
 	activeSrc := ui.NewSignal("")
-	sort := ui.NewSignal("hot")
+	selectedSort := widget.CommentOrders{}
+
+	livePage := true
+	ui.OnCleanup(func() { livePage = false })
+	attempted := widget.MatchRetries{}
+	retry := func(source string) {
+		list := slices.Clone(targets.Peek())
+		for i, ct := range list {
+			if ct.Source != source || !ct.Issue.Failed || ct.Loading {
+				continue
+			}
+			ct.Issue = online.MatchIssue{}
+			ct.Loading = true
+			list[i] = ct
+			targets.Set(list)
+			n.Content.ResolveCommentSources(t, []online.CommentTarget{ct}, func(result []online.CommentTarget) {
+				if livePage {
+					next := slices.Clone(targets.Peek())
+					next[i] = result[0]
+					targets.Set(next)
+				}
+			})
+			return
+		}
+	}
 
 	n.Content.CommentSources(t, func(list []online.CommentTarget) {
-		if len(list) > 0 {
+		if livePage && len(list) > 0 {
 			targets.Set(list)
 		}
 	})
@@ -388,15 +412,17 @@ func (n *Page) comments() {
 			order       string
 			loading     bool
 			unsupported bool
+			issue       online.MatchIssue
 		}
 		ui.DynamicOn(func() feedState {
 			ct := currentTarget()
 			return feedState{
 				source:      ct.Source,
 				trackID:     ct.TrackID,
-				order:       sort.Get(),
+				order:       selectedSort.For(ct.Source).Get(),
 				loading:     ct.Loading,
 				unsupported: ct.Unsupported,
+				issue:       ct.Issue,
 			}
 		}, func(state feedState) {
 			var selected *commentCount
@@ -419,11 +445,19 @@ func (n *Page) comments() {
 			if state.loading || state.unsupported || state.trackID == "" {
 				selected = newCommentCount(online.CommentScope{}, -1)
 			}
+			if state.issue.Failed {
+				attempted.Notice(state.source, state.issue, func() { retry(state.source) })
+				return
+			}
 			if state.loading {
 				ui.Text(l10n.StateLoading()).Style(s.MarginTop(24), theme.Text(15, 600, theme.Body), s.TextColor(white(0.5)))
 				return
 			}
-			if state.unsupported || state.trackID == "" {
+			if state.unsupported {
+				ui.Text(l10n.CommentPluginUnsupported()).Style(s.MarginTop(24), theme.Text(15, 600, theme.Body), s.TextColor(white(0.5)))
+				return
+			}
+			if state.trackID == "" {
 				ui.Text(l10n.CommentUnavailable()).Style(s.MarginTop(24), theme.Text(15, 600, theme.Body), s.TextColor(white(0.5)))
 				return
 			}
@@ -455,7 +489,7 @@ func (n *Page) comments() {
 						k := key
 						label := sortOrderLabel(k)
 						on := k == order
-						ui.ButtonBase().Label(label).AccessSelected(func() bool { return on }).OnClick(func() { sort.Set(k) }).Group().Children(func() {
+						ui.ButtonBase().Label(label).AccessSelected(func() bool { return on }).OnClick(func() { selectedSort.For(source).Set(k) }).Group().Children(func() {
 							look := s.Of(s.TextColor(white(0.5)), s.GroupHover(s.TextColor(white(0.75))))
 							if on {
 								look = s.TextColor(theme.White)
@@ -657,6 +691,9 @@ func (n *Page) commentRepliesSection(source, trackID string, parent *shownCommen
 				})
 				ui.Show(parent.repliesLoading.Get, func() {
 					ui.Text(l10n.StateLoading()).Style(theme.Text(12, 500, theme.Body), s.TextColor(white(0.45)))
+				})
+				widget.CommentReplyError(parent.repliesErr, white(0.65), func() {
+					n.loadFloorReplies(source, trackID, parent, parent.repliesLoaded)
 				})
 				ui.Row().Style(s.Align(s.Center), s.Gap(16)).Children(func() {
 					ui.Show(func() bool { return parent.repliesMore.Get() && !parent.repliesLoading.Get() }, func() {

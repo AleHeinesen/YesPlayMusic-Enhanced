@@ -2,6 +2,7 @@ package online
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
@@ -94,18 +95,33 @@ func (c *Content) observeCachedOptions(source, id string, opts []model.QualityOp
 			continue
 		}
 		key := s.keyForTarget(source, id, opt.ID)
-		if st, ok := s.Audio.Peek(key); ok && !downgraded(st.Quality, opt) {
+		if st, ok := s.Audio.Peek(key); ok && !downgraded(st, opt) {
 			c.ObserveAudio(key, streamFacts(st))
 		}
 	}
 }
 
-func downgraded(delivered string, requested model.QualityOption) bool {
-	rank := QualityRank(model.QualityOption{ID: delivered})
+// A plugin can fall back to a lower tier without failing the request.
+// Treat an unknown tier as inconclusive. A lossy codec, however, cannot
+// deliver lossless audio even if the plugin echoes the requested ID.
+func deliveredQuality(st *model.AudioStream) string {
+	switch strings.ToLower(st.Type) {
+	case "mp3", "aac", "opus", "vorbis":
+		if strings.EqualFold(st.Quality, "standard") || (st.BitRate > 0 && st.BitRate < 256000 && !strings.EqualFold(st.Quality, "high")) {
+			return "standard"
+		}
+		return "high"
+	}
+	return st.Quality
+}
+
+func downgraded(st *model.AudioStream, requested model.QualityOption) bool {
+	rank := QualityRank(model.QualityOption{ID: deliveredQuality(st)})
 	return rank > 0 && rank < QualityRank(requested)
 }
 
 type measuredTarget struct {
+	index     int
 	candidate QualityCandidate
 	key       string
 	stream    *model.AudioStream
@@ -113,18 +129,19 @@ type measuredTarget struct {
 	usable    bool
 }
 
-// Inspect only tied, eligible options. Resolve URLs silently and reuse the
-// winner once so the player opens the same file that was compared.
+// Inspect tied, eligible options and annotate this decision's candidates
+// with confirmed downgrades. Keep their original request IDs for playback
+// and reuse the tickets so a comparison never opens a different file.
 func (c *Content) selectBest(all []QualityCandidate, source string, deadline time.Time) (QualityCandidate, bool) {
 	best, ok := SelectBestQuality(all, source)
 	s := c.QualityStreams
 	if !ok || s == nil || s.Audio == nil {
 		return best, ok
 	}
-	var tied []QualityCandidate
-	for _, v := range all {
-		if v.playable() && v.Approximate == best.Approximate && QualityRank(v.Option) == QualityRank(best.Option) {
-			tied = append(tied, v)
+	var tied []int
+	for i, v := range all {
+		if v.playable() && v.Approximate == best.Approximate && v.rank() == best.rank() {
+			tied = append(tied, i)
 		}
 	}
 	if len(tied) < 2 || !time.Now().Before(deadline) {
@@ -143,7 +160,8 @@ func (c *Content) selectBest(all []QualityCandidate, source string, deadline tim
 	slots := m.slots
 	m.mu.Unlock()
 	results := make(chan measuredTarget, len(tied))
-	for _, v := range tied {
+	for _, i := range tied {
+		v := all[i]
 		key := s.keyForTarget(v.Source, v.TrackID, v.Option.ID)
 		go func() {
 			select {
@@ -152,16 +170,29 @@ func (c *Content) selectBest(all []QualityCandidate, source string, deadline tim
 			case <-ctx.Done():
 				return
 			}
-			res := measuredTarget{candidate: v, key: key}
+			res := measuredTarget{index: i, candidate: v, key: key}
 			res.inspect(ctx, s)
 			results <- res
 		}()
 	}
 	var winner measuredTarget
+	var fallback QualityCandidate
 	for range tied {
 		select {
 		case r := <-results:
 			if !r.usable {
+				// Previously confirmed fallbacks must not consume the
+				// entire retry budget ahead of untested higher tiers.
+				if r.candidate.deliveredRank == 0 {
+					continue
+				}
+				all[r.index].deliveredRank = r.candidate.deliveredRank
+				if fallback.Source == "" || betterQualityCandidate(r.candidate, fallback, source) {
+					fallback = r.candidate
+				}
+				if r.stream != nil {
+					s.keepPreview(r.key, r.stream)
+				}
 				continue
 			}
 			c.ObserveAudio(r.key, r.facts)
@@ -178,6 +209,11 @@ func (c *Content) selectBest(all []QualityCandidate, source string, deadline tim
 	}
 done:
 	if winner.key == "" {
+		// Start with one playable ticket in hand. OpenPlayback can then
+		// try higher tiers without losing it if the retry budget runs out.
+		if fallback.Source != "" {
+			return fallback, true
+		}
 		return best, true
 	}
 	if winner.stream != nil {
@@ -210,7 +246,8 @@ func (r *measuredTarget) inspect(ctx context.Context, s *Streams) {
 		}
 	}
 	// A downgrade cannot win a size comparison for the requested tier.
-	if downgraded(st.Quality, v.Option) {
+	if downgraded(st, v.Option) {
+		r.candidate.deliveredRank = QualityRank(model.QualityOption{ID: deliveredQuality(st)})
 		return
 	}
 	r.usable = true

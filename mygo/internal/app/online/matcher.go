@@ -2,6 +2,7 @@ package online
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
 	"reflect"
@@ -96,6 +97,8 @@ type sourceRecallProvider struct {
 	provider, space          string
 	gen                      uint64
 	sample                   []*model.Track
+	pages                    map[string]*model.SearchResult
+	reused                   int
 	byID                     map[string][]*model.Track
 	observe                  func(*model.Track)
 	partial, failed          bool
@@ -145,15 +148,27 @@ func (p *sourceRecallProvider) noteLimit(err error) {
 	}
 }
 
+// A budget stop cannot establish an empty match. Briefly retain just the
+// completed search pages so another view can rerank them or ask for more.
+// Playback rights, playlist checks and failed requests never use this cache.
+var matchPagePolicy = Policy{Fresh: 15 * time.Second, MaxAge: 15 * time.Second, Memory: true}
+
 func (p *sourceRecallProvider) search(query string, kind model.SearchKind, offset int) (*model.SearchResult, error) {
 	if !p.permitCall() {
 		return nil, nil
 	}
-	key := p.space + "query/" + string(kind) + "/" + strconv.Itoa(offset) + "/" + matchDigest(query)
-	res, err := sharedProviderRequest(p.ctx, p.c, p.src.ID(), p.provider, key, func(ctx context.Context) (*model.SearchResult, error) {
+	page := string(kind) + "/" + strconv.Itoa(offset) + "/" + matchDigest(query)
+	if cached := p.pages[page]; cached != nil {
+		p.reused++
+		return cached, nil
+	}
+	res, err := sharedProviderRequest(p.ctx, p.c, p.src.ID(), p.provider, p.space+"query/"+page, func(ctx context.Context) (*model.SearchResult, error) {
 		return p.src.SearchContext(ctx, query, kind, offset, p.provider, true)
 	})
 	if err == nil && res != nil && !res.Partial && p.c != nil {
+		if p.pages != nil {
+			p.pages[page] = res
+		}
 		p.sample = append(p.sample, res.Tracks[:min(len(res.Tracks), 2048-len(p.sample))]...)
 	}
 	if err != nil {
@@ -455,11 +470,21 @@ func (c *Content) recallObserved(ctx context.Context, src *plugin.Source, t *mod
 		limit = trackMatcher.Tables.Config.Recall.MaxProviderCalls
 	}
 	prov := &sourceRecallProvider{catalog: opts.Catalog, target: t, remaining: limit, c: c, src: src, ctx: queryCtx, provider: provider, observe: observe}
+	var savePages string
 	if c != nil {
 		prov.space = c.matchSpace(src.ID(), t.Source, provider)
 		prov.gen = matchGeneration(c.Data)
 		opts.Frequency = c.frequency(prov.space)
 		if c.Data != nil {
+			if !opts.Catalog && observe == nil {
+				key := prov.space + "pages/" + inputKey(t)
+				if pages, ok := peekMatch[map[string]*model.SearchResult](c.Data, key, matchPagePolicy); ok {
+					prov.pages = *pages
+				} else {
+					savePages = key
+					prov.pages = make(map[string]*model.SearchResult)
+				}
+			}
 			if observe == nil {
 				prov.warm = prov.cachedRelease()
 				if prov.warm == nil && prov.catalog && provider != "" {
@@ -490,7 +515,9 @@ func (c *Content) recallObserved(ctx context.Context, src *plugin.Source, t *mod
 			if prov.verified != nil && prov.original(v.Track) == prov.verified {
 				return true, nil
 			}
-			return verify(v)
+			ok, err := verify(v)
+			prov.noteLimit(err)
+			return ok, err
 		}
 	}
 	opts.Context = ctx
@@ -500,6 +527,11 @@ func (c *Content) recallObserved(ctx context.Context, src *plugin.Source, t *mod
 		stats.Cached = stats.Cached || prov.link != nil && stats.Calls == 0
 		stats.BudgetExhausted = stats.BudgetExhausted || prov.exhausted
 		stats.RateLimited = stats.RateLimited || prov.limited
+		if savePages != "" && len(prov.pages) > 0 && stats.BudgetExhausted && stats.Failures == 0 && !prov.partial && !prov.failed && !stats.RateLimited && queryCtx.Err() == nil {
+			if raw, err := json.Marshal(prov.pages); err == nil && len(raw) <= 512<<10 {
+				c.Data.store(savePages, matchPagePolicy, raw, prov.gen)
+			}
+		}
 		if prior != nil {
 			report := stats
 			// RecallStats has no separate incomplete-result flag.
@@ -509,13 +541,13 @@ func (c *Content) recallObserved(ctx context.Context, src *plugin.Source, t *mod
 			prior(report)
 		}
 		if stats.Elapsed >= time.Second || stats.BudgetExhausted || ctx.Err() != nil || stats.Failures > 0 || prov.partial {
-			log.Printf("match: source=%s calls=%d candidates=%d checked=%d cached=%t exhausted=%t path=%s elapsed=%s canceled=%t failures=%d unsupported=%d limited=%t partial=%t", src.ID(), stats.Calls, stats.Candidates, stats.Verified, stats.Cached, stats.BudgetExhausted, stats.Path, stats.Elapsed.Round(time.Millisecond), ctx.Err() != nil, stats.Failures, stats.Unsupported, stats.RateLimited, prov.partial)
+			log.Printf("match: source=%s calls=%d reused=%d candidates=%d checked=%d cached=%t exhausted=%t path=%s elapsed=%s canceled=%t failures=%d unsupported=%d limited=%t partial=%t", src.ID(), stats.Calls, prov.reused, stats.Candidates, stats.Verified, stats.Cached, stats.BudgetExhausted, stats.Path, stats.Elapsed.Round(time.Millisecond), ctx.Err() != nil, stats.Failures, stats.Unsupported, stats.RateLimited, prov.partial)
 		}
 	}
 	cands, err := trackMatcher.RecallWithOptions(prov, toMatchTrack(t), opts)
 	// Release inspection may be nested inside a successful song search.
 	// Preserve the actual cause even if recall reports an empty result.
-	if prov.limitErr != nil && (opts.Catalog || len(cands) == 0) {
+	if prov.limitErr != nil && (opts.Catalog || len(cands) == 0 || !cands[0].Score.Confident) {
 		return nil, prov.limitErr
 	}
 	if err != nil {

@@ -144,7 +144,7 @@ func (p *Playback) SwitchQuality(source, quality string, commit func(), onResult
 		finish(StreamInfo{}, nil)
 		return
 	}
-	p.switchStream(t, source, "", quality, commit, onResult)
+	p.switchStream(t, &qualityTarget{source: source, quality: quality}, commit, onResult)
 }
 
 // SwitchTrackQuality switches the currently playing track matching trackKey to
@@ -152,6 +152,18 @@ func (p *Playback) SwitchQuality(source, quality string, commit func(), onResult
 // and rolling back if resolution or opening fails. When trackKey is not
 // currently loaded, commit runs immediately.
 func (p *Playback) SwitchTrackQuality(trackKey, source, trackID, quality string, commit func(), onResult func(StreamInfo, error)) {
+	p.switchTrackQuality(trackKey, &qualityTarget{source, trackID, quality}, commit, onResult)
+}
+
+// SwitchAutoQuality runs normal playback resolution, including verification
+// of the delivered tier. A manual switch always uses its explicit target.
+func (p *Playback) SwitchAutoQuality(trackKey string, commit func(), onResult func(StreamInfo, error)) {
+	p.switchTrackQuality(trackKey, nil, commit, onResult)
+}
+
+type qualityTarget struct{ source, id, quality string }
+
+func (p *Playback) switchTrackQuality(trackKey string, target *qualityTarget, commit func(), onResult func(StreamInfo, error)) {
 	finish := func(info StreamInfo, err error) {
 		if onResult != nil {
 			onResult(info, err)
@@ -171,10 +183,10 @@ func (p *Playback) SwitchTrackQuality(trackKey, source, trackID, quality string,
 		finish(StreamInfo{}, nil)
 		return
 	}
-	p.switchStream(t, source, trackID, quality, commit, onResult)
+	p.switchStream(t, target, commit, onResult)
 }
 
-func (p *Playback) switchStream(t *model.Track, source, trackID, quality string, commit func(), onResult func(StreamInfo, error)) {
+func (p *Playback) switchStream(t *model.Track, target *qualityTarget, commit func(), onResult func(StreamInfo, error)) {
 	finish := func(info StreamInfo, err error) {
 		if onResult != nil {
 			onResult(info, err)
@@ -189,13 +201,16 @@ func (p *Playback) switchStream(t *model.Track, source, trackID, quality string,
 	p.stream.Set(marked)
 
 	resolve := func() (*model.AudioStream, error) {
-		if trackID != "" {
+		if target == nil {
+			return p.streams.Resolve(t)
+		}
+		if target.id != "" {
 			if ts, ok := p.streams.(TargetStreams); ok {
-				return ts.ResolveTarget(source, trackID, quality)
+				return ts.ResolveTarget(target.source, target.id, target.quality)
 			}
 		}
 		if qs, ok := p.streams.(QualityStreams); ok {
-			return qs.ResolveQuality(t, quality)
+			return qs.ResolveQuality(t, target.quality)
 		}
 		return p.streams.Resolve(t)
 	}
@@ -231,6 +246,12 @@ func (p *Playback) switchStream(t *model.Track, source, trackID, quality string,
 				ExpiresAt: st.ExpiresAt,
 				Gain:      p.gainOf(),
 				Resume:    false,
+			}
+			var source, quality string
+			if target == nil {
+				source, quality = p.playbackSource(t), p.requestedQualityFor(t)
+			} else {
+				source, quality = target.source, target.quality
 			}
 			nextInfo := streamInfoOf(t, source, quality, st)
 			p.switching = &pendingSwitch{

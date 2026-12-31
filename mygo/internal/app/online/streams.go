@@ -158,18 +158,84 @@ func (s *Streams) cached(key string) (*model.AudioStream, bool) {
 func (s *Streams) fresh(t *model.Track) (*model.AudioStream, error) {
 	if s.AutoBestEnabled != nil && s.AutoBestEnabled() && s.ResolveBest != nil {
 		if src, id, q, ok := s.ResolveBest(t); ok {
-			return s.automatic(t, src, id, q, s.freshOrCached)
+			return s.automatic(t, src, id, q, lookahead)
 		}
 	}
 	src, id := s.target(t)
-	return s.automatic(t, src, id, s.PreferredQuality(t), s.freshOrCached)
+	return s.automatic(t, src, id, s.PreferredQuality(t), lookahead)
 }
 
-func (s *Streams) freshOrCached(src, id, q string) (*model.AudioStream, error) {
-	if st, hit := s.Audio.Peek(s.keyForTarget(src, id, q)); hit {
-		return st, nil
+type streamUse int
+
+const (
+	playNow streamUse = iota
+	lookahead
+	reopen
+)
+
+// Resolve tickets first. Starting a proxy for every attempted tier would
+// retire a working stream when a later candidate fails or is even worse.
+func (s *Streams) automatic(t *model.Track, src, id, q string, use streamUse) (*model.AudioStream, error) {
+	type ticket struct {
+		key                 string
+		notify              bool
+		source, id, quality string
 	}
-	return s.freshTarget(src, id, q)
+	tickets := make(map[*model.AudioStream]ticket)
+	open := func(source, id, quality string) (*model.AudioStream, error) {
+		key := s.keyForTarget(source, id, quality)
+		var st *model.AudioStream
+		if use == lookahead {
+			st, _ = s.Audio.Peek(key)
+		} else {
+			st, _ = s.cached(key)
+		}
+		if st == nil && use == playNow {
+			st = s.take(key)
+		}
+		silent := false
+		if st == nil && use != reopen {
+			st = s.takePreview(key)
+			silent = st != nil
+		}
+		if st == nil {
+			lookup := s.Stream
+			if s.OpenPlayback != nil && s.Preview != nil {
+				lookup, silent = s.Preview, true
+			}
+			var err error
+			st, err = s.newTicket(lookup, source, id, quality)
+			if err != nil {
+				return nil, err
+			}
+		}
+		// Keep each result distinct even if a source reuses the same
+		// stream object across tiers. Never relabel a shared preview.
+		result := *st
+		if downgraded(st, model.QualityOption{ID: quality}) {
+			result.Quality = deliveredQuality(st)
+		}
+		tickets[&result] = ticket{key, silent, source, id, quality}
+		return &result, nil
+	}
+	var st *model.AudioStream
+	var err error
+	if s.OpenPlayback == nil {
+		st, err = open(src, id, q)
+	} else {
+		st, err = s.OpenPlayback(t, src, id, q, open)
+	}
+	if err != nil {
+		return nil, err
+	}
+	chosen := tickets[st]
+	if chosen.notify && s.Selected != nil {
+		s.Selected(chosen.source, chosen.id, chosen.quality)
+	}
+	if use == playNow {
+		return s.startStream(chosen.key, st), nil
+	}
+	return st, nil
 }
 
 func (s *Streams) freshTarget(source, id, quality string) (*model.AudioStream, error) {
@@ -182,11 +248,11 @@ func (s *Streams) freshTarget(source, id, quality string) (*model.AudioStream, e
 		}
 		return st, nil
 	}
-	return s.newTicket(source, id, quality)
+	return s.newTicket(s.Stream, source, id, quality)
 }
 
-func (s *Streams) newTicket(source, id, quality string) (*model.AudioStream, error) {
-	st, err := s.Stream(source, id, quality)
+func (s *Streams) newTicket(lookup Streamer, source, id, quality string) (*model.AudioStream, error) {
+	st, err := lookup(source, id, quality)
 	if err != nil {
 		return nil, err
 	}
@@ -206,32 +272,35 @@ func (p preloaded) valid(now time.Time) bool {
 // Ready is where a song plays from, when that is known without asking its
 // source.
 func (s *Streams) Ready(t *model.Track) (*model.AudioStream, bool) {
-	// A cached base tier must not bypass pending cross-source selection.
-	if s.AutoBestEnabled != nil && s.AutoBestEnabled() && s.ResolveBest != nil &&
-		s.OverrideQuality != nil && s.OverrideQuality(t) == "" {
+	// A cached base tier or a silent downgrade must not bypass comparison.
+	auto := s.AutoBestEnabled != nil && s.AutoBestEnabled() && s.ResolveBest != nil
+	if auto && s.OverrideQuality != nil && s.OverrideQuality(t) == "" {
 		return nil, false
 	}
-	key := s.Key(t)
-	if st, ok := s.cached(key); ok {
-		return st, true
+	q := s.PreferredQuality(t)
+	key := s.KeyFor(t, q)
+	st, ok := s.cached(key)
+	if !ok {
+		s.mu.Lock()
+		p, hit := s.preloaded[key]
+		s.mu.Unlock()
+		if !hit || !p.valid(s.now()) {
+			return nil, false
+		}
+		st = p.stream
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if p, ok := s.preloaded[key]; ok && p.valid(s.now()) {
-		return p.stream, true
+	if auto && downgraded(st, model.QualityOption{ID: q}) {
+		return nil, false
 	}
-	return nil, false
+	return st, true
 }
 
 // Reopen deliberately bypasses the preloaded link: the playback that
 // used it broke. A late response after the listener switches tracks must
 // not stop, replace or start a background download.
 func (s *Streams) Reopen(t *model.Track) (*model.AudioStream, error) {
-	if st, ok := s.cached(s.Key(t)); ok {
-		return st, nil
-	}
 	src, id := s.target(t)
-	return s.automatic(t, src, id, s.PreferredQuality(t), s.newTicket)
+	return s.automatic(t, src, id, s.PreferredQuality(t), reopen)
 }
 
 // Resolve finds where a song plays from at its active quality, asking its
@@ -240,7 +309,7 @@ func (s *Streams) Reopen(t *model.Track) (*model.AudioStream, error) {
 func (s *Streams) Resolve(t *model.Track) (*model.AudioStream, error) {
 	if s.AutoBestEnabled != nil && s.AutoBestEnabled() && s.ResolveBest != nil {
 		if src, id, q, ok := s.ResolveBest(t); ok {
-			return s.automatic(t, src, id, q, s.ResolveTarget)
+			return s.automatic(t, src, id, q, playNow)
 		}
 	}
 	baseSrc, baseID := s.target(t)
@@ -248,19 +317,19 @@ func (s *Streams) Resolve(t *model.Track) (*model.AudioStream, error) {
 	// target. Do not rediscover it or silently replace a manual choice.
 	if s.OverrideQuality != nil {
 		if q := s.OverrideQuality(t); model.ValidQualityID(q) {
-			return s.automatic(t, baseSrc, baseID, q, s.ResolveTarget)
+			return s.automatic(t, baseSrc, baseID, q, playNow)
 		}
 	}
 	skipBase := t.Unavailable && baseSrc == t.Source
 	if skipBase && s.FallbackTarget != nil {
 		if src, id, q, ok := s.FallbackTarget(t, baseSrc); ok {
-			return s.automatic(t, src, id, q, s.ResolveTarget)
+			return s.automatic(t, src, id, q, playNow)
 		}
 	}
 	st, err := s.ResolveTarget(baseSrc, baseID, s.QualityOf(baseSrc))
 	if err != nil && !errors.Is(err, context.Canceled) && !skipBase && s.FallbackTarget != nil {
 		if src, id, q, ok := s.FallbackTarget(t, baseSrc); ok {
-			return s.automatic(t, src, id, q, s.ResolveTarget)
+			return s.automatic(t, src, id, q, playNow)
 		}
 	}
 	return st, err
@@ -282,8 +351,8 @@ func (s *Streams) ResolveTarget(source, id, quality string) (*model.AudioStream,
 		quality = defaultQuality
 	}
 	key := s.keyForTarget(source, id, quality)
-	s.stopPlaying(key)
 	if st, ok := s.cached(key); ok {
+		s.stopPlaying(key)
 		return st, nil
 	}
 	st := s.take(key)
@@ -293,6 +362,11 @@ func (s *Streams) ResolveTarget(source, id, quality string) (*model.AudioStream,
 			return nil, err
 		}
 	}
+	return s.startStream(key, st), nil
+}
+
+func (s *Streams) startStream(key string, st *model.AudioStream) *model.AudioStream {
+	s.stopPlaying(key)
 	if s.Audio != nil && cache.Cacheable(st) {
 		s.mu.Lock()
 		var ctx context.Context
@@ -311,7 +385,7 @@ func (s *Streams) ResolveTarget(source, id, quality string) (*model.AudioStream,
 				s.mu.Unlock()
 			}
 			if proxied, ok := s.Audio.OpenStream(ctx, key, st, done); ok {
-				return proxied, nil
+				return proxied
 			}
 			go func() {
 				_ = s.Audio.CacheWith(ctx, key, st)
@@ -319,11 +393,11 @@ func (s *Streams) ResolveTarget(source, id, quality string) (*model.AudioStream,
 			}()
 		} else {
 			if proxied, ok := s.Audio.OpenStream(context.Background(), key, st, nil); ok {
-				return proxied, nil
+				return proxied
 			}
 		}
 	}
-	return st, nil
+	return st
 }
 
 // stopPlaying stops downloading and retires the proxy session of the song that

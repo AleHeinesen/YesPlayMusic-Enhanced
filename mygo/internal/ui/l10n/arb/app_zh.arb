@@ -2221,6 +2221,18 @@
   "@matchCreditsDiffer": {
     "description": "Reason for approximate track match. Artist credits differ."
   },
+  "matchRateLimited": "请求过于频繁",
+  "@matchRateLimited": {
+    "description": "A catalog temporarily refused further matching requests."
+  },
+  "matchRetryPending": "稍后自动重试",
+  "@matchRetryPending": {
+    "description": "The visible match lookup will retry once after the provider cooldown."
+  },
+  "matchSecurityCheck": "平台触发了安全检查。若持续受限，请在官方客户端查看是否需要验证。",
+  "@matchSecurityCheck": {
+    "description": "A legacy source reported a security check without specifying whether user action is required."
+  },
   "matchSecurityVerification": "请在官方客户端完成安全验证",
   "@matchSecurityVerification": {
     "description": "Playlist check blocked by a security challenge from the source."

@@ -17,7 +17,14 @@ import (
 
 const keptAlbumFeeds = 12
 
+type albumFeedKey struct {
+	scope online.CommentScope
+	order string
+}
+
 type albumCommentFeed struct {
+	key     albumFeedKey
+	created time.Time
 	items   *ui.Signal[[]*albumShownComment]
 	total   *ui.Signal[int]
 	more    *ui.Signal[bool]
@@ -56,22 +63,23 @@ func albumShown(c *model.Comment) *albumShownComment {
 	}
 }
 
-func (p *Pages) albumFeedOf(source, albumID, sort string, cmtTotal *ui.Signal[int]) *albumCommentFeed {
-	key := [3]string{source, albumID, sort}
+func (p *Pages) albumFeedOf(source, albumID, sort string) *albumCommentFeed {
+	key := albumFeedKey{p.Content.CommentScope(source, albumID), sort}
 	i := slices.Index(p.albumFeedKeys, key)
 	if i >= 0 {
-		p.albumFeedKeys = append(slices.Delete(p.albumFeedKeys, i, i+1), key)
-		f := p.albumFeeds[key]
-		if cmtTotal != nil && f.total.Peek() > 0 {
-			cmtTotal.Set(f.total.Peek())
+		p.albumFeedKeys = slices.Delete(p.albumFeedKeys, i, i+1)
+		if f := p.albumFeeds[key]; f.err.Peek() == nil && time.Since(f.created) < online.CommentFresh {
+			p.albumFeedKeys = append(p.albumFeedKeys, key)
+			return f
 		}
-		return f
 	}
 	if len(p.albumFeedKeys) >= keptAlbumFeeds {
 		delete(p.albumFeeds, p.albumFeedKeys[0])
 		p.albumFeedKeys = slices.Delete(p.albumFeedKeys, 0, 1)
 	}
 	f := &albumCommentFeed{
+		key:     key,
+		created: time.Now(),
 		items:   ui.NewSignalFunc[[]*albumShownComment](nil, nil),
 		total:   ui.NewSignal(0),
 		more:    ui.NewSignal(true),
@@ -80,24 +88,28 @@ func (p *Pages) albumFeedOf(source, albumID, sort string, cmtTotal *ui.Signal[in
 		sorts:   ui.NewSignalFunc([]string{"hot", "new"}, slices.Equal),
 	}
 	if p.albumFeeds == nil {
-		p.albumFeeds = map[[3]string]*albumCommentFeed{}
+		p.albumFeeds = map[albumFeedKey]*albumCommentFeed{}
 	}
 	p.albumFeeds[key], p.albumFeedKeys = f, append(p.albumFeedKeys, key)
-	p.askAlbumComments(source, albumID, sort, f, cmtTotal)
+	p.askAlbumComments(source, albumID, f)
 	return f
 }
 
-func (p *Pages) loadAlbumComments(source, albumID, sort string, f *albumCommentFeed, cmtTotal *ui.Signal[int]) {
+func (p *Pages) loadAlbumComments(source, albumID string, f *albumCommentFeed) {
 	if f.loading.Peek() || !f.more.Peek() {
 		return
 	}
 	f.loading.Set(true)
-	p.askAlbumComments(source, albumID, sort, f, cmtTotal)
+	p.askAlbumComments(source, albumID, f)
 }
 
-func (p *Pages) askAlbumComments(source, albumID, sort string, f *albumCommentFeed, cmtTotal *ui.Signal[int]) {
-	p.Content.AlbumCommentsOf(source, albumID, sort, len(f.items.Peek()), f.cursor, func(page *model.CommentPage, err error) {
+func (p *Pages) askAlbumComments(source, albumID string, f *albumCommentFeed) {
+	p.Content.AlbumCommentsOf(source, albumID, f.key.order, len(f.items.Peek()), f.cursor, func(page *model.CommentPage, err error) {
 		f.loading.Set(false)
+		if p.albumFeeds[f.key] != f || p.Content.CommentScope(source, albumID) != f.key.scope {
+			f.more.Set(false)
+			return
+		}
 		if err != nil || page == nil {
 			f.more.Set(false)
 			f.err.Set(err)
@@ -121,9 +133,8 @@ func (p *Pages) askAlbumComments(source, albumID, sort string, f *albumCommentFe
 		}
 		f.cursor = page.Cursor
 		f.more.Set(page.More && added > 0)
-		f.total.Set(page.Total)
-		if cmtTotal != nil && page.Total > 0 {
-			cmtTotal.Set(page.Total)
+		if page.TotalKnown || page.Total > 0 {
+			f.total.Set(page.Total)
 		}
 		f.items.Set(items)
 	})
@@ -199,10 +210,34 @@ func (p *Pages) albumCommentsPane(a *model.Album, cmtTotal *ui.Signal[int]) {
 	initialList := p.Content.AlbumCommentSourceSlots(a)
 	targets := ui.NewSignalFunc(initialList, nil)
 	activeSrc := ui.NewSignal("")
-	sort := ui.NewSignal("hot")
+	selectedSort := widget.CommentOrders{}
+
+	livePage := true
+	ui.OnCleanup(func() { livePage = false })
+	attempted := widget.MatchRetries{}
+	retry := func(source string) {
+		list := slices.Clone(targets.Peek())
+		for i, ct := range list {
+			if ct.Source != source || !ct.Issue.Failed || ct.Loading {
+				continue
+			}
+			ct.Issue = online.MatchIssue{}
+			ct.Loading = true
+			list[i] = ct
+			targets.Set(list)
+			p.Content.ResolveAlbumCommentSources(a, []online.AlbumCommentTarget{ct}, func(result []online.AlbumCommentTarget) {
+				if livePage {
+					next := slices.Clone(targets.Peek())
+					next[i] = result[0]
+					targets.Set(next)
+				}
+			})
+			return
+		}
+	}
 
 	p.Content.AlbumCommentSources(a, func(list []online.AlbumCommentTarget) {
-		if len(list) > 0 {
+		if livePage && len(list) > 0 {
 			targets.Set(list)
 		}
 	})
@@ -299,17 +334,26 @@ func (p *Pages) albumCommentsPane(a *model.Album, cmtTotal *ui.Signal[int]) {
 			order       string
 			loading     bool
 			unsupported bool
+			issue       online.MatchIssue
 		}
 		ui.DynamicOn(func() albumFeedState {
 			ct := currentTarget()
 			return albumFeedState{
 				source:      ct.Source,
 				albumID:     ct.AlbumID,
-				order:       sort.Get(),
+				order:       selectedSort.For(ct.Source).Get(),
 				loading:     ct.Loading,
 				unsupported: ct.Unsupported,
+				issue:       ct.Issue,
 			}
 		}, func(state albumFeedState) {
+			if state.issue.Failed || state.loading || state.unsupported || state.albumID == "" {
+				cmtTotal.Set(0)
+			}
+			if state.issue.Failed {
+				attempted.Notice(state.source, state.issue, func() { retry(state.source) })
+				return
+			}
 			if state.loading {
 				ui.Text(l10n.StateLoading()).Style(s.MarginTop(32), theme.Text(15, 600, theme.Body), s.TextColor(detailFaint))
 				return
@@ -323,8 +367,11 @@ func (p *Pages) albumCommentsPane(a *model.Album, cmtTotal *ui.Signal[int]) {
 				return
 			}
 			source, albumID, order := state.source, state.albumID, state.order
-			f := p.albumFeedOf(source, albumID, order, cmtTotal)
-			hotFeed := p.albumFeeds[[3]string{source, albumID, "hot"}]
+			f := p.albumFeedOf(source, albumID, order)
+			// Only the selected feed may update the album header. A request for a
+			// previous tab can still finish and populate its own cache.
+			ui.Watch(f.total.Get, func(total, _ int) { cmtTotal.Set(total) })
+			hotFeed := p.albumFeeds[albumFeedKey{f.key.scope, "hot"}]
 			sortsList := func() []string {
 				if v := f.sorts.Get(); len(v) > 2 {
 					return v
@@ -346,7 +393,7 @@ func (p *Pages) albumCommentsPane(a *model.Album, cmtTotal *ui.Signal[int]) {
 						k := key
 						label := albumSortOrderLabel(k)
 						on := k == order
-						ui.ButtonBase().Label(label).AccessSelected(func() bool { return on }).OnClick(func() { sort.Set(k) }).Group().Children(func() {
+						ui.ButtonBase().Label(label).AccessSelected(func() bool { return on }).OnClick(func() { selectedSort.For(source).Set(k) }).Group().Children(func() {
 							look := s.Of(s.TextColor(detailFaint), s.GroupHover(s.TextColor(detailMuted)))
 							if on {
 								look = s.TextColor(theme.Ink)
@@ -384,7 +431,7 @@ func (p *Pages) albumCommentsPane(a *model.Album, cmtTotal *ui.Signal[int]) {
 					return 0
 				}, func(near, _ int) {
 					if near > 0 {
-						p.loadAlbumComments(source, albumID, order, f, cmtTotal)
+						p.loadAlbumComments(source, albumID, f)
 					}
 				})
 				list.Style(s.MarginTop(12), s.Grow(1), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
@@ -397,7 +444,7 @@ func (p *Pages) albumCommentsPane(a *model.Album, cmtTotal *ui.Signal[int]) {
 								ui.Text(l10n.StateLoading()).Style(s.MarginLeft(44), s.MarginTop(4), theme.Text(13, 500, theme.Body), s.TextColor(detailFaint))
 							}, func() {
 								ui.ButtonBase().Label(l10n.ActionLoadMore()).OnClick(func() {
-									p.loadAlbumComments(source, albumID, order, f, cmtTotal)
+									p.loadAlbumComments(source, albumID, f)
 								}).Group().Style(s.MarginLeft(44), s.MarginTop(4), s.Height(28), s.Align(s.Center)).Children(func() {
 									ui.Text(l10n.ActionLoadMore()).Style(
 										theme.Text(13, 600, theme.Body), s.TextColor(theme.Accent),
@@ -492,6 +539,9 @@ func (p *Pages) albumCommentRepliesSection(source, albumID string, parent *album
 				})
 				ui.Show(parent.repliesLoading.Get, func() {
 					ui.Text(l10n.StateLoading()).Style(theme.Text(12, 500, theme.Body), s.TextColor(detailFaint))
+				})
+				widget.CommentReplyError(parent.repliesErr, detailMuted, func() {
+					p.loadAlbumFloorReplies(source, albumID, parent, parent.repliesLoaded)
 				})
 				ui.Row().Style(s.Align(s.Center), s.Gap(16)).Children(func() {
 					ui.Show(func() bool { return parent.repliesMore.Get() && !parent.repliesLoading.Get() }, func() {

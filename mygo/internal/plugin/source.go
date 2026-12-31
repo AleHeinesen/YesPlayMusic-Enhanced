@@ -452,8 +452,10 @@ func (s *Source) sourceError(op string, err error) error {
 	kind := map[string]model.SourceErrorKind{"signIn": model.SourceSignIn, "setup": model.SourceSetup,
 		"unavailable": model.SourceUnavailable, "unsupported": model.SourceUnsupported}[pe.Code]
 	failure := s.failure(kind, op, pe.Message, pe.Stack)
-	if pe.Code == "verification_required" || s.legacyVerification(pe) {
+	if pe.Code == "verification_required" {
 		failure.Cause = model.ErrSourceVerification
+	} else if s.legacyVerification(pe) {
+		failure.Cause = model.ErrSourceSecurityCheck
 	}
 	return failure
 }

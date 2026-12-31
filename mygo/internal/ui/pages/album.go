@@ -260,7 +260,7 @@ func (p *Pages) albumTracks(a *model.Album) {
 	}, nil)
 	cmtTotal := ui.NewSignal(0)
 	if hasComments {
-		if f := p.albumFeeds[[3]string{a.Source, a.ID, "hot"}]; f != nil && f.total.Peek() > 0 {
+		if f := p.albumFeeds[albumFeedKey{p.Content.CommentScope(a.Source, a.ID), "hot"}]; f != nil && time.Since(f.created) < online.CommentFresh && f.total.Peek() > 0 {
 			cmtTotal.Set(f.total.Peek())
 		}
 	}

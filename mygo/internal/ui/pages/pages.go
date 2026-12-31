@@ -107,8 +107,8 @@ type Pages struct {
 	marks         *marks
 	links         links.Links
 	stations      map[string]*ui.Signal[[]*model.Track] // see stationSongs
-	albumFeeds    map[[3]string]*albumCommentFeed
-	albumFeedKeys [][3]string
+	albumFeeds    map[albumFeedKey]*albumCommentFeed
+	albumFeedKeys []albumFeedKey
 	autoLocated   map[string]string
 }
 

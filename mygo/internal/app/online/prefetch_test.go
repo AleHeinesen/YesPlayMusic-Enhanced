@@ -53,14 +53,18 @@ func newRemote(t *testing.T) *remote {
 				return
 			}
 		}
-		w.Header().Set("Content-Type", "audio/mpeg")
+		if strings.HasSuffix(req.URL.Path, ".flac") {
+			w.Header().Set("Content-Type", "audio/flac")
+		} else {
+			w.Header().Set("Content-Type", "audio/mpeg")
+		}
 		_, _ = w.Write([]byte(strings.Repeat("x", 1024)))
 	}))
 	t.Cleanup(r.srv.Close)
 	return r
 }
 
-func (r *remote) stream(source, id, _ string) (*model.AudioStream, error) {
+func (r *remote) stream(source, id, quality string) (*model.AudioStream, error) {
 	r.mu.Lock()
 	r.streamed[id]++
 	hls := r.hls[id]
@@ -68,7 +72,11 @@ func (r *remote) stream(source, id, _ string) (*model.AudioStream, error) {
 	if hls {
 		return &model.AudioStream{URL: r.srv.URL + "/" + id + ".m3u8", Type: "hls"}, nil
 	}
-	return &model.AudioStream{URL: r.srv.URL + "/" + id + ".mp3", Type: "mp3", Headers: map[string]string{"X-Id": id}}, nil
+	codec := "mp3"
+	if quality == "lossless" || quality == "hires" {
+		codec = "flac"
+	}
+	return &model.AudioStream{URL: r.srv.URL + "/" + id + "." + codec, Type: codec, Headers: map[string]string{"X-Id": id}}, nil
 }
 
 func (r *remote) count(id string) int {

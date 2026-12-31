@@ -40,11 +40,24 @@ func playbackRetries(first QualityCandidate, all []QualityCandidate, current str
 	return &playbackPlan{options: options}
 }
 
-func (s *Streams) automatic(t *model.Track, src, id, q string, open Streamer) (*model.AudioStream, error) {
-	if s.OpenPlayback == nil {
-		return open(src, id, q)
+const playbackAttemptLimit = 4
+
+// When the remaining budget cannot cover a tied tier, give sources that
+// have not yet been tried a chance before revisiting a downgraded source.
+// The decision can be shared with lookahead, so never reorder it in place.
+func nextPlaybackOption(options []QualityCandidate, tried map[string]bool, budget int) (QualityCandidate, []QualityCandidate) {
+	first := options[0]
+	if tried[first.Source] && len(options) > budget && options[budget].rank() == first.rank() {
+		for i, v := range options {
+			if v.rank() != first.rank() {
+				break
+			}
+			if !tried[v.Source] {
+				return v, slices.Delete(slices.Clone(options), i, i+1)
+			}
+		}
 	}
-	return s.OpenPlayback(t, src, id, q, open)
+	return first, options[1:]
 }
 
 // OpenPlayback captures the decision before starting I/O. A manual choice,
@@ -84,57 +97,71 @@ func (c *Content) OpenPlayback(t *model.Track, src, id, q string, open Streamer)
 		remaining = chosen.retries.options
 	}
 	next := chosen
+	var winner QualityCandidate
+	var best *model.AudioStream
+	var bestRank int
 	var resultErr error
 	blocked := map[string]bool{}
+	tried := map[string]bool{}
 	var deadline time.Time
-	for attempts := 0; ; {
+	attempts := 0
+	for {
 		st, err := open(next.Source, next.TrackID, next.Option.ID)
 		attempts++
+		tried[next.Source] = true
 		if errors.Is(err, context.Canceled) || !current() {
 			return nil, context.Canceled
 		}
-		if err == nil {
-			if attempts == 1 {
-				return st, nil
-			}
-			next.checkedAt = time.Now()
-			if len(remaining) > 0 {
-				next.retries = &playbackPlan{options: remaining}
-			}
-			c.bestMu.Lock()
-			defer c.bestMu.Unlock()
-			winners := c.runtimeFallback
-			if auto {
-				winners = c.best
-			}
-			if winners[key] != chosen {
-				return nil, context.Canceled
-			}
-			winners[key] = next
-			log.Printf("playback: recovered source=%q id=%q quality=%q attempt=%d", next.Source, next.TrackID, next.Option.ID, attempts)
-			return st, nil
-		}
 		if attempts == 1 {
-			resultErr = err
 			deadline = time.Now().Add(12 * time.Second)
 		}
-		var se *model.SourceError
-		if errors.As(err, &se) {
-			switch se.Kind {
-			case model.SourceSignIn, model.SourceStopped, model.SourceSetup:
-				blocked[next.Source] = true
-			case model.SourceFailed:
+		if err == nil && st == nil {
+			err = errors.New("stream: source returned no usable playback URL")
+		}
+		if err == nil {
+			// Keep the best playable ticket while probing only candidates that
+			// could improve it. The request ID remains the route and cache key.
+			rank := QualityRank(model.QualityOption{ID: deliveredQuality(st)})
+			if rank == 0 {
+				rank = QualityRank(next.Option)
+			}
+			if best == nil || rank > bestRank {
+				best, winner, bestRank = st, next, rank
+			}
+			if rank >= QualityRank(next.Option) {
+				break
+			}
+			log.Printf("playback: downgraded source=%q requested=%q delivered=%q attempt=%d", next.Source, next.Option.ID, deliveredQuality(st), attempts)
+		} else {
+			if resultErr == nil {
 				resultErr = err
 			}
+			var se *model.SourceError
+			if errors.As(err, &se) {
+				switch se.Kind {
+				case model.SourceSignIn, model.SourceStopped, model.SourceSetup:
+					blocked[next.Source] = true
+				case model.SourceFailed:
+					resultErr = err
+				}
+			}
+			log.Printf("playback: failed source=%q id=%q quality=%q attempt=%d error=%T", next.Source, next.TrackID, next.Option.ID, attempts, err)
 		}
-		log.Printf("playback: failed source=%q id=%q quality=%q attempt=%d error=%T", next.Source, next.TrackID, next.Option.ID, attempts, err)
 		for len(remaining) > 0 && blocked[remaining[0].Source] {
 			remaining = remaining[1:]
 		}
-		if attempts >= 4 || len(remaining) == 0 || time.Now().After(deadline) {
+		if attempts >= playbackAttemptLimit || len(remaining) == 0 || time.Now().After(deadline) ||
+			best != nil && remaining[0].rank() <= bestRank {
 			break
 		}
-		next, remaining = remaining[0], remaining[1:]
+		if best != nil {
+			next, remaining = nextPlaybackOption(remaining, tried, playbackAttemptLimit-attempts)
+		} else {
+			next, remaining = remaining[0], remaining[1:]
+		}
+	}
+	if best != nil && attempts == 1 {
+		return best, nil
 	}
 	c.bestMu.Lock()
 	defer c.bestMu.Unlock()
@@ -142,8 +169,19 @@ func (c *Content) OpenPlayback(t *model.Track, src, id, q string, open Streamer)
 	if auto {
 		winners = c.best
 	}
-	if winners[key] == chosen {
-		delete(winners, key)
+	if winners[key] != chosen {
+		return nil, context.Canceled
 	}
-	return nil, resultErr
+	if best == nil {
+		delete(winners, key)
+		return nil, resultErr
+	}
+	winner.checkedAt = time.Now()
+	winner.retries = nil
+	if len(remaining) > 0 {
+		winner.retries = &playbackPlan{options: remaining}
+	}
+	winners[key] = winner
+	log.Printf("playback: recovered source=%q id=%q quality=%q attempt=%d", winner.Source, winner.TrackID, winner.Option.ID, attempts)
+	return best, nil
 }

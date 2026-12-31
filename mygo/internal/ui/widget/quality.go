@@ -8,6 +8,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/qier222/YesPlayMusic/mygo/internal/app/online"
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/l10n"
 	"github.com/qier222/YesPlayMusic/mygo/internal/ui/theme"
@@ -54,6 +55,7 @@ type QualityMenuState struct {
 	FallbackLabel     string
 	Loading           bool
 	LoadingOthers     bool
+	MatchIssue        online.MatchIssue
 	Switching         bool
 	Sections          []QualitySection
 }
@@ -103,12 +105,12 @@ func QualityButton(look QualityLook, state func() QualityMenuState, onOpen func(
 		if onOpen != nil {
 			onOpen()
 		}
-		qualityMenuPanel(panel, menu, state, onSelect)
+		qualityMenuPanel(panel, menu, state, onOpen, onSelect)
 	}, ui.Placement{Side: ui.SideTop, Align: s.End, Offset: 8, EdgeMargin: menuMargin})
 	return btn
 }
 
-func qualityMenuPanel(panel ui.Element, menu *ui.MenuParts, state func() QualityMenuState, onSelect func(source, trackID, qualityID string)) {
+func qualityMenuPanel(panel ui.Element, menu *ui.MenuParts, state func() QualityMenuState, retry func(), onSelect func(source, trackID, qualityID string)) {
 	place := ui.NewScrollState()
 	size := ui.Current().Size()
 	panel.Style(
@@ -126,6 +128,14 @@ func qualityMenuPanel(panel ui.Element, menu *ui.MenuParts, state func() Quality
 	)
 	panel.Children(func() {
 		qualityHeader(state)
+		attempted := MatchRetries{}
+		ui.DynamicOn(func() online.MatchIssue { return state().MatchIssue }, func(issue online.MatchIssue) {
+			if issue.Failed && retry != nil {
+				ui.Column().Style(s.Padding(6, 14), s.Width(s.Fill)).Children(func() {
+					attempted.Notice("", issue, retry)
+				})
+			}
+		})
 		MenuLine(menu.Separator())
 		view := ui.ScrollView().TrackScroll(place).Style(s.Width(s.Fill), s.Shrink(1), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill)).Children(func() {

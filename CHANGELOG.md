@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [3.2.24] - 2026-12-31
+
+- 自动最高音质遇到音源降级时，会在有限次数内继续比较同一录音的其他音源，保留实际音质更好的结果。手动选择不变。 / When a service returns lower quality than requested, automatic selection checks more sources for the same recording within a retry limit and keeps the best result. Manual choices stay fixed.
+- 修复跨平台匹配暂时失败后需要切歌才能恢复的问题，并区分近似匹配和已确认的录音。 / Cross-service matches can recover from temporary failures without skipping tracks. Approximate matches remain distinct from confirmed recordings.
+- 修复切换歌曲、专辑、平台或评论排序时可能显示其他评论的问题。 / Fixed stale comments when switching tracks, albums, services or sort order.
+
 ## [3.2.23] - 2026-12-30
 
 - 修复跨平台查找音源时，双语歌名和分开填写的译名无法对应的问题。会结合专辑曲序、时长等信息核对录音，减少不同版本误配。 / Fixed missing sources when one service combines a title and its translation and another lists them separately. Matching checks album order, duration and other details to distinguish recordings.
@@ -218,7 +224,8 @@ YesPlayMusic 用 Flutter 重写的第一个版本。
 - 日志写进本地文件，设置 → 关于 里可以打开。
 - 匿名使用统计，可以在 设置 → 关于 里关闭。
 
-[Unreleased]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.23...HEAD
+[Unreleased]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.24...HEAD
+[3.2.24]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.23...v3.2.24
 [3.2.23]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.22...v3.2.23
 [3.2.22]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.21...v3.2.22
 [3.2.21]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.20...v3.2.21
