@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [3.2.25] - 2026-12-31
+
+- 跨平台查找同一录音时，会结合整张专辑的曲目核对发行日期、分碟编号和歌手署名差异，减少误报的近似匹配。自动添加到歌单时仍会单独核验版本。 / Matching now checks the album track list to account for differences in release dates, disc numbering and artist credits across services. This reduces unnecessary approximate matches while keeping separate checks for playlist additions.
+- 修复搜索结果缺少有效专辑信息时可能选错评论区的问题。核验暂时失败时可在评论区重试，重新打开音质菜单也会刷新结果，无需切歌。 / Fixed cases where missing album details could lead to the wrong comment thread. If verification fails temporarily, retry in comments or reopen the quality menu to refresh the result without changing tracks.
+
 ## [3.2.24] - 2026-12-31
 
 - 自动最高音质遇到音源降级时，会在有限次数内继续比较同一录音的其他音源，保留实际音质更好的结果。手动选择不变。 / When a service returns lower quality than requested, automatic selection checks more sources for the same recording within a retry limit and keeps the best result. Manual choices stay fixed.
@@ -224,7 +229,8 @@ YesPlayMusic 用 Flutter 重写的第一个版本。
 - 日志写进本地文件，设置 → 关于 里可以打开。
 - 匿名使用统计，可以在 设置 → 关于 里关闭。
 
-[Unreleased]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.24...HEAD
+[Unreleased]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.25...HEAD
+[3.2.25]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.24...v3.2.25
 [3.2.24]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.23...v3.2.24
 [3.2.23]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.22...v3.2.23
 [3.2.22]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.21...v3.2.22
