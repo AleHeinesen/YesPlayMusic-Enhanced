@@ -34,6 +34,7 @@ type QualitySection struct {
 	TrackID      string
 	Primary      bool
 	Approximate  bool
+	Incomplete   bool
 	MatchSummary string
 	MatchReason  string
 	Options      []model.QualityOption
@@ -276,7 +277,7 @@ func qualitySourceHeader(sec QualitySection, primary bool) {
 					ui.Text(l10n.AudioQualityCurrentSource()).Style(theme.Text(10, 600, theme.Semi), s.TextColor(theme.Faint))
 				})
 			}
-			if sec.Approximate {
+			if sec.Approximate && !sec.Incomplete {
 				ui.Box().Style(
 					s.NoShrink(true), s.Padding(1, 6), s.Radius(4),
 					s.Background(s.RGBA(245, 166, 35, 0.16)),
@@ -292,7 +293,11 @@ func qualitySourceHeader(sec QualitySection, primary bool) {
 			)
 		}
 		if sec.Approximate && sec.MatchReason != "" {
-			ui.Text(sec.MatchReason).Style(s.Width(s.Fill), s.SingleLine(false), s.MaxLines(2), theme.Text(11, 500, theme.Body), s.TextColor(theme.Muted))
+			color := theme.Muted
+			if sec.Incomplete {
+				color = s.RGB(245, 180, 70)
+			}
+			ui.Text(sec.MatchReason).Style(s.Width(s.Fill), s.SingleLine(false), s.MaxLines(2), theme.Text(11, 500, theme.Body), s.TextColor(color))
 		}
 	})
 }

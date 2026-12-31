@@ -14,6 +14,10 @@ func TestRecordingVariantConflict(t *testing.T) {
 		{"Moon River", "Moon River (Preview)"}, {"Moon River", "Moon River (试听版)"}, {"Moon River", "Moon River (Short Ver.)"},
 		{"リトの村 (昼)", "リトの村 (夜)"}, {"英傑たちの詩 (第一段階)", "英傑たちの詩 (第二段階)"},
 		{"メインテーマ", "メインテーマ コンサートバージョン"},
+		{"争执的歌剧本", "争执的歌剧本 (EN Ver.)"},
+		{"Rain (JP Ver.)", "Rain (KR Ver.)"},
+		{"Rain (CN Ver.)", "Rain"},
+		{"Rain", "Rain（ENG Version）"},
 	} {
 		for range 2 {
 			a := &model.Track{Source: "kugou-lite", ID: "x", Title: pair[0], Duration: 44 * time.Second, Artists: []model.ArtistRef{{Name: "Artist Name"}}}
@@ -130,5 +134,41 @@ func TestEditionPairBoundaries(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestLanguageVersionAliases(t *testing.T) {
+	for _, p := range [][2]string{
+		{"Rain (EN Ver.)", "Rain (English Version)"},
+		{"Rain（JP ver）", "Rain (Japanese Ver.)"},
+		{"Rain (KR Ver.)", "Rain (Korean Version)"},
+		{"Rain (CN Ver.)", "Rain (Mandarin Ver.)"},
+	} {
+		a := &model.Track{ID: "a", Title: p[0], Artists: []model.ArtistRef{{Name: "Nova"}}, Duration: time.Minute}
+		b := *a
+		b.ID, b.Title = "b", p[1]
+		if !closeRecording(a, &b) || !closeRecording(&b, a) {
+			t.Errorf("same language treated as different: %v", p)
+		}
+	}
+	for _, title := range []string{"EN", "Open Version", "雨 (EN)", "When Verses End"} {
+		if toMatchTrack(&model.Track{Title: title}).Title != title {
+			t.Errorf("ordinary title changed: %s", title)
+		}
+	}
+}
+
+func TestLanguageVersionPreservesCatalogQuery(t *testing.T) {
+	s := startStatsTestPlugin(t, "dest", `
+ export function search({query,kind}){
+   if(kind!=="tracks"||!query.startsWith("Rain (EN Ver.)"))return {tracks:[]}
+   return {tracks:[{id:"english",name:"Rain (English Version)",duration:180000,album:{name:"Lights"},artists:[{name:"Nova"}]}]}
+ }
+ `)
+	c := matchingContent(t, s)
+	a := matchingTarget("Rain (EN Ver.)")
+	got, ok, err := c.matchTrackInSource(s, a, a.Key())
+	if err != nil || !ok || got.Approximate || got.TrackID != "english" || got.Title != "Rain (English Version)" || a.Title != "Rain (EN Ver.)" {
+		t.Fatalf("%+v %v", got, err)
 	}
 }

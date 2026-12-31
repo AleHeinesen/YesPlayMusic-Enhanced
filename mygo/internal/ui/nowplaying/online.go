@@ -385,7 +385,7 @@ func (n *Page) comments() {
 			})
 		})
 
-		// Show a compact single-line notice only for low-confidence (Tier 1) matches.
+		// A completed lookup may still have tied recordings.
 		ui.DynamicOn(currentTarget, func(ct online.CommentTarget) {
 			if !ct.Approximate {
 				return
@@ -395,7 +395,11 @@ func (n *Page) comments() {
 					s.NoShrink(true), s.Padding(1, 6), s.Radius(4),
 					s.Background(s.RGBA(245, 166, 35, 0.18)),
 				).Children(func() {
-					ui.Text(l10n.MatchApproximate()).Style(theme.Text(11, 600, theme.Semi), s.TextColor(s.RGB(245, 180, 70)))
+					label := l10n.MatchApproximate()
+					if ct.Ambiguous {
+						label = l10n.MatchAmbiguous()
+					}
+					ui.Text(label).Style(s.MinWidth(0), theme.Text(11, 600, theme.Semi), s.TextColor(s.RGB(245, 180, 70)))
 				})
 				if ct.MatchSummary != "" {
 					ui.Text(l10n.MatchMatchedFrom(ct.MatchSummary)).Style(
@@ -450,7 +454,7 @@ func (n *Page) comments() {
 				return
 			}
 			if state.loading {
-				ui.Text(l10n.StateLoading()).Style(s.MarginTop(24), theme.Text(15, 600, theme.Body), s.TextColor(white(0.5)))
+				ui.Text(l10n.MatchChecking()).Style(s.MarginTop(24), theme.Text(15, 600, theme.Body), s.TextColor(white(0.5)))
 				return
 			}
 			if state.unsupported {
@@ -458,7 +462,7 @@ func (n *Page) comments() {
 				return
 			}
 			if state.trackID == "" {
-				ui.Text(l10n.CommentUnavailable()).Style(s.MarginTop(24), theme.Text(15, 600, theme.Body), s.TextColor(white(0.5)))
+				ui.Text(l10n.MatchNotFound()).Style(s.MarginTop(24), theme.Text(15, 600, theme.Body), s.TextColor(white(0.5)))
 				return
 			}
 			source, trackID, order := state.source, state.trackID, state.order

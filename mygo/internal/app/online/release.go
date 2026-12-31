@@ -22,10 +22,13 @@ type releaseLink struct {
 	Support                                map[string]trackSupport
 	Bilingual                              map[string]bool `json:",omitempty"`
 	AlbumCredit                            bool
+	ListeningOnly                          bool `json:",omitempty"`
 	Required                               int
 	OriginYear                             int
 	OriginName, OriginDigest, TargetDigest string
 	Aliases                                []creditLink
+	Affiliations                           map[string]string `json:",omitempty"`
+	Positions                              map[string]bool   `json:",omitempty"`
 	Context                                map[string]string `json:",omitempty"`
 }
 type trackSupport struct {
@@ -115,7 +118,7 @@ func (r *releaseLink) hitsExcept(exclude string) int {
 // Only identity-bearing fields invalidate a verified page. Artwork, play
 // rights and localized descriptions may change independently of the release.
 func releaseDigest(page *model.AlbumPage) string {
-	keys := []any{page.Album.ID, page.Album.Year, page.Album.Released, page.Album.Name, albumArtistRefs(page.Album)}
+	keys := []any{page.Album.ID, page.Album.Year, page.Album.Released, page.Album.Name, page.Album.Count, page.Album.ContentRating, albumArtistRefs(page.Album)}
 	for _, v := range page.Tracks {
 		if v != nil {
 			keys = append(keys, []any{v.Source, v.ID, v.Title, v.Artists, v.ISRC, v.Duration, v.Number, v.Disc, v.ContentRating, v.Album.ID, v.Album.Name, v.Year, v.AlbumArtist, v.Aliases})
@@ -135,7 +138,7 @@ func (p *sourceRecallProvider) cachedRelease() *model.AlbumPage {
 		return nil
 	}
 	link, ok := peekMatch[releaseLink](p.c.Data, p.releaseKey(), identityPolicy)
-	if !ok || !link.supports(p.target) || !p.accepts(link.AlbumID) {
+	if !ok || !link.supports(p.target) || !p.acceptsAlbum(link.AlbumID) || link.ListeningOnly && p.catalog {
 		return nil
 	}
 	// A translated score needs both snapshots. If the cache evicted one,
@@ -160,6 +163,9 @@ func (p *sourceRecallProvider) cachedRelease() *model.AlbumPage {
 	if origin == nil && p.catalog || origin != nil && releaseDigest(origin) != link.OriginDigest {
 		return nil
 	}
+	if link.ListeningOnly && releaseRow(origin, p.target) == nil {
+		return nil
+	}
 	p.link = link
 	p.origin = origin
 	return page
@@ -167,6 +173,16 @@ func (p *sourceRecallProvider) cachedRelease() *model.AlbumPage {
 
 func (p *sourceRecallProvider) accepts(id string) bool {
 	return id != "" && (p.provider == "" || strings.HasPrefix(id, p.provider+":"))
+}
+
+// Some catalog search rows use a zero album ID as a placeholder. A
+// recording ID is still usable for display, but there is no page to fetch.
+func usableAlbumID(id string) bool {
+	return id != "" && id != "0" && id != "netease:0" && id != "qq:0"
+}
+
+func (p *sourceRecallProvider) acceptsAlbum(id string) bool {
+	return usableAlbumID(id) && p.accepts(id)
 }
 
 func (p *sourceRecallProvider) cachedPage(source, id string) *model.AlbumPage {
@@ -197,7 +213,7 @@ func (p *sourceRecallProvider) permitCall() bool {
 }
 
 func (p *sourceRecallProvider) releasePage(src *plugin.Source, id string) *model.AlbumPage {
-	if src == nil || id == "" {
+	if src == nil || !usableAlbumID(id) {
 		return nil
 	}
 	if page := p.cachedPage(src.ID(), id); page != nil {
@@ -457,7 +473,7 @@ func compatibleCredits(x, y *model.Track) bool {
 func (p *sourceRecallProvider) rankingTrack(t *model.Track) trackmatch.Track {
 	v := toMatchTrack(t)
 	if p.edition != nil && p.edition.track == t {
-		v.Title = p.target.Title
+		v.Title = expandLanguageVersion(p.target.Title)
 		if p.edition.proof != nil {
 			v.Artists = toMatchArtists(p.target.Artists)
 		}
@@ -467,8 +483,12 @@ func (p *sourceRecallProvider) rankingTrack(t *model.Track) trackmatch.Track {
 	if p.link == nil || p.target == nil || p.catalog && t != p.verified || p.link.AlbumID != t.Album.ID {
 		return v
 	}
+	if !p.catalog && p.link.numberedPair(p.target, t) {
+		v.TrackNo, v.Disc = 0, 0
+		return v
+	}
 	if p.link.contextualPair(p.target, t) {
-		v.Title = p.target.Title
+		v.Title = expandLanguageVersion(p.target.Title)
 		v.Artists = toMatchArtists(p.target.Artists)
 		if p.target.Number > 0 && v.TrackNo > 0 && p.target.Number != v.TrackNo {
 			v.TrackNo = 0
@@ -477,12 +497,14 @@ func (p *sourceRecallProvider) rankingTrack(t *model.Track) trackmatch.Track {
 	}
 	k := titleKey(p.target)
 	if pair := p.link.Support[k].ConcertPair; pair != "" && pair == releaseCreditKey(p.target, t) && titleKey(t) == k && concertPair(p.target, t) {
-		v.Title = p.target.Title
+		v.Title = expandLanguageVersion(p.target.Title)
 		return v
 	}
-	if pair := p.link.Support[k].CreditPair; pair != "" && t.ID != "" && titleKey(t) == k && pair == releaseCreditKey(p.target, t) && compatibleCredits(p.target, t) && closeRecording(p.target, t) {
+	pair := p.link.Support[k].CreditPair
+	aligned := pair != "" && t.ID != "" && titleKey(t) == k && pair == releaseCreditKey(p.target, t)
+	if (aligned || p.link.affiliatedPair(p.target, t)) && compatibleCredits(p.target, t) && closeRecording(p.target, t) {
 		v.Artists = toMatchArtists(p.target.Artists)
-		v.Title = p.target.Title
+		v.Title = expandLanguageVersion(p.target.Title)
 	}
 	return v
 }
@@ -602,6 +624,7 @@ func compareRelease(origin, other *model.AlbumPage, exclude string) releaseEvide
 	}
 	link.recordCredits(left, right, a, b)
 	if !concert {
+		link.recordAffiliations(origin, other)
 		link.recordContext(origin, other, left, right)
 	}
 	link.OriginDigest = releaseDigest(origin)
@@ -619,12 +642,26 @@ func (p *sourceRecallProvider) comparePages(origin *model.AlbumPage, ids []strin
 	foundTrack := false
 	runner := 0
 	for _, id := range ids {
-		if !p.accepts(id) {
+		if !p.acceptsAlbum(id) || p.missingPages[id] {
 			continue
 		}
-		page := p.releasePage(p.src, id)
+		page := p.cachedPage(p.src.ID(), id)
 		if page == nil {
-			continue
+			page, _ = p.fetchPage(p.src, id)
+			if page == nil {
+				if p.missingPages == nil {
+					p.missingPages = map[string]bool{}
+				}
+				p.missingPages[id] = true
+				// A missing page for a competing, similarly titled
+				// release leaves a real ambiguity. Only an unrelated
+				// album hint may be set aside for a proved match.
+				if !p.weakAlbums[id] {
+					p.partial = true
+				}
+				p.uncertain = true
+				continue
+			}
 		}
 		if differentReleaseDates(origin.Album, page.Album) {
 			p.uncertain = true
@@ -635,31 +672,54 @@ func (p *sourceRecallProvider) comparePages(origin *model.AlbumPage, ids []strin
 			}
 			if normMatchText(origin.Album.Name) == normMatchText(page.Album.Name) && !differentReleaseDates(origin.Album, page.Album) {
 				if foundTrack {
-					p.uncertain = true
+					p.uncertain, p.competing = true, true
 					return nil
 				}
 				foundTrack = true
 			}
 		}
 		ev := compareRelease(origin, page, exclude)
+		if !p.catalog && exclude != "" && len(ids) == 1 && !p.competing && differentReleaseDates(origin.Album, page.Album) {
+			ev = shiftedRelease(origin, page, p.target)
+		}
 		if ev.hits > best.hits {
 			runner, best = best.hits, ev
 		} else {
 			runner = max(runner, ev.hits)
 		}
 	}
+	// A failed sibling page cannot disqualify a recording proved by
+	// both full catalogs. Never promote a guess, authorize a write or
+	// override a provider-wide error on the strength of a partial result.
+	if len(p.missingPages) > 0 && (p.catalog || !p.corroboratedRow(origin, best)) {
+		return nil
+	}
 	if best.page == nil || runner > 0 && best.hits-runner < 2 || p.partial || p.exhausted || p.limited || p.ctx.Err() != nil {
 		return nil
+	}
+	if len(p.missingPages) > 0 {
+		best.link.ListeningOnly = true
 	}
 	if runner > 0 {
 		best.link.Required = max(best.link.Required, runner+2)
 	}
 	p.link = &best.link
 	p.origin = origin
-	if p.target.Album.ID != "" && p.c != nil && !p.failed && p.space == p.c.matchSpace(p.src.ID(), p.target.Source, p.provider) {
+	// Only the current recording was corroborated if a sibling page failed.
+	if len(p.missingPages) == 0 && p.target.Album.ID != "" && p.c != nil && !p.failed && p.space == p.c.matchSpace(p.src.ID(), p.target.Source, p.provider) {
 		matchStore(p.c.Data, p.releaseKey(), identityPolicy, p.link, p.gen)
 	}
 	return best.page
+}
+
+func (p *sourceRecallProvider) corroboratedRow(origin *model.AlbumPage, ev releaseEvidence) bool {
+	if ev.page == nil || !ev.link.AlbumCredit || releaseRow(origin, p.target) == nil ||
+		normMatchText(origin.Album.Name) != normMatchText(ev.page.Album.Name) {
+		return false
+	}
+	key := titleKey(p.target)
+	y := uniqueTracks(ev.page)[key]
+	return ev.link.Support[key].Credit && y != nil && compatibleCredits(p.target, y) && closeRecording(p.target, y)
 }
 
 // Check the release before the library's first confident result can stop
@@ -671,12 +731,21 @@ func (p *sourceRecallProvider) resolveRelease(rows []*model.Track) *model.AlbumP
 	a := p.target
 	fp := trackMatcher.BuildFingerprint(toMatchTrack(a))
 	var ids []string
-	var inspect, risk bool
+	var inspect, risk, missingAlbum bool
 	for _, v := range rows {
-		if v == nil || !p.accepts(v.Album.ID) || v.ID == "" {
+		if v == nil || !p.accepts(v.ID) {
 			continue
 		}
 		score, ok := trackMatcher.CompareFingerprints(fp, toMatchTrack(v), 0)
+		if !p.acceptsAlbum(v.Album.ID) {
+			if !usableAlbumID(v.Album.ID) && ok && score.PrimaryHit && score.TitleSim >= .9 && score.DurationKnown && score.Diff <= 3*time.Second && !score.RecordingCode {
+				missingAlbum = true
+				if v.Album.ID != "" {
+					p.uncertain = true
+				}
+			}
+			continue
+		}
 		if !ok || score.TitleSim < .9 || !score.DurationKnown || score.Diff > 3*time.Second {
 			// The regular scorer can reject a localized title before comparing
 			// credits. This only nominates an album for independent inspection.
@@ -704,6 +773,14 @@ func (p *sourceRecallProvider) resolveRelease(rows []*model.Track) *model.AlbumP
 		}
 		if !slices.Contains(ids, v.Album.ID) {
 			ids = append(ids, v.Album.ID)
+			if !score.AlbumHit && !sharedReleaseTitle(a.Album.Name, v.Album.Name) {
+				if p.weakAlbums == nil {
+					p.weakAlbums = map[string]bool{}
+				}
+				p.weakAlbums[v.Album.ID] = true
+			}
+		} else if score.AlbumHit || sharedReleaseTitle(a.Album.Name, v.Album.Name) {
+			delete(p.weakAlbums, v.Album.ID)
 		}
 		// Compact results can omit the year and guest credit. A different
 		// album, guest list or material duration shift needs edition evidence.
@@ -728,14 +805,25 @@ func (p *sourceRecallProvider) resolveRelease(rows []*model.Track) *model.AlbumP
 	}
 	// A title-only search may list only a short edit or miss a spelling
 	// variant. Reserve enough calls to check both full album pages.
-	byName := len(ids) == 0 && !p.partial && p.remaining >= 3 && a.Album.ID != "" && (concertName.MatchString(a.Album.Name) ||
+	recoverAlbum := missingAlbum && usableAlbumID(a.Album.ID) && a.Album.Name != "" &&
+		p.c != nil && p.c.Plugin != nil && p.src.Can(plugin.OpAlbum)
+	if recoverAlbum {
+		origin := p.c.Plugin(a.Source)
+		recoverAlbum = origin != nil && origin.Can(plugin.OpAlbum)
+	}
+	byName := len(ids) == 0 && !p.partial && p.remaining >= 3 && usableAlbumID(a.Album.ID) && (recoverAlbum || concertName.MatchString(a.Album.Name) ||
 		p.triedTitle && a.Duration > 0 && len([]rune(normMatchText(a.Title))) >= 4 && len([]rune(normMatchText(a.Album.Name))) >= 6)
+	if recoverAlbum {
+		p.uncertain = true
+		inspect = true
+	}
 	if len(ids) == 0 && !byName || len(ids) == 1 && !inspect && !p.uncertain {
 		return nil
 	}
 	p.checked = true
-	p.uncertain = p.uncertain || len(ids) > 1 || risk
-	if a.Album.ID == "" || p.c == nil || p.c.Plugin == nil || !p.src.Can(plugin.OpAlbum) || p.partial {
+	p.competing = p.competing || len(ids) > 1
+	p.uncertain = p.uncertain || p.competing || risk
+	if !usableAlbumID(a.Album.ID) || p.c == nil || p.c.Plugin == nil || !p.src.Can(plugin.OpAlbum) || p.partial {
 		return nil
 	}
 	origin := p.releasePage(p.c.Plugin(a.Source), a.Album.ID)
@@ -795,7 +883,7 @@ func (p *sourceRecallProvider) searchReleasePages(origin *model.AlbumPage, ids [
 		}
 		n := len(ids)
 		for _, al := range albums {
-			if yearsApart(al.Year, a.Year) || slices.Contains(ids, al.ID) {
+			if yearsApart(al.Year, a.Year) || slices.Contains(ids, al.ID) || p.missingPages[al.ID] {
 				continue
 			}
 			artist, _ := trackMatcher.MatchArtistSets(al.Artists, toMatchArtists(albumArtistRefs(a)))
@@ -833,20 +921,34 @@ func (p *sourceRecallProvider) review(v trackmatch.Candidate) trackmatch.Candida
 	if p.edition != nil {
 		if p.edition.proof == nil || v.Track.ID != p.edition.track.ID {
 			v.Score.Confident = false
-			v.Score.Ambiguous = true
+			v.Score.Ambiguous = v.Score.Ambiguous || p.competing
 		}
 		// Never let the adjusted score alone authorize a write.
 		v.Score.TitleSim = 0
 		v.Score.Path = "release-edition"
 		return v
 	}
+	// An unavailable page or conflicting year can block verification
+	// even when the search returned only one recording.
 	if !p.allows(v) {
 		v.Score.Confident = false
-		v.Score.Ambiguous = true
+		if p.partial || p.failed || len(p.missingPages) > 0 {
+			v.Score.Path = "release-incomplete"
+		}
+		v.Score.Ambiguous = v.Score.Ambiguous || p.competing
 		return v
 	}
 	if p.link != nil && v.Track.AlbumID == p.link.AlbumID {
+		if p.link.ListeningOnly && !v.Score.RecordingCode {
+			// Require a separate catalog check before any playlist write.
+			v.Score.Path, v.Score.TitleSim = "release-listening", 0
+			return v
+		}
 		if original := p.original(v.Track); original != nil {
+			if !p.catalog && p.link.numberedPair(p.target, original) {
+				v.Score.Path, v.Score.TitleSim = "release-position", 0
+				return v
+			}
 			if (!p.catalog || original == p.verified) && p.link.contextualPair(p.target, original) {
 				// The match relies on release context. Withhold standalone title
 				// evidence from consumers that require a safe playlist write.

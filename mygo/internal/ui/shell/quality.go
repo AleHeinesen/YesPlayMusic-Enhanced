@@ -235,14 +235,26 @@ func (q *QualityController) EnsureAlternatives(t *model.Track) {
 	}
 	slices.Sort(running)
 	altKey := l10n.Current() + "|" + strings.Join(running, ",") + "|" + strings.Join(exclude, ",") + "|" + online.MatchKey(t)
-	if q.altsFetched == altKey && !q.retryAlts {
-		return
-	}
 	var saved []online.AlternativeSource
-	if q.altsFetched == altKey && hasCandidate {
-		saved = q.alts.Peek()
-		for _, alt := range saved {
+	if q.altsFetched == altKey {
+		if q.loadingAlts.Peek() {
+			return
+		}
+		retry := q.retryAlts
+		for _, alt := range q.alts.Peek() {
+			// Another view may have completed verification since the
+			// last opening. Recheck rights for its ID before showing it.
+			if alt.Approximate {
+				if _, verified := q.app.Content.PeekMatchMeta(alt.Source, t); verified || online.VerificationIncomplete(alt.Evidence) {
+					retry = true
+					continue
+				}
+			}
+			saved = append(saved, alt)
 			exclude = append(exclude, alt.Source)
+		}
+		if !retry {
+			return
 		}
 	}
 	q.altsFetched = altKey
@@ -303,6 +315,8 @@ func matchReason(score trackmatch.Score) string {
 	switch {
 	case score.Confident:
 		return ""
+	case online.VerificationIncomplete(score):
+		return l10n.MatchUnavailable()
 	case score.Ambiguous:
 		return l10n.MatchAmbiguous()
 	case score.Path == "translation":
@@ -374,6 +388,7 @@ func (q *QualityController) State() widget.QualityMenuState {
 		if q.app.Content != nil {
 			if m, ok := q.app.Content.PlaybackMatch(activeSrc, activeID, t); ok {
 				sec.Approximate = m.Approximate
+				sec.Incomplete = online.VerificationIncomplete(m.Evidence)
 				sec.MatchSummary = catalogSummary(m.Evidence, m.Summary())
 				sec.MatchReason = matchReason(m.Evidence)
 			}
@@ -382,6 +397,7 @@ func (q *QualityController) State() widget.QualityMenuState {
 			for _, alt := range q.alts.Get() {
 				if alt.Source == activeSrc && alt.TrackID == activeID {
 					sec.Approximate = alt.Approximate
+					sec.Incomplete = online.VerificationIncomplete(alt.Evidence)
 					sec.MatchSummary = catalogSummary(alt.Evidence, alt.MatchSummary)
 					sec.MatchReason = matchReason(alt.Evidence)
 					if len(dynBySrc[activeSrc]) == 0 && len(alt.Options) > 0 {
@@ -413,6 +429,7 @@ func (q *QualityController) State() widget.QualityMenuState {
 				TrackID:      alt.TrackID,
 				Primary:      false,
 				Approximate:  alt.Approximate,
+				Incomplete:   online.VerificationIncomplete(alt.Evidence),
 				MatchSummary: catalogSummary(alt.Evidence, alt.MatchSummary),
 				MatchReason:  matchReason(alt.Evidence),
 				Options:      opts,

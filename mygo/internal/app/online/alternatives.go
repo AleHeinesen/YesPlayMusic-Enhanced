@@ -30,6 +30,12 @@ type MatchMeta struct {
 	Approximate   bool
 }
 
+// VerificationIncomplete distinguishes an unavailable catalog page from
+// a completed lookup whose best recording is still only a suggestion.
+func VerificationIncomplete(score trackmatch.Score) bool {
+	return !score.Confident && score.Path == "release-incomplete"
+}
+
 // Summary formats a concise single-line description of the matched candidate
 // ("Artist · Title" or "Artist · Title · Album", deduplicating when album
 // matches title).
@@ -532,7 +538,7 @@ var suggestionPolicy = Policy{Fresh: 10 * time.Minute, MaxAge: time.Hour, DiskOn
 var previewPolicy = Policy{Fresh: 30 * time.Second, MaxAge: 30 * time.Second, Memory: true}
 
 func (c *Content) savePreview(key string, gen uint64, m MatchMeta, stats trackmatch.RecallStats) {
-	if !m.Approximate || m.TrackID == "" || stats.Failures != 0 || stats.RateLimited || stats.BudgetExhausted || stats.Verified != 0 {
+	if !m.Approximate || VerificationIncomplete(m.Evidence) || m.TrackID == "" || stats.Failures != 0 || stats.RateLimited || stats.BudgetExhausted || stats.Verified != 0 {
 		return
 	}
 	matchStore(c.Data, key+"/preview", previewPolicy, m, gen)
@@ -573,7 +579,11 @@ func (c *Content) cachedIdentity(key string) (MatchMeta, bool) {
 }
 
 func (c *Content) identityKey(source string, t *model.Track) string {
-	return c.matchSpace(source, t.Source, "") + "track/" + inputKey(t)
+	space := c.matchSpace(source, t.Source, "")
+	if original := catalogOriginal(t); original != t {
+		space += matchDigest(c.matchSpace(source, original.Source, "")) + "/"
+	}
+	return space + "track/" + inputKey(t)
 }
 
 func (c *Content) saveIdentity(key string, gen uint64, metas []MatchMeta, stats trackmatch.RecallStats) {
@@ -759,7 +769,7 @@ func (c *Content) resolveAlternative(ctx context.Context, src *plugin.Source, t 
 			if !ok {
 				continue
 			}
-			if ctx.Err() == nil && !stats.RateLimited && stats.Failures == 0 && key == c.identityKey(src.ID(), t) {
+			if ctx.Err() == nil && !stats.RateLimited && stats.Failures == 0 && !stats.BudgetExhausted && !VerificationIncomplete(meta.Evidence) && key == c.identityKey(src.ID(), t) {
 				matchStore(c.Data, key+"/suggestion", suggestionPolicy, meta, gen)
 			}
 		} else if ctx.Err() == nil {

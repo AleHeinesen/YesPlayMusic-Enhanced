@@ -390,7 +390,7 @@ func (p *sourceRecallProvider) resolveEdition() *editionMatch {
 	// Keep that ambiguity through fallback unless an independent release
 	// check or a recording code establishes the correct row.
 	if len(ids) > 1 {
-		p.uncertain = true
+		p.uncertain, p.competing = true, true
 	}
 	if len(ids) > 3 {
 		return nil
@@ -436,7 +436,7 @@ func (p *sourceRecallProvider) resolveEdition() *editionMatch {
 		}
 		if best != nil {
 			if model.PlaylistRef(best.track.Source, best.track.ID) != model.PlaylistRef(y.Source, y.ID) {
-				p.uncertain = true
+				p.uncertain, p.competing = true, true
 				return nil
 			}
 			continue

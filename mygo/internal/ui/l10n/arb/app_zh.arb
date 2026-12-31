@@ -2205,6 +2205,18 @@
   "@commentHideReplies": {
     "description": "Button to collapse floor replies"
   },
+  "matchChecking": "正在核验歌曲…",
+  "@matchChecking": {
+    "description": "While matching a song on a different service"
+  },
+  "matchNotFound": "未找到匹配的歌曲",
+  "@matchNotFound": {
+    "description": "No matching song in a different catalog, distinct from an empty comment feed"
+  },
+  "matchUnavailable": "暂时无法核验歌曲",
+  "@matchUnavailable": {
+    "description": "Temporary catalog verification failure with an option to retry"
+  },
   "matchAmbiguous": "多个版本难以区分",
   "@matchAmbiguous": {
     "description": "Reason for approximate track match. Several versions match."

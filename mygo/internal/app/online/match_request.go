@@ -39,6 +39,7 @@ func (m matchCooldown) Unwrap() error { return m.reason }
 // MatchIssue is safe to display and compare in a reactive view. A zero value
 // means the lookup completed, even if it returned no suitable recording.
 type MatchIssue struct {
+	Incomplete   bool
 	Failed       bool
 	Verification bool
 	CheckOnly    bool
@@ -150,7 +151,9 @@ func matchDigest(v any) string {
 	return fmt.Sprintf("%x", h[:16])
 }
 
-func inputKey(t *model.Track) string { return matchDigest([]any{t.Source, t.Artists, toMatchTrack(t)}) }
+func inputKey(t *model.Track) string {
+	return matchDigest([]any{t.Source, t.Fallback, t.Artists, toMatchTrack(t)})
+}
 
 // These are derived identities, not statements about current playback rights.
 // They share request storage, age limits, invalidation and quota eviction.
@@ -182,7 +185,7 @@ func (c *Content) matchSpace(source, origin, provider string) string {
 			}
 		}
 	}
-	return c.key(source, "match12/"+matchDigest(scope)+"/")
+	return c.key(source, "match14/"+matchDigest(scope)+"/")
 }
 
 func sharedMatchRequest[T any](ctx context.Context, c *Content, source, key string, fetch func(context.Context) (*T, error)) (*T, error) {

@@ -123,33 +123,118 @@ func supportedArtists(credits map[string]int, artists []model.ArtistRef) bool {
 	return true
 }
 
-// A flat number and a disc-local number can differ by a constant. Require
-// the same positive offset across other rows on this disc, with no outlier.
-func (r *releaseLink) discOffsets(flat, discs map[string]*model.Track) map[int]int {
-	offsets := map[int]int{}
-	count := map[int]int{}
+type discOffset struct {
+	index, delta int
+}
+
+// Continuous numbering can accompany either an omitted disc or a
+// zero-based disc index. For the latter, require agreement on disc one
+// and the exact boundary established by the preceding disc lengths.
+func (r *releaseLink) discOffsets(flat, discs map[string]*model.Track) map[int]discOffset {
+	offsets := map[int]discOffset{}
+	count, lengths := map[int]int{}, map[int]int{}
+	for _, v := range discs {
+		if v != nil && v.Disc > 0 {
+			lengths[v.Disc] = max(lengths[v.Disc], v.Number)
+		}
+	}
 	for k := range r.Support {
 		x, y := flat[k], discs[k]
-		if x.Disc != 0 || y.Disc < 2 || x.Number <= 0 || y.Number <= 0 {
+		if y.Disc < 1 || x.Number <= 0 || y.Number <= 0 {
 			continue
 		}
-		delta := x.Number - y.Number
-		if prev, ok := offsets[y.Disc]; ok && prev != delta {
-			delta = -1
+		offset := discOffset{x.Disc, x.Number - y.Number}
+		if prev, ok := offsets[y.Disc]; ok && prev != offset {
+			offset.delta = -1
 		}
-		offsets[y.Disc] = delta
+		offsets[y.Disc] = offset
 		count[y.Disc]++
 	}
+	first := count[1] >= 4 && offsets[1] == (discOffset{})
 	for disc, d := range offsets {
-		if d <= 0 || count[disc] < 4 {
+		if disc < 2 || count[disc] < 4 || d.delta <= 0 {
+			delete(offsets, disc)
+			continue
+		}
+		if d.index == 0 {
+			continue
+		}
+		if !first || d.index != disc-1 {
+			delete(offsets, disc)
+			continue
+		}
+		total := 0
+		for prev := 1; prev < disc; prev++ {
+			if lengths[prev] <= 0 {
+				total = -1
+				break
+			}
+			total += lengths[prev]
+		}
+		if total != d.delta {
 			delete(offsets, disc)
 		}
 	}
 	return offsets
 }
 
-func flatPosition(flat, disc *model.Track, offsets map[int]int) bool {
-	return flat.Disc == 0 && disc.Disc > 1 && disc.Number > 0 && offsets[disc.Disc] > 0 && flat.Number-disc.Number == offsets[disc.Disc]
+func flatPosition(flat, disc *model.Track, offsets map[int]discOffset) bool {
+	d, ok := offsets[disc.Disc]
+	return ok && d.index == 0 && flat.Disc == 0 && disc.Number > 0 && flat.Number-disc.Number == d.delta
+}
+
+// Index actual native rows by their disc-local position. Two tracks in
+// one slot are not evidence for either recording. Keep title comparisons
+// independent, including for subtitles and repeated cues.
+func localSlots(page *model.AlbumPage, offsets map[int]discOffset) map[[2]int]*model.Track {
+	slots := make(map[[2]int]*model.Track)
+	for _, t := range page.Tracks {
+		if t == nil || t.Disc <= 0 || t.Number <= 0 || t.ID == "" || t.Source != page.Album.Source || t.Album.ID != page.Album.ID {
+			continue
+		}
+		slot := [2]int{t.Disc, t.Number}
+		if offsets != nil {
+			proof, ok := offsets[t.Disc+1]
+			if !ok || proof.index != t.Disc || proof.delta >= t.Number {
+				continue
+			}
+			slot = [2]int{t.Disc + 1, t.Number - proof.delta}
+		}
+		if _, exists := slots[slot]; exists {
+			slots[slot] = nil
+		} else {
+			slots[slot] = t
+		}
+	}
+	return slots
+}
+
+func (r *releaseLink) recordDiscPositions(flat, discs *model.AlbumPage, offsets map[int]discOffset, reverse bool) {
+	if len(offsets) == 0 || !r.AlbumCredit || !sameScoreDate(flat.Album, discs.Album) {
+		return
+	}
+	bySlot := localSlots(discs, nil)
+	for slot, x := range localSlots(flat, offsets) {
+		y := bySlot[slot]
+		if x == nil || y == nil || !closeDuration(x.Duration, y.Duration) ||
+			editionLabel.MatchString(x.Title) != editionLabel.MatchString(y.Title) ||
+			conflictingScoreGloss(x.Title, y.Title) || variantConflict(x.Title, y.Title) {
+			continue
+		}
+		if reverse {
+			x, y = y, x
+		}
+		if r.Positions == nil {
+			r.Positions = map[string]bool{}
+		}
+		r.Positions[contextPairKey(x, y)] = true
+	}
+}
+
+func (r *releaseLink) numberedPair(x, y *model.Track) bool {
+	return len(r.Positions) > 0 && x.Disc > 0 && y.Disc > 0 && x.Disc != y.Disc &&
+		(x.Year == 0 || x.Year == r.OriginYear) && (y.Year == 0 || y.Year == r.Year) &&
+		closeDuration(x.Duration, y.Duration) && r.Positions[contextPairKey(x, y)]
 }
 
 func plainTitle(t *model.Track) bool {
@@ -197,6 +282,8 @@ func (r *releaseLink) recordContext(a, b *model.AlbumPage, left, right map[strin
 	}
 	forward, reverse := r.individualCredits(a, b, right), r.individualCredits(b, a, left)
 	flatA, flatB := r.discOffsets(left, right), r.discOffsets(right, left)
+	r.recordDiscPositions(a, b, flatA, false)
+	r.recordDiscPositions(b, a, flatB, true)
 	for k, x := range left {
 		if x == nil {
 			continue

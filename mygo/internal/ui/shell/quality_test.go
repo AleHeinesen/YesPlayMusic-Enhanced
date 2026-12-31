@@ -1688,7 +1688,8 @@ func TestMatchFailureDoesNotLookLikeMissingComments(t *testing.T) {
 		{"challenge", "throw Object.assign(Error('challenge'),{code:'verification_required'})", "请在官方客户端完成安全验证"},
 		{"legacy", "throw Object.assign(Error('网易云要求安全验证，请先在网易云官方客户端完成验证，再稍后扫码重试'),{code:'failed'})", "平台触发了安全检查。若持续受限，请在官方客户端查看是否需要验证。"},
 		{"limited", "throw Error('HTTP 429')", "请求过于频繁"},
-		{"absent", "return {tracks:[],albums:[]}", "未获取到评论"},
+		{"absent", "return {tracks:[],albums:[]}", "未找到匹配的歌曲"},
+		{"ambiguous", `return {tracks:["first","second"].map(id=>({id,name:"出航",artists:[{name:"橋本慎"}],album:{id,name:"銀河英雄伝説 Die Neue These オリジナルサウンドトラック 1"},duration:252813}))}`, "多个版本难以区分"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := writeQualityPlugin(t, "base", "", "export function stream(){} export function comments(){return {total:0,comments:[]}}")
@@ -1802,4 +1803,81 @@ export function commentReplies({id,commentId,offset}) {
 		t.Fatal(err)
 	}
 	w.until(func() bool { return w.HasText("42/top/0") && !w.HasText("重试") })
+}
+
+// A timeout during album inspection is recoverable in the same song.
+// Do not expose the unverified feed or label the failed lookup as a match.
+func TestRetryAlbumCheckWithoutChangingTracks(t *testing.T) {
+	const data = `
+ const artists=[{name:"Composer"}]
+ function page(id) {
+   const album={id,name:"Album One",artists,trackCount:6,released:"2017-03-29"}
+   return {album,tracks:["Prelude","Rain","Stars","Clouds","Blue","Night"].map((name,i)=>({id:id+i,name,artists,album,duration:120013+i*9000}))}
+ }
+ export function qualities(){return [{id:"high",available:true}]}
+ export function stream(){}
+ `
+	dir := writeQualityPlugin(t, "base", "", data+`
+ export function album({id}){return page(id)}
+ export function comments(){return {total:0,comments:[]}}
+ `)
+	w, _ := openWithOnlineQuality(t, dir, "base", newTestQualityStreams())
+	song := &model.Track{Source: "base", ID: "base0", Title: "Prelude", Artists: []model.ArtistRef{{Name: "Composer"}}, Album: model.AlbumRef{ID: "base", Name: "Album One"}, Duration: 120013 * time.Millisecond}
+	w.playback.Play(playback.Songs{Tracks: []*model.Track{song}}, 0)
+	w.step(200 * time.Millisecond)
+	other := writeQualityPlugin(t, "netease", "", data+`
+ export function album({id}){if(!host.setting("online"))throw Error("timeout");return page(id)}
+ export function search({kind}){
+   if(kind==="albums")return {albums:[]}
+   return {tracks:[page(host.setting("online")?"good":"pending").tracks[0]]}
+ }
+ export function comments({id}){return {total:1,comments:[{id:"c",text:"Comments "+id,user:{name:"N"}}]}}
+ `)
+	if err := os.WriteFile(filepath.Join(other, "plugin.json"), []byte(`{"id":"netease","name":"Other","version":"1.0.0","main":"index.js","qualities":[{"id":"high","label":"High","shortLabel":"High"}]}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := w.plugins.Installer.FromFolder(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = w.plugins.Install(pkg); err != nil {
+		t.Fatal(err)
+	}
+	w.step(200 * time.Millisecond)
+	click := func(label string) {
+		t.Helper()
+		if err := w.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		w.step(200 * time.Millisecond)
+	}
+	btn, _ := hasQualityButton(w)
+	click(btn)
+	w.until(func() bool { return w.HasText("暂时无法核验歌曲") })
+	if w.HasText("近似匹配") {
+		t.Error("an incomplete lookup looked like a completed match")
+	}
+	click(btn)
+	w.app.Navigation.OpenNowPlaying(navigation.Comments)
+	w.until(func() bool { return w.HasText("Other") })
+	w.step(500 * time.Millisecond)
+	click("Other")
+	w.until(func() bool { return w.HasText("暂时无法核验歌曲") && w.HasText("重试") })
+	if w.HasText("Comments pending0") || w.HasText("未找到匹配的歌曲") {
+		t.Error("showed an unverified or absent feed")
+	}
+	if err := w.plugins.Plugin("netease").SetSetting("online", "yes"); err != nil {
+		t.Fatal(err)
+	}
+	click("重试")
+	w.until(func() bool { return w.HasText("Comments good0") })
+	if w.HasText("近似匹配") || w.HasText("暂时无法核验歌曲") {
+		t.Error("stale warning after confirmation")
+	}
+	btn, _ = hasQualityButton(w)
+	click(btn)
+	w.until(func() bool { return w.HasText("High") && !w.HasText("正在查找其他音源…") })
+	if w.HasText("近似匹配") || w.HasText("暂时无法核验歌曲") {
+		t.Error("stale quality warning after comment recovery")
+	}
 }

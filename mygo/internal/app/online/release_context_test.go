@@ -2,7 +2,7 @@ package online
 
 import (
 	"fmt"
-	"slices"
+	"reflect"
 	"testing"
 	"time"
 
@@ -78,7 +78,8 @@ func checkContextPair(t *testing.T, a, b *model.AlbumPage, x, y *model.Track, wa
 			t.Error("playback adjustment authorized a playlist write")
 		}
 		p.catalog = true
-		if row := p.rankingTrack(y); row.Title != y.Title || !slices.Equal(row.Artists, toMatchArtists(y.Artists)) || row.TrackNo != y.Number {
+		// Catalog ranking must preserve every field of the standalone matcher input.
+		if !reflect.DeepEqual(p.rankingTrack(y), toMatchTrack(y)) {
 			t.Error("catalog ranking used playback adjustment")
 		}
 	}
@@ -296,5 +297,96 @@ func TestReleaseContextSearchAndCache(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+// A zero-based disc index may accompany an album-wide track number.
+// The first disc establishes the origin. Other tracks on the next disc
+// must independently agree on the numbering convention.
+func TestZeroBasedDiscWithContinuousNumbers(t *testing.T) {
+	for _, mode := range []string{"aligned", "wrong-disc", "outlier", "no-first-disc", "wrong-boundary", "wrong-edition", "weak-support", "wrong-start", "conflicting-owners", "different-date"} {
+		t.Run(mode, func(t *testing.T) {
+			a, b := contextPages(0)
+			for _, x := range a.Tracks {
+				x.Disc = (x.Number - 1) / 9
+			}
+			x, y := a.Tracks[13], b.Tracks[14]
+			switch mode {
+			case "wrong-disc":
+				x.Disc = 3
+			case "outlier":
+				a.Tracks[10].Number++
+			case "no-first-disc":
+				for _, v := range a.Tracks {
+					if v.Disc == 0 {
+						v.Disc = 1
+					}
+				}
+			case "wrong-boundary":
+				for _, v := range a.Tracks {
+					if v.Disc == 1 {
+						v.Number++
+					}
+				}
+			case "wrong-edition":
+				x.Title += " (Live)"
+			case "weak-support":
+				for _, v := range a.Tracks[8:14] {
+					v.Number = 0
+				}
+			case "conflicting-owners":
+				a.Album.Artists = []model.ArtistRef{{Name: "Someone Else"}}
+			case "different-date":
+				b.Album.Released = "2021-03-25"
+			case "wrong-start":
+				a.Tracks[1].Number++
+			}
+			for range 2 {
+				checkContextPair(t, a, b, x, y, mode == "aligned")
+				if mode == "aligned" && uniqueReleaseRow(a, b, x) != nil {
+					t.Error("disc convention authorized a catalog write")
+				}
+				x, y, a, b = y, x, b, a
+			}
+		})
+	}
+}
+
+func TestDiscPositionPreservesTitlesAndVersions(t *testing.T) {
+	for _, mode := range []string{"alias", "repeated", "missing-anchor", "wrong-version", "same-place", "same-time", "changed-title", "different-code"} {
+		t.Run(mode, func(t *testing.T) {
+			a, b := contextPages(0)
+			for _, v := range a.Tracks {
+				v.Disc = (v.Number - 1) / 9
+			}
+			x, y := a.Tracks[13], b.Tracks[14]
+			x.Title, y.Title = "Move Forward (前进)", "Move Forward"
+			switch mode {
+			case "repeated":
+				a.Tracks[1].Title, b.Tracks[2].Title = "Keep Going", "Keep Going"
+				x.Title, y.Title = "Keep Going (Piano Solo.)", "Keep Going (Piano Solo.)"
+			case "missing-anchor":
+				b.Tracks[12].Number++
+			case "wrong-version":
+				y.Title += " (Live)"
+			case "same-place":
+				b.Tracks[15].Number = y.Number
+			case "same-time":
+				y.Title = "Someone Else"
+			case "changed-title":
+				x.Title = "Move Forward (重制版)"
+			case "different-code":
+				x.ISRC, y.ISRC = "USABC2200001", "USABC2200002"
+			}
+			for range 2 {
+				ev := compareRelease(a, b, titleKey(x))
+				p := sourceRecallProvider{target: x, link: &ev.link}
+				if adjusted := p.rankingTrack(y); adjusted.Title != y.Title {
+					t.Error("numbering changed the title")
+				}
+				checkContextPair(t, a, b, x, y, mode == "alias" || mode == "repeated")
+				x, y, a, b = y, x, b, a
+			}
+		})
 	}
 }

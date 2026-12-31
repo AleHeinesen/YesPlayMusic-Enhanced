@@ -27,3 +27,30 @@ func variantConflict(a, b string) bool {
 	x, y := timeLabel.FindStringSubmatch(a), timeLabel.FindStringSubmatch(b)
 	return len(x) != len(y) || len(x) > 0 && strings.ReplaceAll(x[1], "晝", "昼") != strings.ReplaceAll(y[1], "晝", "昼")
 }
+
+// Expand short language labels for the shared matcher's strict edition
+// checks. A bare code can be part of the title and must stay untouched.
+var languageVersion = regexp.MustCompile(`(?i)([ (（【\[_-])(en|eng|ja|jp|jpn|kr|ko|kor|cn|zh|chn|yue)[ ._-]+ver(?:sion)?\b\.?`)
+
+func expandLanguageVersion(title string) string {
+	if !strings.ContainsAny(title, "vV") {
+		return title
+	}
+	return languageVersion.ReplaceAllStringFunc(title, func(label string) string {
+		m := languageVersion.FindStringSubmatch(label)
+		var name string
+		switch strings.ToLower(m[2]) {
+		case "en", "eng":
+			name = "English"
+		case "ja", "jp", "jpn":
+			name = "Japanese"
+		case "ko", "kr", "kor":
+			name = "Korean"
+		case "cn", "zh", "chn":
+			name = "Mandarin"
+		case "yue":
+			name = "Cantonese"
+		}
+		return m[1] + name + " Ver."
+	})
+}

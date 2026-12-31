@@ -136,6 +136,11 @@ func uniqueReleaseRow(a, b *model.AlbumPage, x *model.Track) *model.Track {
 	if y == nil || y.Source != b.Album.Source || y.Album.ID != b.Album.ID || !closeDuration(x.Duration, y.Duration) || releaseRow(b, y) != y {
 		return nil
 	}
+	// A numbering convention inferred from sibling tracks can help
+	// playback, but a conflicting explicit disc cannot authorize a write.
+	if x.Disc > 0 && y.Disc > 0 && x.Disc != y.Disc {
+		return nil
+	}
 	switch best.Score.Path {
 	case "release-context", "release-credits", "release-live":
 	case "localized":
@@ -164,7 +169,7 @@ func (p *sourceRecallProvider) verifyPlaylistRelease(page *model.AlbumPage) *mod
 	a := p.origin
 	k := titleKey(p.target)
 	support, ok := p.link.Support[k]
-	if p.link.Context[k] == "" && support.CreditPair == "" && support.ConcertPair == "" {
+	if p.link.Context[k] == "" && support.CreditPair == "" && support.ConcertPair == "" && p.link.Affiliations[fullCreditTitle(p.target.Title)] == "" {
 		if !ok {
 			return nil
 		}

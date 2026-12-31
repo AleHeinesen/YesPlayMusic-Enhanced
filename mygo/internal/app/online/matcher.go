@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -65,13 +66,23 @@ func toMatchArtists(artists []model.ArtistRef) []string {
 	return out
 }
 
+// A cloud placeholder stores the original catalog's album and artist IDs.
+func catalogOriginal(t *model.Track) *model.Track {
+	if fb := t.Fallback; fb != nil && fb.Source != "" && fb.ID != "" {
+		v := *t
+		v.Source, v.ID, v.Fallback = fb.Source, fb.ID, nil
+		return &v
+	}
+	return t
+}
+
 func toMatchTrack(t *model.Track) trackmatch.Track {
 	if t == nil {
 		return trackmatch.Track{}
 	}
 	return trackmatch.Track{
 		ID:            t.ID,
-		Title:         t.Title,
+		Title:         expandLanguageVersion(t.Title),
 		Artists:       toMatchArtists(t.Artists),
 		Album:         t.Album.Name,
 		DurationMs:    int(t.Duration / time.Millisecond),
@@ -102,12 +113,14 @@ type sourceRecallProvider struct {
 	byID                     map[string][]*model.Track
 	observe                  func(*model.Track)
 	partial, failed          bool
+	missingPages, weakAlbums map[string]bool
 	target                   *model.Track
 	link                     *releaseLink
 	warm, origin             *model.AlbumPage
 	verified                 *model.Track
 	edition                  *editionMatch
 	checked, uncertain       bool
+	competing                bool
 	catalog                  bool
 	remaining                int
 	exhausted, limited       bool
@@ -265,6 +278,14 @@ func (p *sourceRecallProvider) SearchTrackPage(query string, offset int) ([]trac
 			return rows, 0, nil
 		}
 	}
+	// Keep the catalog spelling for retrieval. Only the scorer needs
+	// expanded language tags to distinguish different recordings.
+	if p.target != nil {
+		title := strings.TrimSpace(p.target.Title)
+		if expanded := expandLanguageVersion(title); expanded != title && strings.HasPrefix(query, expanded) {
+			query = title + strings.TrimPrefix(query, expanded)
+		}
+	}
 	res, err := p.search(query, model.SearchTracks, offset)
 	if err != nil || res == nil {
 		return nil, 0, err
@@ -326,7 +347,7 @@ func (p *sourceRecallProvider) SearchAlbums(query string) ([]trackmatch.Album, e
 	}
 	out := make([]trackmatch.Album, 0, len(res.Albums))
 	for _, al := range res.Albums {
-		if al == nil || al.ID == "" || p.provider != "" && !strings.HasPrefix(al.ID, p.provider+":") {
+		if al == nil || !p.acceptsAlbum(al.ID) {
 			continue
 		}
 		out = append(out, trackmatch.Album{
@@ -341,7 +362,7 @@ func (p *sourceRecallProvider) SearchAlbums(query string) ([]trackmatch.Album, e
 }
 
 func (p *sourceRecallProvider) GetAlbum(albumID string) (*trackmatch.AlbumPage, error) {
-	if p.edition != nil || !p.src.Can(plugin.OpAlbum) || !p.accepts(albumID) || p.link != nil && p.link.AlbumID != albumID {
+	if p.edition != nil || !p.src.Can(plugin.OpAlbum) || !p.acceptsAlbum(albumID) || p.missingPages[albumID] || p.link != nil && p.link.AlbumID != albumID {
 		return nil, nil
 	}
 	page := p.cachedPage(p.src.ID(), albumID)
@@ -458,6 +479,9 @@ func (c *Content) recallPlayback(ctx context.Context, src *plugin.Source, t *mod
 }
 
 func (c *Content) recallObserved(ctx context.Context, src *plugin.Source, t *model.Track, provider string, opts trackmatch.RecallOptions, observe func(*model.Track)) ([]rankedCandidate, error) {
+	// Match against the owner of the album and artist IDs. Keep the queue
+	// identity intact for playback preferences and playlist operations.
+	t = catalogOriginal(t)
 	queryCtx := ctx
 	if deadline, ok := ctx.Deadline(); ok && opts.Verify != nil && !opts.Catalog {
 		opts.Reserve = min(300*time.Millisecond, max(0, time.Until(deadline)/8))
@@ -523,6 +547,9 @@ func (c *Content) recallObserved(ctx context.Context, src *plugin.Source, t *mod
 	opts.Context = ctx
 	prior := opts.Observe
 	opts.Observe = func(stats trackmatch.RecallStats) {
+		if len(prov.missingPages) > 0 && prov.link == nil {
+			prov.failed = true
+		}
 		stats.Calls = limit - prov.remaining
 		stats.Cached = stats.Cached || prov.link != nil && stats.Calls == 0
 		stats.BudgetExhausted = stats.BudgetExhausted || prov.exhausted
@@ -557,6 +584,17 @@ func (c *Content) recallObserved(ctx context.Context, src *plugin.Source, t *mod
 		c.learn(prov.space, prov.sample, prov.gen)
 	}
 	if len(cands) == 0 && len(manual) > 0 {
+		// Verification visits candidates in discovery order. A later
+		// album search may have supplied a much stronger suggestion.
+		slices.SortStableFunc(manual, func(a, b trackmatch.Candidate) int {
+			if a.Score.BetterThan(b.Score) {
+				return -1
+			}
+			if b.Score.BetterThan(a.Score) {
+				return 1
+			}
+			return 0
+		})
 		cands = manual
 	}
 	if prov.partial && len(cands) == 0 {

@@ -1014,6 +1014,7 @@ func (c *Content) Chorus(t *model.Track) *Result[[]model.ChorusSegment] {
 // CommentTarget identifies a source plugin and matching track ID whose
 // comment section can be viewed for the current track.
 type CommentTarget struct {
+	Ambiguous    bool
 	Source       string
 	SourceName   string
 	TrackID      string
@@ -1044,6 +1045,7 @@ func (c *Content) CommentSourceSlots(t *model.Track) []CommentTarget {
 			if src != t.Source {
 				if m, ok := c.PlaybackMatch(src, id, t); ok {
 					ct.Approximate = m.Approximate
+					ct.Ambiguous = m.Evidence.Ambiguous
 					ct.MatchSummary = m.Summary()
 				}
 			}
@@ -1115,14 +1117,24 @@ func (c *Content) ResolveCommentSources(t *model.Track, slots []CommentTarget, d
 			var err error
 			if !ok {
 				m, ok, err = c.matchTrackInSource(src, t, t.Key())
-			} else if verified, found := c.cachedIdentity(key); found {
-				m = verified
+			}
+			// Quality resolution may have completed while comments were
+			// searching. Do not replace a verified ID with a stale preview.
+			if ok && m.Approximate && key == c.identityKey(src.ID(), t) {
+				if verified, found := c.cachedIdentity(key); found {
+					m = verified
+				}
+			}
+			if VerificationIncomplete(m.Evidence) {
+				out[i].Issue = MatchIssue{Failed: true, Incomplete: true}
+				return
 			}
 			out[i].Issue = MatchIssueFor(err)
 			if ok && m.TrackID != "" {
 				out[i].TrackID = m.TrackID
 				out[i].MatchSummary = m.Summary()
 				out[i].Approximate = m.Approximate
+				out[i].Ambiguous = m.Evidence.Ambiguous
 			}
 		})
 	}

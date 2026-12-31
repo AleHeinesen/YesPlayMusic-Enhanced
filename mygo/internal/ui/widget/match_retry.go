@@ -17,7 +17,9 @@ type MatchRetries map[string]bool
 
 func (attempted MatchRetries) Notice(source string, issue online.MatchIssue, retry func()) {
 	message := l10n.StateLoadFailed()
-	if issue.CheckOnly {
+	if issue.Incomplete {
+		message = l10n.MatchUnavailable()
+	} else if issue.CheckOnly {
 		message = l10n.MatchSecurityCheck()
 	} else if issue.Verification {
 		message = l10n.MatchSecurityVerification()

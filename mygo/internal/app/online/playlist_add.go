@@ -115,16 +115,6 @@ func (c *Content) PlaylistMatcher(target string, t *model.Track) func(*model.Pla
 	return func(d *model.PlaylistDetail) bool { return errors.Is(check(d), ErrPlaylistDuplicate) }
 }
 
-// A cloud placeholder stores the original catalog's album and artist IDs.
-func playlistOriginal(t *model.Track) *model.Track {
-	if fb := t.Fallback; fb != nil && fb.Source != "" && fb.ID != "" {
-		v := *t
-		v.Source, v.ID, v.Fallback = fb.Source, fb.ID, nil
-		return &v
-	}
-	return t
-}
-
 // Concurrent rows share one provider lookup. Keep definitive verdicts for
 // this menu, but let a later preview recover after a transient failure.
 // Only verified IDs survive menu closure in the managed disk cache.
@@ -139,7 +129,7 @@ func (c *Content) playlistPlan(target string, t *model.Track) func(string, *mode
 		retryAt time.Time
 	}
 	lookups := map[scope]*lookup{}
-	origin := playlistOriginal(t)
+	origin := catalogOriginal(t)
 	resolve := func(src *plugin.Source, list string) (*model.Track, error) {
 		provider := ""
 		if src.ID() == "multisource" {
@@ -200,7 +190,7 @@ func (c *Content) playlistPlan(target string, t *model.Track) func(string, *mode
 			if row == nil {
 				return false
 			}
-			r := playlistOriginal(row)
+			r := catalogOriginal(row)
 			rowProvider := model.PlaylistRef(r.Source, r.ID).Source
 			if rowProvider == originalProvider {
 				return samePlaylistSong(r, origin)
@@ -262,7 +252,7 @@ func (c *Content) cachedCatalogCandidate(key, target, provider string, t *model.
 	if t.Album.ID != "" {
 		p := sourceRecallProvider{space: c.matchSpace(target, t.Source, ""), target: t}
 		link, ok := peekMatch[releaseLink](c.Data, p.releaseKey(), identityPolicy)
-		if !ok || link.AlbumID != m.AlbumID || !link.supports(t) {
+		if !ok || link.ListeningOnly || link.AlbumID != m.AlbumID || !link.supports(t) {
 			return MatchMeta{}, false
 		}
 	}
