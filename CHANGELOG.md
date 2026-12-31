@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [3.2.26] - 2027-01-01
+
+- 跨平台匹配会核对整张专辑的曲序、歌手和时长，减少工作室署名、日文副标题和不可用重复条目导致的误判。添加到歌单时仍会独立核验。 / Cross-service matching checks track order, artists and durations across albums to reduce false approximate matches caused by studio credits, Japanese subtitles and unavailable duplicates. Playlist edits still require separate verification.
+- 原文先显示，缺失的译文可从已确认的同一录音补齐。逐行核对原文和时间，保留已有译文与逐字时间，切歌时取消补全。 / Original lyrics appear immediately. Missing translations can be filled from a verified copy of the same recording when text and timing agree. Existing translations and word timing are preserved, and switching tracks cancels the lookup.
+
 ## [3.2.25] - 2026-12-31
 
 - 跨平台查找同一录音时，会结合整张专辑的曲目核对发行日期、分碟编号和歌手署名差异，减少误报的近似匹配。自动添加到歌单时仍会单独核验版本。 / Matching now checks the album track list to account for differences in release dates, disc numbering and artist credits across services. This reduces unnecessary approximate matches while keeping separate checks for playlist additions.
@@ -229,7 +234,8 @@ YesPlayMusic 用 Flutter 重写的第一个版本。
 - 日志写进本地文件，设置 → 关于 里可以打开。
 - 匿名使用统计，可以在 设置 → 关于 里关闭。
 
-[Unreleased]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.25...HEAD
+[Unreleased]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.26...HEAD
+[3.2.26]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.25...v3.2.26
 [3.2.25]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.24...v3.2.25
 [3.2.24]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.23...v3.2.24
 [3.2.23]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.22...v3.2.23
