@@ -251,6 +251,12 @@ func run() error {
 		}
 		return got
 	}), post)
+	words.Enrich = func(ctx context.Context, song *models.Track, base *models.Lyrics) *models.Lyrics {
+		if p := prefs.Prefs(); p.LyricsProvider != "" || p.LyricDisplay.Valid() == models.LyricOriginal {
+			return base
+		}
+		return content.TranslateLyrics(ctx, song, base)
+	}
 	var lists *playlists.Playlists
 	host := &online.PluginHost{
 		Content: content,

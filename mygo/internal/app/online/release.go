@@ -679,8 +679,14 @@ func (p *sourceRecallProvider) comparePages(origin *model.AlbumPage, ids []strin
 			}
 		}
 		ev := compareRelease(origin, page, exclude)
-		if !p.catalog && exclude != "" && len(ids) == 1 && !p.competing && differentReleaseDates(origin.Album, page.Album) {
-			ev = shiftedRelease(origin, page, p.target)
+		if !p.catalog && exclude != "" && len(ids) == 1 && !p.competing {
+			if differentReleaseDates(origin.Album, page.Album) {
+				ev = shiftedRelease(origin, page, p.target)
+			} else if !ev.link.Support[exclude].Credit {
+				if bilingual := bilingualRelease(origin, page, p.target); bilingual.page != nil {
+					ev = bilingual
+				}
+			}
 		}
 		if ev.hits > best.hits {
 			runner, best = best.hits, ev
@@ -706,7 +712,9 @@ func (p *sourceRecallProvider) comparePages(origin *model.AlbumPage, ids []strin
 	p.link = &best.link
 	p.origin = origin
 	// Only the current recording was corroborated if a sibling page failed.
-	if len(p.missingPages) == 0 && p.target.Album.ID != "" && p.c != nil && !p.failed && p.space == p.c.matchSpace(p.src.ID(), p.target.Source, p.provider) {
+	// A subtitle exception is bound to the current vocal pair only.
+	single := len(p.missingPages) > 0 || p.link.ListeningOnly && len(p.link.Context) > 0
+	if !single && p.target.Album.ID != "" && p.c != nil && !p.failed && p.space == p.c.matchSpace(p.src.ID(), p.target.Source, p.provider) {
 		matchStore(p.c.Data, p.releaseKey(), identityPolicy, p.link, p.gen)
 	}
 	return best.page
@@ -731,7 +739,8 @@ func (p *sourceRecallProvider) resolveRelease(rows []*model.Track) *model.AlbumP
 	a := p.target
 	fp := trackMatcher.BuildFingerprint(toMatchTrack(a))
 	var ids []string
-	var inspect, risk, missingAlbum bool
+	var inspect, risk, missingAlbum, strongAlbum bool
+	unavailableOnly := true
 	for _, v := range rows {
 		if v == nil || !p.accepts(v.ID) {
 			continue
@@ -740,7 +749,8 @@ func (p *sourceRecallProvider) resolveRelease(rows []*model.Track) *model.AlbumP
 		if !p.acceptsAlbum(v.Album.ID) {
 			if !usableAlbumID(v.Album.ID) && ok && score.PrimaryHit && score.TitleSim >= .9 && score.DurationKnown && score.Diff <= 3*time.Second && !score.RecordingCode {
 				missingAlbum = true
-				if v.Album.ID != "" {
+				unavailableOnly = unavailableOnly && v.Unavailable
+				if v.Album.ID != "" && !v.Unavailable {
 					p.uncertain = true
 				}
 			}
@@ -770,6 +780,9 @@ func (p *sourceRecallProvider) resolveRelease(rows []*model.Track) *model.AlbumP
 			if a.Album.ID == "" || !closeRecording(a, v) || !sharedReleaseTitle(a.Album.Name, v.Album.Name) {
 				continue
 			}
+		}
+		if score.Confident && score.AlbumHit && score.AlbumSim == 1 && score.ArtistRatio == 1 && score.TitleSim == 1 && !v.Unavailable && closeDuration(a.Duration, v.Duration) {
+			strongAlbum = true
 		}
 		if !slices.Contains(ids, v.Album.ID) {
 			ids = append(ids, v.Album.ID)
@@ -805,6 +818,12 @@ func (p *sourceRecallProvider) resolveRelease(rows []*model.Track) *model.AlbumP
 	}
 	// A title-only search may list only a short edit or miss a spelling
 	// variant. Reserve enough calls to check both full album pages.
+	// An unavailable placeholder cannot veto an independently strong
+	// native result. Other competing releases still require inspection.
+	if unavailableOnly && missingAlbum {
+		missingAlbum = !strongAlbum || len(ids) != 1 || p.catalog
+		p.uncertain = p.uncertain || missingAlbum
+	}
 	recoverAlbum := missingAlbum && usableAlbumID(a.Album.ID) && a.Album.Name != "" &&
 		p.c != nil && p.c.Plugin != nil && p.src.Can(plugin.OpAlbum)
 	if recoverAlbum {

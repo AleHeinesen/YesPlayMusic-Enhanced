@@ -583,7 +583,10 @@ func (c *Content) recallObserved(ctx context.Context, src *plugin.Source, t *mod
 	if c != nil && !prov.partial && !prov.limited && queryCtx.Err() == nil {
 		c.learn(prov.space, prov.sample, prov.gen)
 	}
-	if len(cands) == 0 && len(manual) > 0 {
+	if len(manual) > 0 && (len(cands) == 0 || !cands[0].Score.Confident) {
+		// The library omits reviewed candidates from its fallback list.
+		// Keep them in contention with the unverified search suggestions.
+		manual = append(manual, cands...)
 		// Verification visits candidates in discovery order. A later
 		// album search may have supplied a much stronger suggestion.
 		slices.SortStableFunc(manual, func(a, b trackmatch.Candidate) int {
@@ -595,7 +598,17 @@ func (c *Content) recallObserved(ctx context.Context, src *plugin.Source, t *mod
 			}
 			return 0
 		})
-		cands = manual
+		cands = manual[:0]
+		seen := map[string]bool{}
+		for _, v := range manual {
+			if !seen[v.Track.ID] {
+				seen[v.Track.ID] = true
+				cands = append(cands, v)
+				if opts.Limit > 0 && len(cands) == opts.Limit {
+					break
+				}
+			}
+		}
 	}
 	if prov.partial && len(cands) == 0 {
 		return nil, errors.New("incomplete provider search")

@@ -608,6 +608,12 @@ type matchBox struct {
 }
 
 func (c *Content) matchTrackCandidatesInSource(src *plugin.Source, t *model.Track, trackKey string) ([]MatchMeta, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return c.matchTrackCandidatesContext(ctx, src, t)
+}
+
+func (c *Content) matchTrackCandidatesContext(ctx context.Context, src *plugin.Source, t *model.Track) ([]MatchMeta, error) {
 	key := c.identityKey(src.ID(), t)
 	gen := matchGeneration(c.Data)
 	cached, ok := peekMatch[matchBox](c.Data, key, identityPolicy)
@@ -617,8 +623,6 @@ func (c *Content) matchTrackCandidatesInSource(src *plugin.Source, t *model.Trac
 	if _, hit := peekMatch[bool](c.Data, key+"/empty", emptyMatchPolicy); hit {
 		return nil, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
 	var stats trackmatch.RecallStats
 	rows, err := c.recall(ctx, src, t, "", trackmatch.RecallOptions{Limit: maxMatchCandidates, Observe: func(v trackmatch.RecallStats) { stats = v }})
 	if err != nil {

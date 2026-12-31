@@ -352,6 +352,11 @@ func setUp(app App) {
 		}, func(source, _ string) { app.Plugins.SetPlaying(source) })
 		startWithSource(app)
 		if app.Settings != nil && app.Lyrics != nil {
+			ui.Watch(app.Settings.LyricDisplay, func(now, old model.LyricDisplay) {
+				if old == model.LyricOriginal && now != model.LyricOriginal && app.Settings.LyricsProvider() == "" && app.Lyrics.Song().FromPlugin() {
+					app.Lyrics.RefreshTranslation()
+				}
+			})
 			type provider struct {
 				id     string
 				source *plugin.Source

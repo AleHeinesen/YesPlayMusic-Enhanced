@@ -40,6 +40,21 @@ func ParseLyrics(lrc, translation string) *Lyrics {
 	return &Lyrics{LRC: lrc, Translation: translation, Lines: lines}
 }
 
+// FillTimedTranslation pairs a separate LRC translation with structured
+// lines from the same plugin without replacing native words or translations.
+func (l *Lyrics) FillTimedTranslation() {
+	if l.Translation == "" || len(l.Translation) > MaxLyricsBytes || len(l.Lines) > MaxLyricsLines || strings.Count(l.Translation, "[") > MaxLyricsLines {
+		return
+	}
+	rows := slices.DeleteFunc(parseLRC(l.Translation), func(row LyricLine) bool { return row.Text == "" })
+	for i := range l.Lines {
+		line := &l.Lines[i]
+		if line.Text != "" && strings.TrimSpace(line.Translation) == "" {
+			line.Translation = closest(rows, line.Start)
+		}
+	}
+}
+
 // parseLRC returns the lines with a time in their order, those of the same
 // time as they are in the file.
 func parseLRC(text string) []LyricLine {

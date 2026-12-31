@@ -2,6 +2,7 @@
 package lyrics
 
 import (
+	"context"
 	"reflect"
 	"sort"
 	"strings"
@@ -70,11 +71,16 @@ type Lyrics struct {
 	load  func(song *model.Track) *model.Lyrics
 	post  func(func())
 	song  *model.Track
-	words *model.Lyrics // as the source gives them
+	words *model.Lyrics // current snapshot, including verified translations
 	reads int           // the last read, of which alone the lines show
 	lines *ui.Signal[[]Line]
 
 	loading *ui.Signal[bool]
+	cancel  context.CancelFunc
+
+	// Enrich may return a new snapshot after the original has been shown.
+	// It runs in the background and must leave the original untouched.
+	Enrich func(context.Context, *model.Track, *model.Lyrics) *model.Lyrics
 
 	// Settled is called once it is known what lyrics the song has, or that
 	// there is no song, and when they changed since.
@@ -97,8 +103,7 @@ func (l *Lyrics) Loading() ui.Reader[bool] { return l.loading }
 // Song is the song whose lyrics these are, nil for none.
 func (l *Lyrics) Song() *model.Track { return l.song }
 
-// Words are the lyrics of the song as its source gives them, nil while they
-// load and without any.
+// Words are the current lyrics, nil while they load or without any.
 func (l *Lyrics) Words() *model.Lyrics { return l.words }
 
 // Show loads the lyrics of a song, or of none for nil.
@@ -125,6 +130,10 @@ func (l *Lyrics) Show(song *model.Track) {
 func (l *Lyrics) Reload() { l.read() }
 
 func (l *Lyrics) read() {
+	if l.cancel != nil {
+		l.cancel()
+		l.cancel = nil
+	}
 	if l.song == nil {
 		return
 	}
@@ -144,6 +153,40 @@ func (l *Lyrics) read() {
 			if !same {
 				l.settled()
 			}
+			if l.reads == read {
+				l.RefreshTranslation()
+			}
+		})
+	}()
+}
+
+// RefreshTranslation retries only the optional second pass, e.g. when
+// changing from originals only to bilingual display.
+func (l *Lyrics) RefreshTranslation() {
+	enrich, song, words := l.Enrich, l.song, l.words
+	if enrich == nil || song == nil || words == nil {
+		return
+	}
+	if l.cancel != nil {
+		l.cancel()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	l.cancel = cancel
+	go func() {
+		next := enrich(ctx, song, words)
+		if next == nil || next == words || ctx.Err() != nil {
+			cancel()
+			return
+		}
+		updated := visible(next)
+		l.post(func() {
+			defer cancel()
+			if ctx.Err() != nil || words != l.words {
+				return
+			}
+			l.words = next
+			l.lines.Set(updated)
+			l.settled()
 		})
 	}()
 }

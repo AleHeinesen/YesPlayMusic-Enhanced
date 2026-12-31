@@ -1001,7 +1001,12 @@ func (s *Source) SetCacheLimit(maxBytes int64) {
 
 // Lyrics are a song's lyrics.
 func (s *Source) Lyrics(id string) (*model.Lyrics, error) {
-	j, err := s.object(OpLyrics, map[string]any{"id": id})
+	return s.LyricsContext(context.Background(), id)
+}
+
+// LyricsContext allows a background lyric lookup to stop on a track change.
+func (s *Source) LyricsContext(ctx context.Context, id string) (*model.Lyrics, error) {
+	j, err := s.contextObject(ctx, OpLyrics, map[string]any{"id": id})
 	if err != nil {
 		return nil, err
 	}

@@ -1595,19 +1595,23 @@ func (c *Content) LikeCommentOf(source, trackID, commentID string, on bool, done
 // original source when empty), off the main thread; nil without any.
 func (c *Content) Lyrics(t *model.Track) *model.Lyrics {
 	src, id := c.PlaybackSource(t)
-	if src != t.Source && c.SourceCan(src, plugin.OpLyrics) {
-		v, err := Get(c.Data, c.key(src, "lyrics/"+url.PathEscape(id)), PolicyLyrics,
-			on(c, src, func(s *plugin.Source) (*model.Lyrics, error) { return s.Lyrics(id) }))
-		if err == nil && v != nil && (len(v.Lines) > 0 || v.LRC != "") {
+	read := func(source, id string) *model.Lyrics {
+		s := c.Plugin(source)
+		if s == nil || !s.Can(plugin.OpLyrics) {
+			return nil
+		}
+		v, err := Get(c.Data, c.lyricsKey(s, id), PolicyLyrics, func() (*model.Lyrics, error) { return s.Lyrics(id) })
+		if err != nil {
+			return nil
+		}
+		return v
+	}
+	if src != t.Source {
+		if v := read(src, id); v != nil && (len(v.Lines) > 0 || v.LRC != "") {
 			return v
 		}
 	}
-	v, err := Get(c.Data, c.key(t.Source, "lyrics/"+url.PathEscape(t.ID)), PolicyLyrics,
-		on(c, t.Source, func(s *plugin.Source) (*model.Lyrics, error) { return s.Lyrics(t.ID) }))
-	if err != nil {
-		return nil
-	}
-	return v
+	return read(t.Source, t.ID)
 }
 
 // Stream is a song's stream from its source.

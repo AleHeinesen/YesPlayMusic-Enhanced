@@ -1,6 +1,7 @@
 package online
 
 import (
+	"strings"
 	"time"
 
 	"github.com/qier222/YesPlayMusic/mygo/internal/model"
@@ -25,7 +26,7 @@ func shiftedRelease(origin, other *model.AlbumPage, target *model.Track) release
 		yearsApart(a.Year, b.Year) || x.Sub(y).Abs() > 366*24*time.Hour {
 		return releaseEvidence{}
 	}
-	if ok, ratio := matchArtistSets(albumArtistRefs(a), albumArtistRefs(b)); !ok || ratio != 1 {
+	if !sameReleaseCredits(albumArtistRefs(a), albumArtistRefs(b)) {
 		return releaseEvidence{}
 	}
 
@@ -60,4 +61,43 @@ func shiftedRelease(origin, other *model.AlbumPage, target *model.Track) release
 	link := releaseLink{AlbumID: b.ID, Year: b.Year, Support: support, AlbumCredit: true, ListeningOnly: true, Required: n - 1,
 		OriginName: normMatchText(a.Name), OriginYear: a.Year, OriginDigest: releaseDigest(origin), TargetDigest: releaseDigest(other)}
 	return releaseEvidence{other, link, n - 1}
+}
+
+// A studio can be listed with or without its business suffix. Only allow
+// one such difference alongside an unchanged credit on a fully aligned
+// release. This is not a general alias for a track artist.
+func sameReleaseCredits(a, b []model.ArtistRef) bool {
+	if ok, ratio := matchArtistSets(a, b); ok && ratio == 1 {
+		return true
+	}
+	if len(a) < 2 || len(a) != len(b) {
+		return false
+	}
+	index := func(artists []model.ArtistRef) map[string]bool {
+		names := map[string]bool{}
+		for _, ar := range artists {
+			raw := strings.ToLower(strings.Join(strings.Fields(ar.Name), " "))
+			root, studio := strings.CutSuffix(raw, " studio")
+			if _, dup := names[root]; dup || !knownCredit(root) || studio && len([]rune(root)) < 4 {
+				return nil
+			}
+			names[root] = studio
+		}
+		return names
+	}
+	left, right := index(a), index(b)
+	if left == nil || right == nil {
+		return false
+	}
+	changed := 0
+	for name, studio := range left {
+		other, ok := right[name]
+		if !ok {
+			return false
+		}
+		if other != studio {
+			changed++
+		}
+	}
+	return changed == 1
 }

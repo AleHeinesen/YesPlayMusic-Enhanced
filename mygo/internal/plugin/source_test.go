@@ -358,3 +358,14 @@ func TestSourceVerificationError(t *testing.T) {
 		}
 	}
 }
+
+func TestSeparateTranslationKeepsWordTiming(t *testing.T) {
+	got := lyricsOf(obj{"lines": []any{
+		obj{"start": 1000.0, "words": []any{obj{"text": "テスト一", "start": 1100.0, "end": 1234.0}}},
+		obj{"start": 3000.0, "text": "テスト二", "translation": "自带"},
+		obj{"start": 5000.0, "text": "テスト三"},
+	}, "translation": "[00:01.02]测试一\n[00:03]测试二\n[00:06]测试三"})
+	if len(got.Lines) != 3 || got.Lines[0].Translation != "测试一" || got.Lines[0].Words[0].Start != 1100*time.Millisecond || got.Lines[1].Translation != "自带" || got.Lines[2].Translation != "" {
+		t.Fatalf("lost word or translation: %+v", got)
+	}
+}

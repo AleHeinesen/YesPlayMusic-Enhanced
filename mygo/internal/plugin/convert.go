@@ -389,7 +389,9 @@ func lyricsOf(j obj) *model.Lyrics {
 	if len(lines) == 0 {
 		return model.ParseLyrics(lrc, translation)
 	}
-	return &model.Lyrics{LRC: lrc, Translation: translation, Lines: lines}
+	words := &model.Lyrics{LRC: lrc, Translation: translation, Lines: lines}
+	words.FillTimedTranslation()
+	return words
 }
 
 // trackJSON is how a song goes to a plugin, without the empty fields.
