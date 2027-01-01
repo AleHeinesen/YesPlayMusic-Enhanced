@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [3.2.27] - 2027-01-01
+
+- 修复原平台无法播放且专辑曲目为空时，播放器可能错过其他平台原唱的问题。自动切源会核对目标专辑中的歌手、版本和时长，遇到多个可能的录音时不会自动选择。 / Fixed a missed fallback when a track was unavailable and its original album listed no songs. The player checks the artist, version and duration against the other service’s album and skips ambiguous matches.
+- 修复其他平台仅提供不支持的音质时，播放器仍可能尝试默认音质的问题。 / Fixed an issue where the player could try the default quality when another service offered only unsupported audio options.
+
 ## [3.2.26] - 2027-01-01
 
 - 跨平台匹配会核对整张专辑的曲序、歌手和时长，减少工作室署名、日文副标题和不可用重复条目导致的误判。添加到歌单时仍会独立核验。 / Cross-service matching checks track order, artists and durations across albums to reduce false approximate matches caused by studio credits, Japanese subtitles and unavailable duplicates. Playlist edits still require separate verification.
@@ -234,7 +239,8 @@ YesPlayMusic 用 Flutter 重写的第一个版本。
 - 日志写进本地文件，设置 → 关于 里可以打开。
 - 匿名使用统计，可以在 设置 → 关于 里关闭。
 
-[Unreleased]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.26...HEAD
+[Unreleased]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.27...HEAD
+[3.2.27]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.26...v3.2.27
 [3.2.26]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.25...v3.2.26
 [3.2.25]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.24...v3.2.25
 [3.2.24]: https://github.com/AleHeinesen/YesPlayMusic-Enhanced/compare/v3.2.23...v3.2.24
