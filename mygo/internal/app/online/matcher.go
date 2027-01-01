@@ -365,13 +365,9 @@ func (p *sourceRecallProvider) GetAlbum(albumID string) (*trackmatch.AlbumPage, 
 	if p.edition != nil || !p.src.Can(plugin.OpAlbum) || !p.acceptsAlbum(albumID) || p.missingPages[albumID] || p.link != nil && p.link.AlbumID != albumID {
 		return nil, nil
 	}
-	page := p.cachedPage(p.src.ID(), albumID)
-	if page == nil {
-		var err error
-		page, err = p.fetchPage(p.src, albumID)
-		if err != nil || page == nil {
-			return nil, err
-		}
+	page, err := p.fetchPage(p.src, albumID)
+	if err != nil || page == nil {
+		return nil, err
 	}
 	return &trackmatch.AlbumPage{Album: matchAlbumFields(page.Album), Tracks: p.matchingRows(page.Tracks)}, nil
 }

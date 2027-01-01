@@ -343,9 +343,6 @@ func playlistEvidence[T any](ctx context.Context, source, op string, read func(c
 func (c *Content) playlistAlbum(ctx context.Context, src *plugin.Source, id string, gen uint64) (*model.AlbumPage, error) {
 	return playlistEvidence(ctx, src.ID(), "album", func(request context.Context) (*model.AlbumPage, error) {
 		p := sourceRecallProvider{ctx: request, c: c, src: src, gen: gen, remaining: 1}
-		if page := p.cachedPage(src.ID(), id); page != nil {
-			return page, nil
-		}
 		return p.fetchPage(src, id)
 	})
 }

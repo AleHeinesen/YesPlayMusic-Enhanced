@@ -359,6 +359,11 @@ func (c *Content) qualitiesContext(ctx context.Context, source, id, lang string,
 		}
 		merged = append(merged, q)
 	}
+	// Processed tiers alone cannot confirm a playable fallback. An empty
+	// list otherwise lets the caller assume the default quality is available.
+	if matching && len(merged) == 0 {
+		return nil, fmt.Errorf("no supported quality from %s", source)
+	}
 	return merged, nil
 }
 
